@@ -46,6 +46,11 @@
       }
     }
     * { box-sizing: border-box; }
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+      -webkit-text-size-adjust: 100%;
+    }
     body {
       margin: 0;
       padding: 0;
@@ -57,19 +62,20 @@
     }
     .hidden { display: none !important; }
     .container { max-width: 1200px; margin: 0 auto; padding: 16px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
-    .stack { display: flex; flex-direction: column; gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; min-width: 0; }
+    .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
     .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
     .grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .grid-3 { display: grid; grid-template-columns: 1fr; gap: 16px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .grid-2 > *, .grid-3 > *, .grid-4 > * { min-width: 0; }
     @media (min-width: 768px) {
       .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (min-width: 1024px) {
       .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .grid-3 { grid-template-columns: 2fr 1fr; }
+      .grid-3 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
     }
     h1 { margin: 0; font-size: 20px; font-weight: 700; }
     h2 { margin: 0; font-size: 15px; font-weight: 600; }
@@ -89,6 +95,7 @@
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      touch-action: manipulation;
     }
     .btn:hover { background: var(--content); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -113,7 +120,7 @@
       border: 1px solid var(--border);
       font-size: 12px;
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
     .banner {
       background: var(--secondary);
       color: var(--secondary-fg);
@@ -145,7 +152,7 @@
     }
     .cell-input:hover { border-color: var(--border); background: var(--content); }
     .cell-input:focus { outline: none; border-color: var(--primary); background: var(--bg); }
-    .table-wrap { overflow-x: auto; }
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
     table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 13px; }
     th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--border); }
     thead th { background: var(--content); color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -184,13 +191,143 @@
       padding: 16px;
       z-index: 50;
     }
+    .modal-bg > .card {
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .tab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .sim-triple-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+    .sim-triple-row > div { flex: 1 1 110px; min-width: 0; }
+    .mobile-only { display: none; }
+    .desktop-table-wrap { display: block; }
+    .mobile-list { display: none; padding: 12px; flex-direction: column; gap: 12px; }
+    .m-row-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .m-row-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .m-month-input {
+      flex: 1;
+      min-width: 0;
+      font-weight: 700;
+      font-size: 16px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+    }
+    .m-summary-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--content);
+    }
+    .m-summary-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .m-fields-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .m-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .m-field-label { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .m-field-input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 16px;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    .m-field-input:focus, .m-month-input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .m-totals-card {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .m-totals-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .chart-scroll-hint { display: none; font-size: 11px; color: var(--muted); }
+    @media (max-width: 767px) {
+      .container { padding: 10px 12px 24px; }
+      .stack { gap: 12px; }
+      .card { padding: 12px; border-radius: 12px; }
+      h1 { font-size: 18px; }
+      .app-header { flex-direction: column; align-items: stretch; gap: 12px; }
+      .header-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+      }
+      .header-actions .btn { width: 100%; min-height: 40px; padding: 8px 10px; }
+      .tab-bar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+      }
+      .tab-bar .btn-tab {
+        white-space: normal;
+        text-align: center;
+        line-height: 1.25;
+        min-height: 44px;
+        padding: 8px 10px;
+      }
+      .btn { min-height: 38px; }
+      .input { font-size: 16px; padding: 9px 10px; }
+      .opening-balance-card { flex-direction: column; align-items: stretch; }
+      .opening-balance-card .row { justify-content: space-between; }
+      #resetMainBtn { width: 100%; }
+      .desktop-table-wrap { display: none; }
+      .mobile-list { display: flex; }
+      .mobile-only { display: block; }
+      .chart-scroll-hint { display: block; }
+      .sim-triple-row { flex-direction: column; align-items: stretch; }
+      .sim-triple-row > div { flex: none; width: 100%; }
+      .sim-mode-btns { flex-direction: column; align-items: stretch; }
+      .sim-mode-btns .btn { width: 100%; }
+      .table-card-header { flex-direction: column; align-items: stretch; }
+      .table-card-header .btn-primary { width: 100%; min-height: 42px; }
+      .kpi-val { font-size: 17px !important; }
+      .kpi-sub { font-size: 11px; overflow-wrap: anywhere; }
+    }
+    @media (max-width: 374px) {
+      .grid-4 { grid-template-columns: minmax(0, 1fr); }
+      .m-fields-grid, .m-totals-grid { grid-template-columns: minmax(0, 1fr); }
+    }
   </style>
 </head>
 <body>
 
   <!-- APP SHELL -->
   <div id="appShell" class="container stack">
-    <header class="between" style="border-bottom: 1px solid var(--border); padding-bottom: 12px;">
+    <header class="between app-header" style="border-bottom: 1px solid var(--border); padding-bottom: 12px;">
       <div>
         <div class="row">
           <h1>ניהול תקציב ותזרים — V2</h1>
@@ -202,7 +339,7 @@
         <div class="muted" style="margin-top: 4px;">שמירה אוטומטית ב-Google Drive · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
       </div>
 
-      <div class="row">
+      <div class="header-actions">
         <button id="undoBtn" type="button" class="btn" disabled>
           ↶ ביטול פעולה <span id="undoCountBadge" class="hidden">0</span>
         </button>
@@ -212,7 +349,7 @@
       </div>
     </header>
 
-    <div class="row" style="overflow-x: auto; flex-wrap: nowrap;">
+    <div class="tab-bar">
       <button id="tabMainBtn" type="button" class="btn btn-tab nowrap" aria-selected="true">
         דף ראשי — החשבון העדכני (V2)
       </button>
@@ -225,11 +362,13 @@
     <section id="panel-main" class="stack">
       <div id="mainKpis" class="grid-4"></div>
 
-      <div class="card between">
+      <div class="card between opening-balance-card">
         <div class="row">
           <label for="mainStartBalance" class="muted" style="font-size: 13px; font-weight: 600;">יתרת פתיחה (אמצע נובמבר):</label>
-          <input id="mainStartBalance" type="number" step="100" class="input num" style="width: 110px; font-weight: 700;" />
-          <span class="muted">₪</span>
+          <div class="row" style="flex-wrap: nowrap;">
+            <input id="mainStartBalance" type="number" inputmode="numeric" step="100" class="input num" style="width: 110px; font-weight: 700;" />
+            <span class="muted">₪</span>
+          </div>
         </div>
         <button id="resetMainBtn" type="button" class="btn">איפוס לנתוני V2 המקוריים</button>
       </div>
@@ -241,7 +380,7 @@
               <h2>תזרים חודשי ויתרה בחשבון</h2>
               <div class="muted">נתוני V2 מעודכנים בזמן אמת</div>
             </div>
-            <div class="row muted">
+            <div class="row muted" style="gap: 6px 10px;">
               <span><span class="dot" style="background: var(--c1);"></span> הכנסות</span>
               <span><span class="dot" style="background: var(--c2);"></span> השקעה</span>
               <span><span class="dot" style="background: var(--c3);"></span> מיוחדות</span>
@@ -249,6 +388,7 @@
               <span><span class="dot" style="background: var(--success);"></span> יתרה</span>
             </div>
           </div>
+          <div class="chart-scroll-hint">↔ החלק לצדדים לצפייה בכל החודשים</div>
           <div id="mainChartContainer" class="table-wrap"></div>
         </div>
 
@@ -259,14 +399,14 @@
       </div>
 
       <div class="card" style="padding: 0; overflow: hidden;">
-        <div class="between" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
+        <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
           <div>
             <h2>טבלת החשבון העדכני (V2)</h2>
             <div class="muted">כל שינוי נשמר אוטומטית בענן וניתן לביטול בכפתור ↶ ביטול פעולה</div>
           </div>
           <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap desktop-table-wrap">
           <table>
             <thead>
               <tr>
@@ -285,6 +425,7 @@
             <tfoot id="mainTableFoot"></tfoot>
           </table>
         </div>
+        <div id="mainMobileList" class="mobile-list"></div>
       </div>
     </section>
 
@@ -302,7 +443,7 @@
         <div class="grid-2">
           <div>
             <label for="simStartBalance" class="muted" style="display:block; margin-bottom:4px;">יתרת פתיחה בסימולטור (₪)</label>
-            <input id="simStartBalance" type="number" step="100" class="input num" style="width:100%;" />
+            <input id="simStartBalance" type="number" inputmode="numeric" step="100" class="input num" style="width:100%;" />
           </div>
           <div>
             <div class="between">
@@ -316,23 +457,23 @@
           </div>
           <div>
             <div class="muted" style="margin-bottom:4px;">מפתח הוצאות שוטפות (בסימולטור בלבד, מרץ–יולי)</div>
-            <div class="row">
+            <div class="row sim-mode-btns">
               <button id="simSoloBtn" type="button" class="btn" style="flex:1;">לבד: 1,600 ₪ (400/שבוע)</button>
               <button id="simLironBtn" type="button" class="btn" style="flex:1;">עם לירון: 3,200 ₪ (800/שבוע)</button>
             </div>
           </div>
-          <div class="row" style="gap: 12px;">
-            <div style="flex:1;">
+          <div class="sim-triple-row">
+            <div>
               <div class="between"><span class="muted">תשואה שנתית</span><strong id="simAnnualReturnLabel">7%</strong></div>
               <input id="simAnnualReturn" type="range" min="0" max="14" step="0.5" style="width:100%;" />
             </div>
-            <div style="flex:1;">
+            <div>
               <div class="between"><span class="muted">שנים קדימה</span><strong id="simHorizonYearsLabel">5 שנים</strong></div>
               <input id="simHorizonYears" type="range" min="1" max="15" step="1" style="width:100%;" />
             </div>
-            <div style="flex:1;">
-              <label for="simPostJulyInvest" class="muted" style="display:block;">הפקדה אחרי יולי (₪)</label>
-              <input id="simPostJulyInvest" type="number" step="200" min="0" class="input num" style="width:100%;" />
+            <div>
+              <label for="simPostJulyInvest" class="muted" style="display:block; margin-bottom:4px;">הפקדה אחרי יולי (₪)</label>
+              <input id="simPostJulyInvest" type="number" inputmode="numeric" step="200" min="0" class="input num" style="width:100%;" />
             </div>
           </div>
         </div>
@@ -359,14 +500,14 @@
       </div>
 
       <div class="card" style="padding: 0; overflow: hidden;">
-        <div class="between" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
+        <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
           <div>
             <h2>טבלת הסימולטור (מבודדת מהדף הראשי)</h2>
             <div class="muted">שינויים כאן לא משפיעים על הדף הראשי</div>
           </div>
           <button id="addSimRowBtn" type="button" class="btn btn-primary">+ הוסף חודש לסימולטור</button>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap desktop-table-wrap">
           <table>
             <thead>
               <tr>
@@ -383,6 +524,7 @@
             <tfoot id="simTableFoot"></tfoot>
           </table>
         </div>
+        <div id="simMobileList" class="mobile-list"></div>
       </div>
     </section>
   </div>
@@ -654,8 +796,8 @@
       function kpiCard(label, value, sub, color) {
         return '\x3cdiv class="card" style="padding:12px 14px;">' +
           '\x3cdiv class="muted">' + label + '\x3c/div>' +
-          '\x3cdiv class="num" style="font-size:19px;font-weight:700;margin:4px 0;color:' + (color || 'var(--text)') + '">' + value + '\x3c/div>' +
-          '\x3cdiv class="muted">' + sub + '\x3c/div>\x3c/div>';
+          '\x3cdiv class="num kpi-val" style="font-size:19px;font-weight:700;margin:4px 0;color:' + (color || 'var(--text)') + '">' + value + '\x3c/div>' +
+          '\x3cdiv class="muted kpi-sub">' + sub + '\x3c/div>\x3c/div>';
       }
 
       function renderMain() {
@@ -749,10 +891,10 @@
           var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
           return '\x3ctr>' +
             '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" type="number" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" type="number" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" type="number" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/td>' +
-            '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;">\x3cinput class="cell-input" type="number" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3cbutton type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>\x3c/div>\x3c/td>' +
+            '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/td>' +
+            '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3c/td>' +
+            '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/td>' +
+            '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;">\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3cbutton type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>\x3c/div>\x3c/td>' +
             '\x3ctd class="num nowrap" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
             '\x3ctd class="num nowrap" style="font-weight:700;">' + fmt(r.endBalance) + '\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" style="text-align:right;min-width:150px;" type="text" data-idx="' + idx + '" data-field="comment" value="' + esc(comment) + '" placeholder="הערה..."/>\x3c/td>' +
@@ -764,6 +906,44 @@
           '\x3ctr>\x3ctd>סה״כ\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalInvest) +
           '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalOngoing) +
           '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome - data.totalOutflows) + '\x3c/td>\x3ctd class="num nowrap" style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
+
+        var mobileList = document.getElementById('mainMobileList');
+        if (mobileList) {
+          mobileList.innerHTML = data.rows.map(function (r, idx) {
+            var netCol = r.net >= 0 ? 'var(--success)' : 'var(--error)';
+            var comment = [r.incomeComment, r.specialComment].filter(Boolean).join(' | ');
+            var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
+            return '\x3cdiv class="m-row-card">' +
+              '\x3cdiv class="m-row-head">' +
+                '\x3cinput class="m-month-input" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>' +
+                '\x3cbutton type="button" class="btn" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>' +
+                '\x3cbutton type="button" class="btn" style="padding:6px 10px;" data-main-del="' + idx + '" aria-label="מחק חודש">✕\x3c/button>' +
+              '\x3c/div>' +
+              '\x3cdiv class="m-summary-strip">' +
+                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" style="color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/strong>\x3c/div>' +
+                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה בסוף חודש\x3c/span>\x3cstrong class="num">' + fmt(r.endBalance) + '\x3c/strong>\x3c/div>' +
+              '\x3c/div>' +
+              '\x3cdiv class="m-fields-grid">' +
+                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות צפויות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הפרשה להשקעה\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
+              '\x3c/div>' +
+              '\x3cdiv class="m-field">\x3clabel class="m-field-label">פירוט והערות\x3c/label>\x3cinput class="m-field-input" style="text-align:right;" type="text" data-idx="' + idx + '" data-field="comment" value="' + esc(comment) + '" placeholder="הערה..."/>\x3c/div>' +
+            '\x3c/div>';
+          }).join('') +
+          '\x3cdiv class="m-totals-card">' +
+            '\x3cstrong>סה״כ\x3c/strong>' +
+            '\x3cdiv class="m-totals-grid">' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">הכנסות\x3c/span>\x3cstrong class="num">' + fmt(data.totalIncome) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num">' + fmt(data.totalInvest) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מיוחדות\x3c/span>\x3cstrong class="num">' + fmt(data.totalSpecial) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">שוטפות\x3c/span>\x3cstrong class="num">' + fmt(data.totalOngoing) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num">' + fmt(data.totalIncome - data.totalOutflows) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/strong>\x3c/div>' +
+            '\x3c/div>' +
+          '\x3c/div>';
+        }
       }
 
       // ==================== SIMULATOR (ISOLATED) ====================
@@ -871,10 +1051,10 @@
         document.getElementById('simTableBody').innerHTML = simRes.rows.map(function (r, idx) {
           return '\x3ctr>' +
             '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" type="number" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" type="number" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" type="number" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" type="number" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/td>' +
+            '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/td>' +
+            '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/td>' +
+            '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/td>' +
+            '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/td>' +
             '\x3ctd class="num nowrap" style="font-weight:700;color:var(--primary)">' + fmt(r.endBalance) + '\x3c/td>' +
             '\x3ctd style="text-align:center;">\x3cbutton type="button" class="btn" style="padding:3px 8px;" data-sim-del="' + idx + '">✕\x3c/button>\x3c/td>' +
             '\x3c/tr>';
@@ -884,6 +1064,37 @@
           '\x3ctr>\x3ctd>סה״כ סימולטור\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalIncome) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalInvest) +
           '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalOngoing) +
           '\x3c/td>\x3ctd class="num nowrap" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/td>\x3ctd>\x3c/td>\x3c/tr>';
+
+        var simMobileList = document.getElementById('simMobileList');
+        if (simMobileList) {
+          simMobileList.innerHTML = simRes.rows.map(function (r, idx) {
+            return '\x3cdiv class="m-row-card">' +
+              '\x3cdiv class="m-row-head">' +
+                '\x3cinput class="m-month-input" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/>' +
+                '\x3cbutton type="button" class="btn" style="padding:6px 10px;" data-sim-del="' + idx + '" aria-label="מחק חודש">✕\x3c/button>' +
+              '\x3c/div>' +
+              '\x3cdiv class="m-summary-strip" style="grid-template-columns:1fr;">' +
+                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה משוערת בסוף חודש\x3c/span>\x3cstrong class="num" style="color:var(--primary)">' + fmt(r.endBalance) + '\x3c/strong>\x3c/div>' +
+              '\x3c/div>' +
+              '\x3cdiv class="m-fields-grid">' +
+                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3clabel class="m-field-label">השקעה\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3clabel class="m-field-label">מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3clabel class="m-field-label">שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
+              '\x3c/div>' +
+            '\x3c/div>';
+          }).join('') +
+          '\x3cdiv class="m-totals-card">' +
+            '\x3cstrong>סה״כ סימולטור\x3c/strong>' +
+            '\x3cdiv class="m-totals-grid">' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">הכנסות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalIncome) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalInvest) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מיוחדות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalSpecial) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">שוטפות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalOngoing) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell" style="grid-column:1 / -1;">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/strong>\x3c/div>' +
+            '\x3c/div>' +
+          '\x3c/div>';
+        }
       }
 
       function switchTab(name) {
@@ -924,8 +1135,7 @@
         persistState();
       });
 
-      // Delegated table events for Main
-      document.getElementById('mainTableBody').addEventListener('change', function (e) {
+      function handleMainChange(e) {
         var el = e.target;
         if (!el || el.dataset.field == null) return;
         var idx = Number(el.dataset.idx);
@@ -940,8 +1150,8 @@
         }
         renderMain();
         persistState();
-      });
-      document.getElementById('mainTableBody').addEventListener('click', function (e) {
+      }
+      function handleMainClick(e) {
         var btn = e.target.closest ? e.target.closest('button') : e.target;
         if (!btn) return;
         if (btn.dataset.mainMode != null) {
@@ -957,7 +1167,12 @@
           renderMain();
           persistState();
         }
-      });
+      }
+      // Delegated table events for Main (desktop + mobile)
+      document.getElementById('mainTableBody').addEventListener('change', handleMainChange);
+      document.getElementById('mainTableBody').addEventListener('click', handleMainClick);
+      document.getElementById('mainMobileList').addEventListener('change', handleMainChange);
+      document.getElementById('mainMobileList').addEventListener('click', handleMainClick);
 
       // Simulator controls (strictly isolated)
       document.getElementById('syncSimFromMainBtn').addEventListener('click', function () {
@@ -1032,7 +1247,7 @@
         persistState();
       });
 
-      document.getElementById('simTableBody').addEventListener('change', function (e) {
+      function handleSimChange(e) {
         var el = e.target;
         if (!el || el.dataset.simField == null) return;
         var idx = Number(el.dataset.simIdx);
@@ -1048,8 +1263,8 @@
         }
         renderSimulator();
         persistState();
-      });
-      document.getElementById('simTableBody').addEventListener('click', function (e) {
+      }
+      function handleSimClick(e) {
         var btn = e.target.closest ? e.target.closest('button') : e.target;
         if (!btn || btn.dataset.simDel == null) return;
         var idx = Number(btn.dataset.simDel);
@@ -1057,7 +1272,11 @@
         appPayload.simulatorData.rows.splice(idx, 1);
         renderSimulator();
         persistState();
-      });
+      }
+      document.getElementById('simTableBody').addEventListener('change', handleSimChange);
+      document.getElementById('simTableBody').addEventListener('click', handleSimClick);
+      document.getElementById('simMobileList').addEventListener('change', handleSimChange);
+      document.getElementById('simMobileList').addEventListener('click', handleSimClick);
 
       // Cloud modal & export
       document.getElementById('cloudModalBtn').addEventListener('click', function () {
