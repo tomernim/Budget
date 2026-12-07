@@ -446,6 +446,122 @@
       gap: 8px;
     }
     .chart-scroll-hint { display: none; font-size: 11px; color: var(--muted); font-weight: 600; }
+    .notes-cell-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      min-width: 190px;
+    }
+    .notes-preview-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .note-chip-line {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      font-size: 12px;
+      line-height: 1.35;
+      padding: 4px 8px;
+      border-radius: 10px;
+      background: var(--surface-low);
+      transition: background-color 150ms ease;
+    }
+    .note-chip-line:hover { background: var(--content); }
+    .note-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 9999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+      white-space: nowrap;
+      margin-top: 1px;
+    }
+    .note-text-preview {
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .notes-toggle-btn {
+      align-self: flex-start;
+      padding: 4px 10px;
+      font-size: 11px;
+      min-height: 0;
+    }
+    .notes-drawer-row { background: var(--surface-low); }
+    .notes-drawer-row:hover { background: var(--surface-low); }
+    .notes-drawer-row > td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-low);
+    }
+    .notes-drawer-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .note-editor-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .note-editor-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .note-textarea {
+      width: 100%;
+      min-height: 54px;
+      resize: vertical;
+      border: 1.5px solid transparent;
+      border-radius: 12px;
+      background: var(--content);
+      color: var(--text);
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.45;
+      text-align: right;
+      transition: border-color 160ms ease, background-color 160ms ease;
+    }
+    .note-textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      background: var(--card);
+    }
+    .m-notes-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .m-notes-editors {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
     @keyframes m3FadeUp {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
@@ -479,6 +595,8 @@
         padding: 8px 10px;
       }
       .btn { min-height: 40px; }
+      .notes-toggle-btn { min-height: 34px; }
+      .note-textarea { font-size: 16px; min-height: 60px; }
       .input { font-size: 16px; padding: 10px 12px; }
       .opening-balance-card { flex-direction: column; align-items: stretch; }
       .opening-balance-card .row { justify-content: space-between; }
@@ -492,7 +610,8 @@
       .sim-mode-btns { flex-direction: column; align-items: stretch; }
       .sim-mode-btns .btn { width: 100%; }
       .table-card-header { flex-direction: column; align-items: stretch; }
-      .table-card-header .btn-primary { width: 100%; min-height: 44px; }
+      .table-header-actions { width: 100%; }
+      .table-header-actions .btn { flex: 1; min-height: 42px; }
       .kpi-val { font-size: 18px !important; }
       .kpi-sub { font-size: 11px; overflow-wrap: anywhere; }
     }
@@ -583,7 +702,10 @@
             <h2>טבלת החשבון העדכני (V2)</h2>
             <div class="muted">כל שינוי נשמר אוטומטית בענן וניתן לביטול בכפתור ↶ ביטול פעולה</div>
           </div>
-          <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
+          <div class="row table-header-actions">
+            <button id="toggleAllMainNotesBtn" type="button" class="btn btn-outlined">📝 הצג כל הפירוטים</button>
+            <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
+          </div>
         </div>
         <div class="table-wrap desktop-table-wrap">
           <table>
@@ -684,7 +806,10 @@
             <h2>טבלת הסימולטור (מבודדת מהדף הראשי)</h2>
             <div class="muted">שינויים כאן לא משפיעים על הדף הראשי</div>
           </div>
-          <button id="addSimRowBtn" type="button" class="btn btn-primary">+ הוסף חודש לסימולטור</button>
+          <div class="row table-header-actions">
+            <button id="toggleAllSimNotesBtn" type="button" class="btn btn-outlined">📝 הצג כל הפירוטים</button>
+            <button id="addSimRowBtn" type="button" class="btn btn-primary">+ הוסף חודש לסימולטור</button>
+          </div>
         </div>
         <div class="table-wrap desktop-table-wrap">
           <table>
@@ -696,6 +821,7 @@
                 <th>מיוחדות</th>
                 <th>שוטפות</th>
                 <th>יתרה משוערת</th>
+                <th>פירוט והערות</th>
                 <th>מחיקה</th>
               </tr>
             </thead>
@@ -769,17 +895,23 @@
         v2StartBalance: 5500,
         v2NovRoundingAdj: -60,
         v2Rows: [
-          { id: 'r1', month: 'נובמבר', income: 360, invest: 0, special: 0, ongoing: 1000, incomeComment: '360 בייביסיטר', specialComment: '' },
-          { id: 'r2', month: 'דצמבר', income: 1480, invest: 0, special: 0, ongoing: 2800, incomeComment: '1,360 בית ספר · 120 סבתא', specialComment: '' },
-          { id: 'r3', month: 'ינואר', income: 2200, invest: 0, special: 700, ongoing: 1600, incomeComment: '~1,200 בית ספר · 1,000 אבטחה', specialComment: '700 סקיפס' },
-          { id: 'r4', month: 'פברואר', income: 7800, invest: 0, special: 1000, ongoing: 1200, incomeComment: '2,800 שינאי חייב לי · 5,000 אבטחה', specialComment: '1,000 הוצאות סה״כ בגודאורי' },
-          { id: 'r5', month: 'מרץ', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', specialComment: '' },
-          { id: 'r6', month: 'אפריל', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', specialComment: '' },
-          { id: 'r7', month: 'מאי', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', specialComment: '' },
-          { id: 'r8', month: 'יוני', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', specialComment: '' },
-          { id: 'r9', month: 'יולי', income: 19000, invest: 7600, special: 500, ongoing: 3200, incomeComment: '8,000 אבטחה · 11,000 מענק מועדפת', specialComment: '' }
+          { id: 'r1', month: 'נובמבר', income: 360, invest: 0, special: 0, ongoing: 1000, incomeComment: '360 בייביסיטר', ongoingComment: '', specialComment: '' },
+          { id: 'r2', month: 'דצמבר', income: 1480, invest: 0, special: 0, ongoing: 2800, incomeComment: '1,360 בית ספר · 120 סבתא', ongoingComment: '', specialComment: '' },
+          { id: 'r3', month: 'ינואר', income: 2200, invest: 0, special: 700, ongoing: 1600, incomeComment: '~1,200 בית ספר · 1,000 אבטחה', ongoingComment: '', specialComment: '700 סקיפס' },
+          { id: 'r4', month: 'פברואר', income: 7800, invest: 0, special: 1000, ongoing: 1200, incomeComment: '2,800 שינאי חייב לי · 5,000 אבטחה', ongoingComment: '', specialComment: '1,000 הוצאות סה״כ בגודאורי' },
+          { id: 'r5', month: 'מרץ', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+          { id: 'r6', month: 'אפריל', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+          { id: 'r7', month: 'מאי', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+          { id: 'r8', month: 'יוני', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+          { id: 'r9', month: 'יולי', income: 19000, invest: 7600, special: 500, ongoing: 3200, incomeComment: '8,000 אבטחה · 11,000 מענק מועדפת', ongoingComment: '', specialComment: '' }
         ]
       };
+
+      var NOTE_CATEGORIES = [
+        { field: 'incomeComment', label: 'הכנסות', short: 'הכנסות', dot: 'var(--c1)', placeholder: 'פירוט והערות להכנסות...' },
+        { field: 'ongoingComment', label: 'הוצאות שוטפות', short: 'שוטפות', dot: 'var(--c4)', placeholder: 'פירוט והערות להוצאות שוטפות...' },
+        { field: 'specialComment', label: 'הוצאות מיוחדות', short: 'מיוחדות', dot: 'var(--c3)', placeholder: 'פירוט והערות להוצאות מיוחדות...' }
+      ];
 
       function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -824,6 +956,7 @@
       var appPayload = loadLocalPayload();
       var activeTab = 'main';
       var undoStacks = { main: [], simulator: [] };
+      var expandedNotes = { main: {}, simulator: {} };
       var cloudSaveTimer = null;
 
       function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + ' ₪'; }
@@ -979,7 +1112,9 @@
           totalIncome += inc; totalInvest += inv; totalSpecial += spec; totalOngoing += ong;
           return {
             id: row.id, month: row.month, income: inc, invest: inv, special: spec, ongoing: ong,
-            incomeComment: row.incomeComment || '', specialComment: row.specialComment || '',
+            incomeComment: row.incomeComment || '',
+            ongoingComment: row.ongoingComment || '',
+            specialComment: row.specialComment || '',
             net: net, endBalance: balance
           };
         });
@@ -990,6 +1125,119 @@
           totalSpecial: totalSpecial, totalOngoing: totalOngoing, totalExpenses: totalExpenses,
           totalOutflows: totalOutflows, endBalance: balance, netGrowth: balance - (Number(startBalance) || 0)
         };
+      }
+
+      function getRowKey(r, idx) {
+        return r && r.id ? String(r.id) : ('idx-' + idx);
+      }
+
+      function isRowNotesExpanded(scope, r, idx) {
+        return !!expandedNotes[scope][getRowKey(r, idx)];
+      }
+
+      function areAllNotesExpanded(scope, rows) {
+        return rows.length > 0 && rows.every(function (r, idx) { return isRowNotesExpanded(scope, r, idx); });
+      }
+
+      function updateToggleAllNotesBtn(scope, rows) {
+        var btn = document.getElementById(scope === 'main' ? 'toggleAllMainNotesBtn' : 'toggleAllSimNotesBtn');
+        if (!btn) return;
+        btn.textContent = areAllNotesExpanded(scope, rows) ? '📝 סגור כל הפירוטים' : '📝 הצג כל הפירוטים';
+      }
+
+      function toggleAllNotesForScope(scope, rows) {
+        var openAll = !areAllNotesExpanded(scope, rows);
+        expandedNotes[scope] = {};
+        if (openAll) {
+          rows.forEach(function (r, idx) { expandedNotes[scope][getRowKey(r, idx)] = true; });
+        }
+      }
+
+      function renderNotesPreviewCell(scope, r, idx, isOpen) {
+        var key = getRowKey(r, idx);
+        var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
+        var lines = NOTE_CATEGORIES.map(function (cat) {
+          var val = r[cat.field];
+          if (!val) return '';
+          return '\x3cdiv class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
+            '\x3cspan class="note-tag">\x3cspan class="dot" style="width:6px;height:6px;background:' + cat.dot + ';">\x3c/span>' + cat.short + '\x3c/span>' +
+            '\x3cspan class="note-text-preview">' + esc(val) + '\x3c/span>' +
+            '\x3c/div>';
+        }).filter(Boolean).join('');
+
+        var btnLabel = isOpen ? 'סגור פירוט ▴' : (lines ? 'עריכת פירוט ▾' : '+ הוסף פירוט');
+        return '\x3cdiv class="notes-cell-wrap">' +
+          (lines ? '\x3cdiv class="notes-preview-list">' + lines + '\x3c/div>' : '') +
+          '\x3cbutton type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + btnLabel + '\x3c/button>' +
+          '\x3c/div>';
+      }
+
+      function renderNotesEditors(scope, r, idx) {
+        var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
+        var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
+        return NOTE_CATEGORIES.map(function (cat) {
+          var val = r[cat.field] || '';
+          return '\x3cdiv class="note-editor-card">' +
+            '\x3cdiv class="note-editor-head">' +
+              '\x3cspan class="dot" style="background:' + cat.dot + ';">\x3c/span>' +
+              '\x3cspan>פירוט והערות — ' + cat.label + '\x3c/span>' +
+            '\x3c/div>' +
+            '\x3ctextarea class="note-textarea" rows="2" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + cat.field + '" placeholder="' + cat.placeholder + '">' + esc(val) + '\x3c/textarea>' +
+          '\x3c/div>';
+        }).join('');
+      }
+
+      function renderMobileNotesBox(scope, r, idx, isOpen) {
+        var key = getRowKey(r, idx);
+        var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
+        var filledCount = NOTE_CATEGORIES.filter(function (cat) { return !!r[cat.field]; }).length;
+        var badgeText = filledCount > 0 ? (filledCount + ' הערות') : 'ללא הערות';
+        var previewLines = !isOpen ? NOTE_CATEGORIES.map(function (cat) {
+          var val = r[cat.field];
+          if (!val) return '';
+          return '\x3cdiv class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
+            '\x3cspan class="note-tag">\x3cspan class="dot" style="width:6px;height:6px;background:' + cat.dot + ';">\x3c/span>' + cat.short + '\x3c/span>' +
+            '\x3cspan class="note-text-preview">' + esc(val) + '\x3c/span>' +
+            '\x3c/div>';
+        }).filter(Boolean).join('') : '';
+
+        return '\x3cdiv class="m-notes-box">' +
+          '\x3cdiv class="between">' +
+            '\x3cdiv class="row" style="gap:6px;">' +
+              '\x3cspan class="m-field-label" style="font-size:12px;">פירוט והערות\x3c/span>' +
+              '\x3cspan class="note-tag">' + badgeText + '\x3c/span>' +
+            '\x3c/div>' +
+            '\x3cbutton type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + (isOpen ? 'סגור ▴' : 'פירוט נפרד ▾') + '\x3c/button>' +
+          '\x3c/div>' +
+          previewLines +
+          (isOpen ? '\x3cdiv class="m-notes-editors">' + renderNotesEditors(scope, r, idx) + '\x3c/div>' : '') +
+        '\x3c/div>';
+      }
+
+      function captureFocusedField() {
+        var el = document.activeElement;
+        if (!el || !el.dataset) return null;
+        if (el.dataset.field == null && el.dataset.simField == null) return null;
+        var container = el.closest ? el.closest('#mainTableBody, #mainMobileList, #simTableBody, #simMobileList') : null;
+        if (!container) return null;
+        return {
+          containerId: container.id,
+          idx: el.dataset.idx,
+          field: el.dataset.field,
+          simIdx: el.dataset.simIdx,
+          simField: el.dataset.simField
+        };
+      }
+
+      function restoreFocusedField(meta) {
+        if (!meta) return;
+        var container = document.getElementById(meta.containerId);
+        if (!container) return;
+        var selector = meta.field != null
+          ? '[data-idx="' + meta.idx + '"][data-field="' + meta.field + '"]'
+          : '[data-sim-idx="' + meta.simIdx + '"][data-sim-field="' + meta.simField + '"]';
+        var target = container.querySelector(selector);
+        if (target && typeof target.focus === 'function') target.focus();
       }
 
       function kpiCard(label, value, sub, color, isHero) {
@@ -1083,12 +1331,13 @@
       }
 
       function renderMainTable(data) {
+        updateToggleAllNotesBtn('main', data.rows);
         var tbody = document.getElementById('mainTableBody');
         tbody.innerHTML = data.rows.map(function (r, idx) {
           var netCol = r.net >= 0 ? 'var(--success)' : 'var(--error)';
-          var comment = [r.incomeComment, r.specialComment].filter(Boolean).join(' | ');
           var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
-          return '\x3ctr>' +
+          var isOpen = isRowNotesExpanded('main', r, idx);
+          var rowHtml = '\x3ctr>' +
             '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3c/td>' +
@@ -1096,9 +1345,13 @@
             '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;">\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3cbutton type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>\x3c/div>\x3c/td>' +
             '\x3ctd class="num nowrap" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
             '\x3ctd class="num nowrap" style="font-weight:700;">' + fmt(r.endBalance) + '\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" style="text-align:right;min-width:150px;" type="text" data-idx="' + idx + '" data-field="comment" value="' + esc(comment) + '" placeholder="הערה..."/>\x3c/td>' +
+            '\x3ctd>' + renderNotesPreviewCell('main', r, idx, isOpen) + '\x3c/td>' +
             '\x3ctd style="text-align:center;">\x3cbutton type="button" class="btn" style="padding:3px 8px;" data-main-del="' + idx + '">✕\x3c/button>\x3c/td>' +
             '\x3c/tr>';
+          if (isOpen) {
+            rowHtml += '\x3ctr class="notes-drawer-row">\x3ctd colspan="9">\x3cdiv class="notes-drawer-grid">' + renderNotesEditors('main', r, idx) + '\x3c/div>\x3c/td>\x3c/tr>';
+          }
+          return rowHtml;
         }).join('');
 
         document.getElementById('mainTableFoot').innerHTML =
@@ -1110,8 +1363,8 @@
         if (mobileList) {
           mobileList.innerHTML = data.rows.map(function (r, idx) {
             var netCol = r.net >= 0 ? 'var(--success)' : 'var(--error)';
-            var comment = [r.incomeComment, r.specialComment].filter(Boolean).join(' | ');
             var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
+            var isOpen = isRowNotesExpanded('main', r, idx);
             return '\x3cdiv class="m-row-card">' +
               '\x3cdiv class="m-row-head">' +
                 '\x3cinput class="m-month-input" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>' +
@@ -1128,7 +1381,7 @@
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
               '\x3c/div>' +
-              '\x3cdiv class="m-field">\x3clabel class="m-field-label">פירוט והערות\x3c/label>\x3cinput class="m-field-input" style="text-align:right;" type="text" data-idx="' + idx + '" data-field="comment" value="' + esc(comment) + '" placeholder="הערה..."/>\x3c/div>' +
+              renderMobileNotesBox('main', r, idx, isOpen) +
             '\x3c/div>';
           }).join('') +
           '\x3cdiv class="m-totals-card">' +
@@ -1248,26 +1501,34 @@
       }
 
       function renderSimTable(simRes) {
+        updateToggleAllNotesBtn('simulator', simRes.rows);
         document.getElementById('simTableBody').innerHTML = simRes.rows.map(function (r, idx) {
-          return '\x3ctr>' +
+          var isOpen = isRowNotesExpanded('simulator', r, idx);
+          var rowHtml = '\x3ctr>' +
             '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/td>' +
             '\x3ctd class="num nowrap" style="font-weight:700;color:var(--primary)">' + fmt(r.endBalance) + '\x3c/td>' +
+            '\x3ctd>' + renderNotesPreviewCell('simulator', r, idx, isOpen) + '\x3c/td>' +
             '\x3ctd style="text-align:center;">\x3cbutton type="button" class="btn" style="padding:3px 8px;" data-sim-del="' + idx + '">✕\x3c/button>\x3c/td>' +
             '\x3c/tr>';
+          if (isOpen) {
+            rowHtml += '\x3ctr class="notes-drawer-row">\x3ctd colspan="8">\x3cdiv class="notes-drawer-grid">' + renderNotesEditors('simulator', r, idx) + '\x3c/div>\x3c/td>\x3c/tr>';
+          }
+          return rowHtml;
         }).join('');
 
         document.getElementById('simTableFoot').innerHTML =
           '\x3ctr>\x3ctd>סה״כ סימולטור\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalIncome) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalInvest) +
           '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalOngoing) +
-          '\x3c/td>\x3ctd class="num nowrap" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/td>\x3ctd>\x3c/td>\x3c/tr>';
+          '\x3c/td>\x3ctd class="num nowrap" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
 
         var simMobileList = document.getElementById('simMobileList');
         if (simMobileList) {
           simMobileList.innerHTML = simRes.rows.map(function (r, idx) {
+            var isOpen = isRowNotesExpanded('simulator', r, idx);
             return '\x3cdiv class="m-row-card">' +
               '\x3cdiv class="m-row-head">' +
                 '\x3cinput class="m-month-input" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/>' +
@@ -1282,6 +1543,7 @@
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
               '\x3c/div>' +
+              renderMobileNotesBox('simulator', r, idx, isOpen) +
             '\x3c/div>';
           }).join('') +
           '\x3cdiv class="m-totals-card">' +
@@ -1325,37 +1587,113 @@
       });
       document.getElementById('addMainRowBtn').addEventListener('click', function () {
         pushUndo('main', 'הוספת חודש');
-        appPayload.mainData.v2Rows.push({ id: 'r-' + Date.now(), month: 'חודש חדש', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', specialComment: '' });
+        appPayload.mainData.v2Rows.push({ id: 'r-' + Date.now(), month: 'חודש חדש', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' });
         appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         renderMain();
         persistState();
+      });
+      document.getElementById('toggleAllMainNotesBtn').addEventListener('click', function () {
+        toggleAllNotesForScope('main', appPayload.mainData.v2Rows);
+        renderMain();
       });
       document.getElementById('resetMainBtn').addEventListener('click', function () {
         pushUndo('main', 'איפוס לנתונים מקוריים');
         appPayload.mainData = clone(DEFAULT_MAIN_DATA);
         appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+        expandedNotes.main = {};
         renderMain();
         persistState();
       });
+
+      function isCommentField(field) {
+        return field === 'incomeComment' || field === 'ongoingComment' || field === 'specialComment';
+      }
+
+      function refreshNotesPreviewInPlace(scope, row, idx) {
+        var key = getRowKey(row, idx);
+        var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
+        var linesHtml = NOTE_CATEGORIES.map(function (cat) {
+          var val = row[cat.field];
+          if (!val) return '';
+          return '\x3cdiv class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
+            '\x3cspan class="note-tag">\x3cspan class="dot" style="width:6px;height:6px;background:' + cat.dot + ';">\x3c/span>' + cat.short + '\x3c/span>' +
+            '\x3cspan class="note-text-preview">' + esc(val) + '\x3c/span>' +
+            '\x3c/div>';
+        }).filter(Boolean).join('');
+
+        var tbodyId = scope === 'main' ? 'mainTableBody' : 'simTableBody';
+        var tbody = document.getElementById(tbodyId);
+        if (tbody) {
+          var toggleBtn = tbody.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
+          if (toggleBtn && toggleBtn.parentElement) {
+            var wrap = toggleBtn.parentElement;
+            var existingList = wrap.querySelector('.notes-preview-list');
+            if (linesHtml) {
+              if (!existingList) {
+                existingList = document.createElement('div');
+                existingList.className = 'notes-preview-list';
+                wrap.insertBefore(existingList, toggleBtn);
+              }
+              existingList.innerHTML = linesHtml;
+            } else if (existingList) {
+              existingList.remove();
+            }
+          }
+        }
+
+        var mobileId = scope === 'main' ? 'mainMobileList' : 'simMobileList';
+        var mobile = document.getElementById(mobileId);
+        if (mobile) {
+          var mBtn = mobile.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
+          var box = mBtn && mBtn.closest ? mBtn.closest('.m-notes-box') : null;
+          if (box) {
+            var filledCount = NOTE_CATEGORIES.filter(function (cat) { return !!row[cat.field]; }).length;
+            var badge = box.querySelector('.note-tag');
+            if (badge) badge.textContent = filledCount > 0 ? (filledCount + ' הערות') : 'ללא הערות';
+          }
+        }
+      }
 
       function handleMainChange(e) {
         var el = e.target;
         if (!el || el.dataset.field == null) return;
         var idx = Number(el.dataset.idx);
         var field = el.dataset.field;
+        var row = appPayload.mainData.v2Rows[idx];
+        if (!row) return;
         pushUndo('main', 'עריכה');
-        if (field === 'month') appPayload.mainData.v2Rows[idx].month = el.value;
-        else if (field === 'comment') {
-          appPayload.mainData.v2Rows[idx].incomeComment = el.value;
-          appPayload.mainData.v2Rows[idx].specialComment = '';
+        if (field === 'month') row.month = el.value;
+        else if (isCommentField(field)) {
+          row[field] = el.value;
+          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+          refreshNotesPreviewInPlace('main', row, idx);
+          persistState();
+          return;
         } else {
-          appPayload.mainData.v2Rows[idx][field] = Number(el.value) || 0;
+          row[field] = Number(el.value) || 0;
         }
+        var refocus = captureFocusedField();
         appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         renderMain();
+        restoreFocusedField(refocus);
         persistState();
       }
       function handleMainClick(e) {
+        var toggleEl = e.target.closest ? e.target.closest('[data-toggle-notes="main"]') : null;
+        if (toggleEl) {
+          var key = toggleEl.dataset.rowKey;
+          var focusField = toggleEl.dataset.focusField;
+          var rowIdx = toggleEl.dataset.rowIdx;
+          if (focusField) expandedNotes.main[key] = true;
+          else expandedNotes.main[key] = !expandedNotes.main[key];
+          renderMain();
+          if (focusField && rowIdx != null) {
+            var container = toggleEl.closest('#mainTableBody, #mainMobileList') || document.getElementById('mainTableBody');
+            var target = container && container.querySelector('[data-idx="' + rowIdx + '"][data-field="' + focusField + '"]');
+            if (target && typeof target.focus === 'function') target.focus();
+          }
+          return;
+        }
         var btn = e.target.closest ? e.target.closest('button') : e.target;
         if (!btn) return;
         if (btn.dataset.mainMode != null) {
@@ -1368,7 +1706,8 @@
         } else if (btn.dataset.mainDel != null) {
           var d = Number(btn.dataset.mainDel);
           pushUndo('main', 'מחיקה');
-          appPayload.mainData.v2Rows.splice(d, 1);
+          var removed = appPayload.mainData.v2Rows.splice(d, 1)[0];
+          if (removed) delete expandedNotes.main[getRowKey(removed, d)];
           appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
           renderMain();
           persistState();
@@ -1384,6 +1723,7 @@
       document.getElementById('syncSimFromMainBtn').addEventListener('click', function () {
         pushUndo('simulator', 'איפוס לדף הראשי');
         appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+        expandedNotes.simulator = {};
         renderSimulator();
         persistState();
       });
@@ -1447,9 +1787,13 @@
       });
       document.getElementById('addSimRowBtn').addEventListener('click', function () {
         pushUndo('simulator', 'הוספה לסימולטור');
-        appPayload.simulatorData.rows.push({ id: 'sim-' + Date.now(), month: 'חודש מדומה', income: 8000, invest: Math.round(8000 * (appPayload.simulatorData.investPct / 100)), special: 500, ongoing: 3200, incomeComment: '', specialComment: '' });
+        appPayload.simulatorData.rows.push({ id: 'sim-' + Date.now(), month: 'חודש מדומה', income: 8000, invest: Math.round(8000 * (appPayload.simulatorData.investPct / 100)), special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' });
         renderSimulator();
         persistState();
+      });
+      document.getElementById('toggleAllSimNotesBtn').addEventListener('click', function () {
+        toggleAllNotesForScope('simulator', appPayload.simulatorData.rows);
+        renderSimulator();
       });
 
       function handleSimChange(e) {
@@ -1457,24 +1801,49 @@
         if (!el || el.dataset.simField == null) return;
         var idx = Number(el.dataset.simIdx);
         var field = el.dataset.simField;
+        var row = appPayload.simulatorData.rows[idx];
+        if (!row) return;
         pushUndo('simulator', 'עריכה בסימולטור');
-        if (field === 'month') appPayload.simulatorData.rows[idx].month = el.value;
-        else {
+        if (field === 'month') row.month = el.value;
+        else if (isCommentField(field)) {
+          row[field] = el.value;
+          refreshNotesPreviewInPlace('simulator', row, idx);
+          persistState();
+          return;
+        } else {
           var v = Number(el.value) || 0;
-          appPayload.simulatorData.rows[idx][field] = v;
+          row[field] = v;
           if (field === 'income' && appPayload.simulatorData.autoSyncInvest && idx >= 4) {
-            appPayload.simulatorData.rows[idx].invest = Math.round(v * (appPayload.simulatorData.investPct / 100));
+            row.invest = Math.round(v * (appPayload.simulatorData.investPct / 100));
           }
         }
+        var refocus = captureFocusedField();
         renderSimulator();
+        restoreFocusedField(refocus);
         persistState();
       }
       function handleSimClick(e) {
+        var toggleEl = e.target.closest ? e.target.closest('[data-toggle-notes="simulator"]') : null;
+        if (toggleEl) {
+          var key = toggleEl.dataset.rowKey;
+          var focusField = toggleEl.dataset.focusField;
+          var rowIdx = toggleEl.dataset.rowIdx;
+          if (focusField) expandedNotes.simulator[key] = true;
+          else expandedNotes.simulator[key] = !expandedNotes.simulator[key];
+          renderSimulator();
+          if (focusField && rowIdx != null) {
+            var container = toggleEl.closest('#simTableBody, #simMobileList') || document.getElementById('simTableBody');
+            var target = container && container.querySelector('[data-sim-idx="' + rowIdx + '"][data-sim-field="' + focusField + '"]');
+            if (target && typeof target.focus === 'function') target.focus();
+          }
+          return;
+        }
         var btn = e.target.closest ? e.target.closest('button') : e.target;
         if (!btn || btn.dataset.simDel == null) return;
         var idx = Number(btn.dataset.simDel);
         pushUndo('simulator', 'מחיקה בסימולטור');
-        appPayload.simulatorData.rows.splice(idx, 1);
+        var removed = appPayload.simulatorData.rows.splice(idx, 1)[0];
+        if (removed) delete expandedNotes.simulator[getRowKey(removed, idx)];
         renderSimulator();
         persistState();
       }
@@ -1528,10 +1897,12 @@
       document.getElementById('exportCsvBtn').addEventListener('click', function () {
         var m = appPayload.mainData;
         var d = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60);
-        var csv = '\uFEFFחודש,הכנסות צפויות,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,כסף בחשבון בסוף החודש,הערות\n';
+        var csv = '\uFEFFחודש,הכנסות צפויות,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
         d.rows.forEach(function (r) {
-          var notes = [r.incomeComment, r.specialComment].filter(Boolean).join(' | ').replace(/"/g, '""');
-          csv += '"' + r.month + '",' + r.income + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.endBalance + ',"' + notes + '"\n';
+          var incNote = (r.incomeComment || '').replace(/"/g, '""');
+          var ongNote = (r.ongoingComment || '').replace(/"/g, '""');
+          var specNote = (r.specialComment || '').replace(/"/g, '""');
+          csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
         });
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var url = URL.createObjectURL(blob);
