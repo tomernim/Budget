@@ -3,49 +3,51 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#c026d3" />
   <title>תקציב ותזרים V2 — ענן Google Drive</title>
   <style>
     :root {
-      --bg: #f8fafc;
+      --bg: #fdf2f8;
       --card: #ffffff;
-      --content: #f1f5f9;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #64748b;
-      --primary: #2563eb;
+      --content: #fce7f3;
+      --border: #f5c2e7;
+      --text: #500724;
+      --muted: #9d174d;
+      --primary: #c026d3;
       --primary-fg: #ffffff;
-      --secondary: #e0f2fe;
-      --secondary-fg: #0369a1;
-      --success: #16a34a;
-      --warning: #d97706;
-      --error: #dc2626;
-      --c1: #2563eb;
-      --c2: #0d9488;
-      --c3: #d97706;
-      --c4: #64748b;
+      --secondary: #fae8ff;
+      --secondary-fg: #86198f;
+      --success: #db2777;
+      --warning: #e879f9;
+      --error: #be123c;
+      --c1: #d946ef;
+      --c2: #ec4899;
+      --c3: #fb7185;
+      --c4: #9d174d;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0b1120;
-        --card: #111827;
-        --content: #1e293b;
-        --border: #283548;
-        --text: #f1f5f9;
-        --muted: #94a3b8;
-        --primary: #3b82f6;
+        --bg: #1a0614;
+        --card: #280a1f;
+        --content: #3b0f2e;
+        --border: #6b1d54;
+        --text: #fdf2f8;
+        --muted: #f9a8d4;
+        --primary: #d946ef;
         --primary-fg: #ffffff;
-        --secondary: #1e3a5f;
-        --secondary-fg: #93c5fd;
-        --success: #22c55e;
-        --warning: #f59e0b;
-        --error: #ef4444;
-        --c1: #3b82f6;
-        --c2: #14b8a6;
-        --c3: #f59e0b;
-        --c4: #94a3b8;
+        --secondary: #4a0e3a;
+        --secondary-fg: #f5d0fe;
+        --success: #f472b6;
+        --warning: #f0abfc;
+        --error: #fb7185;
+        --c1: #e879f9;
+        --c2: #f472b6;
+        --c3: #fda4af;
+        --c4: #db2777;
       }
     }
     * { box-sizing: border-box; }
+    input[type="range"], input[type="checkbox"] { accent-color: var(--primary); }
     html, body {
       max-width: 100%;
       overflow-x: hidden;
