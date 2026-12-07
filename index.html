@@ -604,20 +604,25 @@
 
       function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
+      function createDefaultSimulatorFromMain(mainData) {
+        return {
+          startBalance: mainData.v2StartBalance,
+          investPct: 40,
+          autoSyncInvest: true,
+          annualReturn: 7,
+          horizonYears: 5,
+          postJulyInvest: 3200,
+          rows: clone(mainData.v2Rows)
+        };
+      }
+
       function createDefaultPayload() {
+        var mainCopy = clone(DEFAULT_MAIN_DATA);
         return {
           version: 2,
           updatedAt: new Date().toISOString(),
-          mainData: clone(DEFAULT_MAIN_DATA),
-          simulatorData: {
-            startBalance: DEFAULT_MAIN_DATA.v2StartBalance,
-            investPct: 40,
-            autoSyncInvest: true,
-            annualReturn: 7,
-            horizonYears: 5,
-            postJulyInvest: 3200,
-            rows: clone(DEFAULT_MAIN_DATA.v2Rows)
-          }
+          mainData: mainCopy,
+          simulatorData: createDefaultSimulatorFromMain(mainCopy)
         };
       }
 
@@ -626,7 +631,12 @@
           var raw = safeLocGet(STORAGE_KEY);
           if (raw) {
             var parsed = JSON.parse(raw);
-            if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) return parsed;
+            if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
+              if (!parsed.simulatorData || !Array.isArray(parsed.simulatorData.rows)) {
+                parsed.simulatorData = createDefaultSimulatorFromMain(parsed.mainData);
+              }
+              return parsed;
+            }
           }
         } catch (e) {}
         return createDefaultPayload();
@@ -704,6 +714,9 @@
             window.google.script.run
               .withSuccessHandler(function (remote) {
                 if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
+                  if (!remote.simulatorData || !Array.isArray(remote.simulatorData.rows)) {
+                    remote.simulatorData = createDefaultSimulatorFromMain(remote.mainData);
+                  }
                   appPayload = remote;
                   safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
                   renderAll();
@@ -723,6 +736,9 @@
           .then(function (json) {
             var remote = json && (json.payload || json);
             if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
+              if (!remote.simulatorData || !Array.isArray(remote.simulatorData.rows)) {
+                remote.simulatorData = createDefaultSimulatorFromMain(remote.mainData);
+              }
               appPayload = remote;
               safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
               renderAll();
@@ -759,8 +775,12 @@
         var stack = undoStacks[activeTab];
         if (!stack.length) return;
         var entry = stack.pop();
-        if (activeTab === 'main') appPayload.mainData = entry.snapshot;
-        else appPayload.simulatorData = entry.snapshot;
+        if (activeTab === 'main') {
+          appPayload.mainData = entry.snapshot;
+          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+        } else {
+          appPayload.simulatorData = entry.snapshot;
+        }
         updateUndoButton();
         renderAll();
         persistState();
@@ -950,8 +970,9 @@
       function renderSimulator() {
         var m = appPayload.mainData;
         var s = appPayload.simulatorData;
-        var mainRes = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60);
-        var simRes = computeSeries(s.startBalance, s.rows, -60);
+        var novAdj = m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60;
+        var mainRes = computeSeries(m.v2StartBalance, m.v2Rows, novAdj);
+        var simRes = computeSeries(s.startBalance, s.rows, novAdj);
 
         document.getElementById('simStartBalance').value = s.startBalance;
         document.getElementById('simInvestPct').value = s.investPct;
@@ -1119,18 +1140,21 @@
       document.getElementById('mainStartBalance').addEventListener('change', function (e) {
         pushUndo('main', 'שינוי יתרת פתיחה');
         appPayload.mainData.v2StartBalance = Number(e.target.value) || 0;
+        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         renderMain();
         persistState();
       });
       document.getElementById('addMainRowBtn').addEventListener('click', function () {
         pushUndo('main', 'הוספת חודש');
         appPayload.mainData.v2Rows.push({ id: 'r-' + Date.now(), month: 'חודש חדש', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', specialComment: '' });
+        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         renderMain();
         persistState();
       });
       document.getElementById('resetMainBtn').addEventListener('click', function () {
         pushUndo('main', 'איפוס לנתונים מקוריים');
         appPayload.mainData = clone(DEFAULT_MAIN_DATA);
+        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         renderMain();
         persistState();
       });
@@ -1148,6 +1172,7 @@
         } else {
           appPayload.mainData.v2Rows[idx][field] = Number(el.value) || 0;
         }
+        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         renderMain();
         persistState();
       }
@@ -1158,12 +1183,14 @@
           var i = Number(btn.dataset.mainMode);
           pushUndo('main', 'שינוי מצב');
           appPayload.mainData.v2Rows[i].ongoing = Number(appPayload.mainData.v2Rows[i].ongoing) === 3200 ? 1600 : 3200;
+          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
           renderMain();
           persistState();
         } else if (btn.dataset.mainDel != null) {
           var d = Number(btn.dataset.mainDel);
           pushUndo('main', 'מחיקה');
           appPayload.mainData.v2Rows.splice(d, 1);
+          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
           renderMain();
           persistState();
         }
@@ -1177,8 +1204,7 @@
       // Simulator controls (strictly isolated)
       document.getElementById('syncSimFromMainBtn').addEventListener('click', function () {
         pushUndo('simulator', 'איפוס לדף הראשי');
-        appPayload.simulatorData.startBalance = appPayload.mainData.v2StartBalance;
-        appPayload.simulatorData.rows = clone(appPayload.mainData.v2Rows);
+        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         renderSimulator();
         persistState();
       });
@@ -1308,6 +1334,9 @@
             var parsed = JSON.parse(reader.result);
             if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
               pushUndo('main', 'טעינת גיבוי');
+              if (!parsed.simulatorData || !Array.isArray(parsed.simulatorData.rows)) {
+                parsed.simulatorData = createDefaultSimulatorFromMain(parsed.mainData);
+              }
               appPayload = parsed;
               renderAll();
               persistState();
