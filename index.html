@@ -562,6 +562,45 @@
       flex-direction: column;
       gap: 10px;
     }
+    .gn-add-row {
+      display: grid;
+      grid-template-columns: 175px minmax(0, 1fr) 145px auto;
+      gap: 8px;
+      align-items: center;
+    }
+    .gn-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .gn-item {
+      display: grid;
+      grid-template-columns: auto 165px minmax(0, 1fr) 125px auto;
+      gap: 8px;
+      align-items: center;
+      background: var(--surface-low);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 8px 10px;
+    }
+    .gn-item .input {
+      background: var(--card);
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    .gn-empty {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-low);
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+    .gn-free-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
     @keyframes m3FadeUp {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
@@ -598,6 +637,15 @@
       .notes-toggle-btn { min-height: 34px; }
       .note-textarea { font-size: 16px; min-height: 60px; }
       .input { font-size: 16px; padding: 10px 12px; }
+      .gn-add-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .gn-add-text, .gn-add-btn { grid-column: 1 / -1; }
+      .gn-item {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+      }
+      .gn-item .input { font-size: 16px; padding: 9px 10px; }
+      .gn-item-text, .gn-item-amount { grid-column: 1 / -1; }
       .opening-balance-card { flex-direction: column; align-items: stretch; }
       .opening-balance-card .row { justify-content: space-between; }
       #resetMainBtn { width: 100%; }
@@ -832,6 +880,40 @@
         <div id="simMobileList" class="mobile-list"></div>
       </div>
     </section>
+
+    <!-- GENERAL NOTES (SITE-WIDE) -->
+    <div id="generalNotesCard" class="card stack">
+      <div class="between">
+        <div>
+          <h2>📌 הערות כלליות ופריטים ללא תאריך</h2>
+          <div class="muted">לדוגמה: הכנסות או הוצאות שעדיין לא ידוע מתי הן יקרו או אם בכלל · אינן נספרות בחישובי הטבלה</div>
+        </div>
+        <div class="row">
+          <div id="generalNotesSummary" class="row" style="gap: 6px;"></div>
+          <button id="toggleGeneralNotesBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
+        </div>
+      </div>
+
+      <div id="generalNotesBody" class="stack" style="gap: 14px;">
+        <div class="gn-add-row">
+          <select id="gnNewKind" class="input" aria-label="סוג הערה">
+            <option value="note">הערה כללית</option>
+            <option value="income">הכנסה אפשרית</option>
+            <option value="expense">הוצאה אפשרית</option>
+          </select>
+          <input id="gnNewText" type="text" class="input gn-add-text" placeholder="לדוגמה: החזר מס / בונוס / טיסה לחו״ל (עדיין לא ידוע מתי)..." />
+          <input id="gnNewAmount" type="number" inputmode="numeric" step="50" class="input num" placeholder="סכום ₪ (אופציונלי)" />
+          <button id="gnAddBtn" type="button" class="btn btn-primary gn-add-btn">+ הוסף</button>
+        </div>
+
+        <div id="generalNotesList" class="gn-list"></div>
+
+        <div class="gn-free-wrap">
+          <label for="generalNotesFreeText" class="muted" style="font-size: 12px; font-weight: 700;">📝 הערות חופשיות כלליות</label>
+          <textarea id="generalNotesFreeText" class="note-textarea" rows="3" placeholder="מקום חופשי למחשבות, תזכורות, הכנסות/הוצאות עתידיות שטרם שובצו לחודש מסוים..."></textarea>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- CLOUD MODAL -->
@@ -927,13 +1009,32 @@
         };
       }
 
+      function createDefaultGeneralNotes() {
+        return {
+          collapsed: false,
+          freeText: '',
+          items: []
+        };
+      }
+
+      function ensureGeneralNotes(payload) {
+        if (!payload.generalNotes || typeof payload.generalNotes !== 'object') {
+          payload.generalNotes = createDefaultGeneralNotes();
+        }
+        if (typeof payload.generalNotes.freeText !== 'string') payload.generalNotes.freeText = '';
+        if (!Array.isArray(payload.generalNotes.items)) payload.generalNotes.items = [];
+        if (typeof payload.generalNotes.collapsed !== 'boolean') payload.generalNotes.collapsed = false;
+        return payload;
+      }
+
       function createDefaultPayload() {
         var mainCopy = clone(DEFAULT_MAIN_DATA);
         return {
           version: 2,
           updatedAt: new Date().toISOString(),
           mainData: mainCopy,
-          simulatorData: createDefaultSimulatorFromMain(mainCopy)
+          simulatorData: createDefaultSimulatorFromMain(mainCopy),
+          generalNotes: createDefaultGeneralNotes()
         };
       }
 
@@ -946,7 +1047,7 @@
               if (!parsed.simulatorData || !Array.isArray(parsed.simulatorData.rows)) {
                 parsed.simulatorData = createDefaultSimulatorFromMain(parsed.mainData);
               }
-              return parsed;
+              return ensureGeneralNotes(parsed);
             }
           }
         } catch (e) {}
@@ -1029,7 +1130,7 @@
                   if (!remote.simulatorData || !Array.isArray(remote.simulatorData.rows)) {
                     remote.simulatorData = createDefaultSimulatorFromMain(remote.mainData);
                   }
-                  appPayload = remote;
+                  appPayload = ensureGeneralNotes(remote);
                   safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
                   renderAll();
                 }
@@ -1051,7 +1152,7 @@
               if (!remote.simulatorData || !Array.isArray(remote.simulatorData.rows)) {
                 remote.simulatorData = createDefaultSimulatorFromMain(remote.mainData);
               }
-              appPayload = remote;
+              appPayload = ensureGeneralNotes(remote);
               safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
               renderAll();
             }
@@ -1064,6 +1165,7 @@
         var stack = undoStacks[scope];
         stack.push({
           snapshot: scope === 'main' ? clone(appPayload.mainData) : clone(appPayload.simulatorData),
+          generalNotes: clone(appPayload.generalNotes),
           label: label
         });
         if (stack.length > 50) stack.shift();
@@ -1092,6 +1194,9 @@
           appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         } else {
           appPayload.simulatorData = entry.snapshot;
+        }
+        if (entry.generalNotes) {
+          appPayload.generalNotes = entry.generalNotes;
         }
         updateUndoButton();
         renderAll();
@@ -1568,9 +1673,83 @@
         updateUndoButton();
         renderAll();
       }
+      function getGeneralNoteDot(kind) {
+        if (kind === 'income') return 'var(--c1)';
+        if (kind === 'expense') return 'var(--c3)';
+        return 'var(--primary)';
+      }
+
+      function renderGeneralNotesSummary() {
+        ensureGeneralNotes(appPayload);
+        var gn = appPayload.generalNotes;
+        var summaryEl = document.getElementById('generalNotesSummary');
+        if (!summaryEl) return;
+        var pendingInc = 0, pendingExp = 0;
+        gn.items.forEach(function (it) {
+          var amt = Number(it.amount) || 0;
+          if (amt > 0) {
+            if (it.kind === 'income') pendingInc += amt;
+            else if (it.kind === 'expense') pendingExp += amt;
+          }
+        });
+        var pills = [];
+        if (pendingInc > 0) {
+          pills.push('\x3cspan class="note-tag">\x3cspan class="dot" style="width:7px;height:7px;background:var(--c1);">\x3c/span>הכנסות אפשריות: ~' + fmt(pendingInc) + '\x3c/span>');
+        }
+        if (pendingExp > 0) {
+          pills.push('\x3cspan class="note-tag">\x3cspan class="dot" style="width:7px;height:7px;background:var(--c3);">\x3c/span>הוצאות אפשריות: ~' + fmt(pendingExp) + '\x3c/span>');
+        }
+        if (gn.items.length > 0) {
+          pills.push('\x3cspan class="note-tag">' + gn.items.length + ' פריטים\x3c/span>');
+        } else if (gn.freeText && gn.freeText.trim()) {
+          pills.push('\x3cspan class="note-tag">יש הערה חופשית\x3c/span>');
+        }
+        summaryEl.innerHTML = pills.join('');
+      }
+
+      function renderGeneralNotes() {
+        ensureGeneralNotes(appPayload);
+        var gn = appPayload.generalNotes;
+        var body = document.getElementById('generalNotesBody');
+        var toggleBtn = document.getElementById('toggleGeneralNotesBtn');
+        var freeEl = document.getElementById('generalNotesFreeText');
+        var listEl = document.getElementById('generalNotesList');
+        if (!body || !toggleBtn || !freeEl || !listEl) return;
+
+        body.classList.toggle('hidden', !!gn.collapsed);
+        toggleBtn.textContent = gn.collapsed ? 'הצג ▾' : 'הסתר ▴';
+        if (document.activeElement !== freeEl) {
+          freeEl.value = gn.freeText || '';
+        }
+
+        renderGeneralNotesSummary();
+
+        if (!gn.items.length) {
+          listEl.innerHTML = '\x3cdiv class="gn-empty">אין עדיין פריטים ברשימה. אפשר להוסיף למעלה הכנסות או הוצאות שעדיין לא ידוע מתי יקרו (או אם בכלל), או לכתוב בהערות החופשיות למטה.\x3c/div>';
+          return;
+        }
+
+        listEl.innerHTML = gn.items.map(function (it, idx) {
+          var kind = it.kind || 'note';
+          var amt = (it.amount !== '' && it.amount != null) ? it.amount : '';
+          return '\x3cdiv class="gn-item" data-gn-idx="' + idx + '">' +
+            '\x3cspan class="dot gn-item-dot" style="background:' + getGeneralNoteDot(kind) + ';">\x3c/span>' +
+            '\x3cselect class="input gn-item-kind" data-gn-idx="' + idx + '" data-gn-field="kind" aria-label="סוג">' +
+              '\x3coption value="note"' + (kind === 'note' ? ' selected' : '') + '>הערה כללית\x3c/option>' +
+              '\x3coption value="income"' + (kind === 'income' ? ' selected' : '') + '>הכנסה אפשרית\x3c/option>' +
+              '\x3coption value="expense"' + (kind === 'expense' ? ' selected' : '') + '>הוצאה אפשרית\x3c/option>' +
+            '\x3c/select>' +
+            '\x3cinput class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..."/>' +
+            '\x3cinput class="input num gn-item-amount" type="number" inputmode="numeric" step="50" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + esc(amt) + '" placeholder="₪ אופציונלי"/>' +
+            '\x3cbutton type="button" class="btn gn-item-del" style="padding:6px 10px;" data-gn-del="' + idx + '" aria-label="מחק הערה">✕\x3c/button>' +
+          '\x3c/div>';
+        }).join('');
+      }
+
       function renderAll() {
         if (activeTab === 'main') renderMain();
         else renderSimulator();
+        renderGeneralNotes();
       }
 
       document.getElementById('undoBtn').addEventListener('click', performUndo);
@@ -1852,6 +2031,90 @@
       document.getElementById('simMobileList').addEventListener('change', handleSimChange);
       document.getElementById('simMobileList').addEventListener('click', handleSimClick);
 
+      // General Notes controls (site-wide)
+      document.getElementById('toggleGeneralNotesBtn').addEventListener('click', function () {
+        ensureGeneralNotes(appPayload);
+        appPayload.generalNotes.collapsed = !appPayload.generalNotes.collapsed;
+        renderGeneralNotes();
+        persistState();
+      });
+
+      function addGeneralNoteFromInputs() {
+        ensureGeneralNotes(appPayload);
+        var kindEl = document.getElementById('gnNewKind');
+        var textEl = document.getElementById('gnNewText');
+        var amountEl = document.getElementById('gnNewAmount');
+        var text = textEl.value.trim();
+        var rawAmt = amountEl.value.trim();
+        if (!text && !rawAmt) {
+          textEl.focus();
+          return;
+        }
+        pushUndo(activeTab, 'הוספת הערה כללית');
+        appPayload.generalNotes.items.push({
+          id: 'gn-' + Date.now(),
+          kind: kindEl.value || 'note',
+          text: text,
+          amount: rawAmt === '' ? '' : (Number(rawAmt) || 0)
+        });
+        textEl.value = '';
+        amountEl.value = '';
+        renderGeneralNotes();
+        persistState();
+        textEl.focus();
+      }
+
+      document.getElementById('gnAddBtn').addEventListener('click', addGeneralNoteFromInputs);
+      document.getElementById('gnNewText').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); addGeneralNoteFromInputs(); }
+      });
+      document.getElementById('gnNewAmount').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); addGeneralNoteFromInputs(); }
+      });
+
+      document.getElementById('generalNotesList').addEventListener('change', function (e) {
+        var el = e.target;
+        if (!el || el.dataset.gnField == null) return;
+        ensureGeneralNotes(appPayload);
+        var idx = Number(el.dataset.gnIdx);
+        var field = el.dataset.gnField;
+        var item = appPayload.generalNotes.items[idx];
+        if (!item) return;
+        pushUndo(activeTab, 'עריכת הערה כללית');
+        if (field === 'kind') {
+          item.kind = el.value;
+          var rowEl = el.closest ? el.closest('.gn-item') : null;
+          var dotEl = rowEl ? rowEl.querySelector('.gn-item-dot') : null;
+          if (dotEl) dotEl.style.background = getGeneralNoteDot(item.kind);
+        } else if (field === 'text') {
+          item.text = el.value;
+        } else if (field === 'amount') {
+          var trimmed = String(el.value).trim();
+          item.amount = trimmed === '' ? '' : (Number(trimmed) || 0);
+        }
+        renderGeneralNotesSummary();
+        persistState();
+      });
+
+      document.getElementById('generalNotesList').addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('[data-gn-del]') : null;
+        if (!btn) return;
+        ensureGeneralNotes(appPayload);
+        var idx = Number(btn.dataset.gnDel);
+        pushUndo(activeTab, 'מחיקת הערה כללית');
+        appPayload.generalNotes.items.splice(idx, 1);
+        renderGeneralNotes();
+        persistState();
+      });
+
+      document.getElementById('generalNotesFreeText').addEventListener('change', function (e) {
+        ensureGeneralNotes(appPayload);
+        pushUndo(activeTab, 'עריכת הערות חופשיות');
+        appPayload.generalNotes.freeText = e.target.value;
+        renderGeneralNotesSummary();
+        persistState();
+      });
+
       // Cloud modal & export
       document.getElementById('cloudModalBtn').addEventListener('click', function () {
         document.getElementById('cloudSyncUrlInput').value = getCloudUrl();
@@ -1885,7 +2148,7 @@
               if (!parsed.simulatorData || !Array.isArray(parsed.simulatorData.rows)) {
                 parsed.simulatorData = createDefaultSimulatorFromMain(parsed.mainData);
               }
-              appPayload = parsed;
+              appPayload = ensureGeneralNotes(parsed);
               renderAll();
               persistState();
               document.getElementById('cloudModal').classList.add('hidden');
@@ -1904,6 +2167,21 @@
           var specNote = (r.specialComment || '').replace(/"/g, '""');
           csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
         });
+        ensureGeneralNotes(appPayload);
+        var gn = appPayload.generalNotes;
+        if (gn.items.length || (gn.freeText && gn.freeText.trim())) {
+          csv += '\nהערות כלליות,סוג,פירוט,סכום משוער\n';
+          var kindLabels = { note: 'הערה כללית', income: 'הכנסה אפשרית', expense: 'הוצאה אפשרית' };
+          gn.items.forEach(function (it) {
+            var lbl = kindLabels[it.kind] || 'הערה כללית';
+            var txt = String(it.text || '').replace(/"/g, '""');
+            var amt = (it.amount !== '' && it.amount != null) ? it.amount : '';
+            csv += '"פריט","' + lbl + '","' + txt + '",' + amt + '\n';
+          });
+          if (gn.freeText && gn.freeText.trim()) {
+            csv += '"הערות חופשיות","כללי","' + gn.freeText.replace(/"/g, '""') + '",\n';
+          }
+        }
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
