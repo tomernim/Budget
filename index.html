@@ -615,6 +615,45 @@
       flex-direction: column;
       gap: 6px;
     }
+    .invest-cell-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 108px;
+    }
+    .invest-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 4px;
+    }
+    .invest-mini-range {
+      flex: 1;
+      min-width: 62px;
+      height: 18px !important;
+      margin: 0 !important;
+    }
+    .invest-mini-range::-webkit-slider-runnable-track {
+      height: 6px;
+    }
+    .invest-mini-range::-webkit-slider-thumb {
+      width: 8px;
+      height: 16px;
+      margin-top: -5px;
+    }
+    .invest-mini-range::-moz-range-track {
+      height: 6px;
+    }
+    .invest-mini-range::-moz-range-thumb {
+      width: 8px;
+      height: 16px;
+    }
+    .invest-pct-pill {
+      font-size: 11px;
+      font-weight: 700;
+      min-width: 30px;
+      text-align: left;
+    }
     @keyframes m3FadeUp {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
@@ -660,9 +699,7 @@
       }
       .gn-item .input { font-size: 16px; padding: 9px 10px; }
       .gn-item-text, .gn-item-amount { grid-column: 1 / -1; }
-      .opening-balance-card { flex-direction: column; align-items: stretch; }
-      .opening-balance-card .row { justify-content: space-between; }
-      #resetMainBtn { width: 100%; }
+      .invest-mini-range { height: 24px !important; }
       .desktop-table-wrap { display: none; }
       .mobile-list { display: flex; }
       .mobile-only { display: block; }
@@ -721,17 +758,6 @@
     <!-- MAIN TAB -->
     <section id="panel-main" class="stack">
       <div id="mainKpis" class="grid-4"></div>
-
-      <div class="card between opening-balance-card">
-        <div class="row">
-          <label for="mainStartBalance" class="muted" style="font-size: 13px; font-weight: 600;">יתרת פתיחה (אמצע נובמבר):</label>
-          <div class="row" style="flex-wrap: nowrap;">
-            <input id="mainStartBalance" type="number" inputmode="numeric" step="100" class="input num" style="width: 110px; font-weight: 700;" />
-            <span class="muted">₪</span>
-          </div>
-        </div>
-        <button id="resetMainBtn" type="button" class="btn">איפוס לנתוני V2 המקוריים</button>
-      </div>
 
       <div class="grid-3">
         <div class="card stack">
@@ -991,15 +1017,15 @@
         v2StartBalance: 5500,
         v2NovRoundingAdj: -60,
         v2Rows: [
-          { id: 'r1', month: 'נובמבר', income: 360, invest: 0, special: 0, ongoing: 1000, incomeComment: '360 בייביסיטר', ongoingComment: '', specialComment: '' },
-          { id: 'r2', month: 'דצמבר', income: 1480, invest: 0, special: 0, ongoing: 2800, incomeComment: '1,360 בית ספר · 120 סבתא', ongoingComment: '', specialComment: '' },
-          { id: 'r3', month: 'ינואר', income: 2200, invest: 0, special: 700, ongoing: 1600, incomeComment: '~1,200 בית ספר · 1,000 אבטחה', ongoingComment: '', specialComment: '700 סקיפס' },
-          { id: 'r4', month: 'פברואר', income: 7800, invest: 0, special: 1000, ongoing: 1200, incomeComment: '2,800 שינאי חייב לי · 5,000 אבטחה', ongoingComment: '', specialComment: '1,000 הוצאות סה״כ בגודאורי' },
-          { id: 'r5', month: 'מרץ', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
-          { id: 'r6', month: 'אפריל', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
-          { id: 'r7', month: 'מאי', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
-          { id: 'r8', month: 'יוני', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
-          { id: 'r9', month: 'יולי', income: 19000, invest: 7600, special: 500, ongoing: 3200, incomeComment: '8,000 אבטחה · 11,000 מענק מועדפת', ongoingComment: '', specialComment: '' }
+          { id: 'r1', month: 'נובמבר', income: 360, invest: 0, investPct: 0, special: 0, ongoing: 1000, incomeComment: '360 בייביסיטר', ongoingComment: '', specialComment: '' },
+          { id: 'r2', month: 'דצמבר', income: 1480, invest: 0, investPct: 0, special: 0, ongoing: 2800, incomeComment: '1,360 בית ספר · 120 סבתא', ongoingComment: '', specialComment: '' },
+          { id: 'r3', month: 'ינואר', income: 2200, invest: 0, investPct: 0, special: 700, ongoing: 1600, incomeComment: '~1,200 בית ספר · 1,000 אבטחה', ongoingComment: '', specialComment: '700 סקיפס' },
+          { id: 'r4', month: 'פברואר', income: 7800, invest: 0, investPct: 0, special: 1000, ongoing: 1200, incomeComment: '2,800 שינאי חייב לי · 5,000 אבטחה', ongoingComment: '', specialComment: '1,000 הוצאות סה״כ בגודאורי' },
+          { id: 'r5', month: 'מרץ', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+          { id: 'r6', month: 'אפריל', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+          { id: 'r7', month: 'מאי', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+          { id: 'r8', month: 'יוני', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+          { id: 'r9', month: 'יולי', income: 19000, invest: 7600, investPct: 40, special: 500, ongoing: 3200, incomeComment: '8,000 אבטחה · 11,000 מענק מועדפת', ongoingComment: '', specialComment: '' }
         ]
       };
 
@@ -1011,7 +1037,26 @@
 
       function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
+      function getRowInvestPct(row) {
+        if (row && typeof row.investPct === 'number' && !isNaN(row.investPct)) {
+          return Math.min(100, Math.max(0, Math.round(row.investPct)));
+        }
+        var inc = Number(row && row.income) || 0;
+        var inv = Number(row && row.invest) || 0;
+        if (inc <= 0) return 0;
+        return Math.min(100, Math.max(0, Math.round((inv / inc) * 100)));
+      }
+
+      function ensureMainInvestSettings(mainData) {
+        if (!mainData || typeof mainData !== 'object') return mainData;
+        (mainData.v2Rows || []).forEach(function (r) {
+          r.investPct = getRowInvestPct(r);
+        });
+        return mainData;
+      }
+
       function createDefaultSimulatorFromMain(mainData) {
+        ensureMainInvestSettings(mainData);
         return {
           startBalance: mainData.v2StartBalance,
           investPct: 40,
@@ -1032,6 +1077,7 @@
       }
 
       function ensureGeneralNotes(payload) {
+        if (payload && payload.mainData) ensureMainInvestSettings(payload.mainData);
         if (!payload.generalNotes || typeof payload.generalNotes !== 'object') {
           payload.generalNotes = createDefaultGeneralNotes();
         }
@@ -1058,6 +1104,7 @@
           if (raw) {
             var parsed = JSON.parse(raw);
             if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
+              ensureMainInvestSettings(parsed.mainData);
               if (!parsed.simulatorData || !Array.isArray(parsed.simulatorData.rows)) {
                 parsed.simulatorData = createDefaultSimulatorFromMain(parsed.mainData);
               }
@@ -1072,6 +1119,7 @@
       var activeTab = 'main';
       var undoStacks = { main: [], simulator: [] };
       var expandedNotes = { main: {}, simulator: {} };
+      var mainSliderUndoSnapshot = null;
       var cloudSaveTimer = null;
 
       function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + ' ₪'; }
@@ -1141,6 +1189,7 @@
             window.google.script.run
               .withSuccessHandler(function (remote) {
                 if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
+                  ensureMainInvestSettings(remote.mainData);
                   if (!remote.simulatorData || !Array.isArray(remote.simulatorData.rows)) {
                     remote.simulatorData = createDefaultSimulatorFromMain(remote.mainData);
                   }
@@ -1163,6 +1212,7 @@
           .then(function (json) {
             var remote = json && (json.payload || json);
             if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
+              ensureMainInvestSettings(remote.mainData);
               if (!remote.simulatorData || !Array.isArray(remote.simulatorData.rows)) {
                 remote.simulatorData = createDefaultSimulatorFromMain(remote.mainData);
               }
@@ -1232,7 +1282,9 @@
           balance = hasManualEnd ? Number(row.manualEndBalance) : calcEndBalance;
           totalIncome += inc; totalInvest += inv; totalSpecial += spec; totalOngoing += ong;
           return {
-            id: row.id, month: row.month, income: inc, invest: inv, special: spec, ongoing: ong,
+            id: row.id, month: row.month, income: inc, invest: inv,
+            investPct: getRowInvestPct(row),
+            special: spec, ongoing: ong,
             incomeComment: row.incomeComment || '',
             ongoingComment: row.ongoingComment || '',
             specialComment: row.specialComment || '',
@@ -1370,12 +1422,8 @@
           '\x3cdiv class="muted kpi-sub">' + sub + '\x3c/div>\x3c/div>';
       }
 
-      function renderMain() {
-        var m = appPayload.mainData;
-        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60);
+      function renderMainSummaryVisuals(data) {
         var invPct = data.totalIncome > 0 ? Math.round((data.totalInvest / data.totalIncome) * 100) : 0;
-
-        document.getElementById('mainStartBalance').value = m.v2StartBalance;
         document.getElementById('mainKpis').innerHTML =
           kpiCard('סה״כ הכנסות צפויות', fmt(data.totalIncome), data.rows.length + ' חודשים', 'var(--c1)') +
           kpiCard('סה״כ הפרשה להשקעה', fmt(data.totalInvest), invPct + '% מההכנסות', 'var(--c2)') +
@@ -1384,6 +1432,12 @@
 
         renderMainChart(data.rows);
         renderMainAllocation(data);
+      }
+
+      function renderMain() {
+        var m = ensureMainInvestSettings(appPayload.mainData);
+        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60);
+        renderMainSummaryVisuals(data);
         renderMainTable(data);
       }
 
@@ -1468,10 +1522,16 @@
           var rowHtml = '\x3ctr>' +
             '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/td>' +
-            '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3c/td>' +
+            '\x3ctd>\x3cdiv class="invest-cell-wrap">' +
+              '\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>' +
+              '\x3cdiv class="invest-slider-row">' +
+                '\x3cinput class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/>' +
+                '\x3cspan class="muted num invest-pct-pill" data-invest-pct-label="' + idx + '">' + r.investPct + '%\x3c/span>' +
+              '\x3c/div>' +
+            '\x3c/div>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/td>' +
             '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;">\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3cbutton type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>\x3c/div>\x3c/td>' +
-            '\x3ctd class="num nowrap" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
+            '\x3ctd class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
             '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;min-width:78px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
               (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺\x3c/button>' : '') +
             '\x3c/div>\x3c/td>' +
@@ -1485,9 +1545,9 @@
         }).join('');
 
         document.getElementById('mainTableFoot').innerHTML =
-          '\x3ctr>\x3ctd>סה״כ\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalInvest) +
+          '\x3ctr>\x3ctd>סה״כ\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome) + '\x3c/td>\x3ctd class="num nowrap" data-main-foot-invest>' + fmt(data.totalInvest) +
           '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalOngoing) +
-          '\x3c/td>\x3ctd class="num nowrap" style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/td>\x3ctd class="num nowrap" style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
+          '\x3c/td>\x3ctd class="num nowrap" data-main-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/td>\x3ctd class="num nowrap" data-main-foot-end style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
 
         var mobileList = document.getElementById('mainMobileList');
         if (mobileList) {
@@ -1502,12 +1562,12 @@
                 '\x3cbutton type="button" class="btn" style="padding:6px 10px;" data-main-del="' + idx + '" aria-label="מחק חודש">✕\x3c/button>' +
               '\x3c/div>' +
               '\x3cdiv class="m-summary-strip">' +
-                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" style="color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/strong>\x3c/div>' +
+                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" data-net-cell="' + idx + '" style="color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/strong>\x3c/div>' +
                 '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '\x3c/span>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺\x3c/button>' : '') + '\x3c/div>\x3c/div>' +
               '\x3c/div>' +
               '\x3cdiv class="m-fields-grid">' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות צפויות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הפרשה להשקעה\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label">הפרשה להשקעה\x3c/label>\x3cspan class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%\x3c/span>\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3cinput class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
               '\x3c/div>' +
@@ -1518,11 +1578,11 @@
             '\x3cstrong>סה״כ\x3c/strong>' +
             '\x3cdiv class="m-totals-grid">' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">הכנסות\x3c/span>\x3cstrong class="num">' + fmt(data.totalIncome) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num">' + fmt(data.totalInvest) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num" data-main-foot-invest>' + fmt(data.totalInvest) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מיוחדות\x3c/span>\x3cstrong class="num">' + fmt(data.totalSpecial) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">שוטפות\x3c/span>\x3cstrong class="num">' + fmt(data.totalOngoing) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" data-main-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" data-main-foot-end style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/strong>\x3c/div>' +
             '\x3c/div>' +
           '\x3c/div>';
         }
@@ -1787,16 +1847,10 @@
       document.getElementById('tabMainBtn').addEventListener('click', function () { switchTab('main'); });
       document.getElementById('tabSimBtn').addEventListener('click', function () { switchTab('simulator'); });
 
-      document.getElementById('mainStartBalance').addEventListener('change', function (e) {
-        pushUndo('main', 'שינוי יתרת פתיחה');
-        appPayload.mainData.v2StartBalance = Number(e.target.value) || 0;
-        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-        renderMain();
-        persistState();
-      });
       document.getElementById('addMainRowBtn').addEventListener('click', function () {
+        ensureMainInvestSettings(appPayload.mainData);
         pushUndo('main', 'הוספת חודש');
-        appPayload.mainData.v2Rows.push({ id: 'r-' + Date.now(), month: 'חודש חדש', income: 8000, invest: 3200, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' });
+        appPayload.mainData.v2Rows.push({ id: 'r-' + Date.now(), month: 'חודש חדש', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' });
         appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
         renderMain();
         persistState();
@@ -1804,14 +1858,6 @@
       document.getElementById('toggleAllMainNotesBtn').addEventListener('click', function () {
         toggleAllNotesForScope('main', appPayload.mainData.v2Rows);
         renderMain();
-      });
-      document.getElementById('resetMainBtn').addEventListener('click', function () {
-        pushUndo('main', 'איפוס לנתונים מקוריים');
-        appPayload.mainData = clone(DEFAULT_MAIN_DATA);
-        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-        expandedNotes.main = {};
-        renderMain();
-        persistState();
       });
 
       function isCommentField(field) {
@@ -1863,13 +1909,92 @@
         }
       }
 
+      function updateMainInvestRowInPlace(idx, pct, activeSliderEl) {
+        var m = ensureMainInvestSettings(appPayload.mainData);
+        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60);
+        renderMainSummaryVisuals(data);
+
+        var row = data.rows[idx];
+        var containers = [document.getElementById('mainTableBody'), document.getElementById('mainMobileList')];
+        containers.forEach(function (c) {
+          if (!c) return;
+          if (row) {
+            var invInp = c.querySelector('[data-idx="' + idx + '"][data-field="invest"]');
+            if (invInp) invInp.value = row.invest;
+            var pctLbl = c.querySelector('[data-invest-pct-label="' + idx + '"]');
+            if (pctLbl) pctLbl.textContent = pct + '%';
+            var otherSlider = c.querySelector('[data-main-invest-slider="' + idx + '"]');
+            if (otherSlider && otherSlider !== activeSliderEl) otherSlider.value = pct;
+          }
+          data.rows.forEach(function (r, rIdx) {
+            var netCell = c.querySelector('[data-net-cell="' + rIdx + '"]');
+            if (netCell) {
+              netCell.textContent = (r.net >= 0 ? '+' : '') + fmt(r.net);
+              netCell.style.color = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
+            }
+            var endInp = c.querySelector('[data-idx="' + rIdx + '"][data-field="endBalance"]');
+            if (endInp) endInp.value = r.endBalance;
+          });
+        });
+
+        var totalNet = data.totalIncome - data.totalOutflows;
+        var totalNetCol = totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
+        document.querySelectorAll('[data-main-foot-invest]').forEach(function (el) { el.textContent = fmt(data.totalInvest); });
+        document.querySelectorAll('[data-main-foot-net]').forEach(function (el) {
+          el.textContent = (totalNet >= 0 ? '+' : '') + fmt(totalNet);
+          el.style.color = totalNetCol;
+        });
+        document.querySelectorAll('[data-main-foot-end]').forEach(function (el) { el.textContent = fmt(data.endBalance); });
+      }
+
+      function handleMainInput(e) {
+        var el = e.target;
+        if (!el || el.dataset.mainInvestSlider == null) return;
+        var idx = Number(el.dataset.mainInvestSlider);
+        var row = appPayload.mainData.v2Rows[idx];
+        if (!row) return;
+        if (!mainSliderUndoSnapshot) {
+          mainSliderUndoSnapshot = {
+            snapshot: clone(appPayload.mainData),
+            generalNotes: clone(appPayload.generalNotes),
+            label: 'אחוז הפרשה להשקעה'
+          };
+        }
+        var pct = Math.min(100, Math.max(0, Number(el.value) || 0));
+        row.investPct = pct;
+        row.invest = Math.round((Number(row.income) || 0) * (pct / 100));
+        updateMainInvestRowInPlace(idx, pct, el);
+      }
+
       function handleMainChange(e) {
         var el = e.target;
-        if (!el || el.dataset.field == null) return;
+        if (!el) return;
+        if (el.dataset.mainInvestSlider != null) {
+          var sIdx = Number(el.dataset.mainInvestSlider);
+          var sRow = appPayload.mainData.v2Rows[sIdx];
+          if (!sRow) return;
+          var pct = Math.min(100, Math.max(0, Number(el.value) || 0));
+          if (mainSliderUndoSnapshot) {
+            undoStacks.main.push(mainSliderUndoSnapshot);
+            if (undoStacks.main.length > 50) undoStacks.main.shift();
+            mainSliderUndoSnapshot = null;
+            updateUndoButton();
+          } else {
+            pushUndo('main', 'אחוז הפרשה להשקעה');
+            sRow.investPct = pct;
+            sRow.invest = Math.round((Number(sRow.income) || 0) * (pct / 100));
+          }
+          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+          renderMain();
+          persistState();
+          return;
+        }
+        if (el.dataset.field == null) return;
         var idx = Number(el.dataset.idx);
         var field = el.dataset.field;
         var row = appPayload.mainData.v2Rows[idx];
         if (!row) return;
+        ensureMainInvestSettings(appPayload.mainData);
         pushUndo('main', 'עריכה');
         if (field === 'month') row.month = el.value;
         else if (isCommentField(field)) {
@@ -1883,7 +2008,15 @@
           if (rawEnd === '') delete row.manualEndBalance;
           else row.manualEndBalance = Number(rawEnd) || 0;
         } else {
-          row[field] = Number(el.value) || 0;
+          var numVal = Number(el.value) || 0;
+          row[field] = numVal;
+          if (field === 'income') {
+            row.investPct = getRowInvestPct(row);
+            row.invest = Math.round(numVal * (row.investPct / 100));
+          } else if (field === 'invest') {
+            var inc = Number(row.income) || 0;
+            row.investPct = inc > 0 ? Math.min(100, Math.max(0, Math.round((numVal / inc) * 100))) : 0;
+          }
         }
         var refocus = captureFocusedField();
         appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
@@ -1934,8 +2067,10 @@
         }
       }
       // Delegated table events for Main (desktop + mobile)
+      document.getElementById('mainTableBody').addEventListener('input', handleMainInput);
       document.getElementById('mainTableBody').addEventListener('change', handleMainChange);
       document.getElementById('mainTableBody').addEventListener('click', handleMainClick);
+      document.getElementById('mainMobileList').addEventListener('input', handleMainInput);
       document.getElementById('mainMobileList').addEventListener('change', handleMainChange);
       document.getElementById('mainMobileList').addEventListener('click', handleMainClick);
 
