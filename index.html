@@ -26,6 +26,8 @@
       --secondary: #ffd8ec;
       --secondary-fg: #4e0b31;
       --success: #c81d77;
+      --net-pos: #15803d;
+      --net-neg: #dc2626;
       --warning: #d946ef;
       --error: #ba1a45;
       --c1: #c81dd9;
@@ -53,6 +55,8 @@
         --secondary: #5c1c42;
         --secondary-fg: #ffd8ec;
         --success: #ff77b7;
+        --net-pos: #4ade80;
+        --net-neg: #ff6b6b;
         --warning: #f5a3ff;
         --error: #ff899e;
         --c1: #ea80fc;
@@ -301,6 +305,16 @@
     }
     .cell-input:hover { background: var(--content); }
     .cell-input:focus { outline: none; border-color: var(--primary); background: var(--card); }
+    .cell-input-manual {
+      border-color: var(--primary);
+      background: var(--surface-low);
+    }
+    .end-balance-reset-btn {
+      padding: 3px 7px;
+      font-size: 11px;
+      min-height: 0;
+      flex-shrink: 0;
+    }
     .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
     table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 13px; }
     th, td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--border); }
@@ -1213,14 +1227,18 @@
           var ong = Number(row.ongoing) || 0;
           var net = inc - inv - spec - ong;
           var adj = (idx === 0 && Number(startBalance) === 5500 && inc === 360 && inv === 0 && spec === 0 && ong === 1000) ? novAdj : 0;
-          balance = balance + net + adj;
+          var calcEndBalance = balance + net + adj;
+          var hasManualEnd = row.manualEndBalance !== null && row.manualEndBalance !== undefined && row.manualEndBalance !== '' && !isNaN(Number(row.manualEndBalance));
+          balance = hasManualEnd ? Number(row.manualEndBalance) : calcEndBalance;
           totalIncome += inc; totalInvest += inv; totalSpecial += spec; totalOngoing += ong;
           return {
             id: row.id, month: row.month, income: inc, invest: inv, special: spec, ongoing: ong,
             incomeComment: row.incomeComment || '',
             ongoingComment: row.ongoingComment || '',
             specialComment: row.specialComment || '',
-            net: net, endBalance: balance
+            net: net, endBalance: balance,
+            calcEndBalance: calcEndBalance,
+            isManualEndBalance: hasManualEnd
           };
         });
         var totalExpenses = totalSpecial + totalOngoing;
@@ -1438,10 +1456,15 @@
       function renderMainTable(data) {
         updateToggleAllNotesBtn('main', data.rows);
         var tbody = document.getElementById('mainTableBody');
+        var totalNet = data.totalIncome - data.totalOutflows;
+        var totalNetCol = totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
         tbody.innerHTML = data.rows.map(function (r, idx) {
-          var netCol = r.net >= 0 ? 'var(--success)' : 'var(--error)';
+          var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
           var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
           var isOpen = isRowNotesExpanded('main', r, idx);
+          var endTitle = r.isManualEndBalance
+            ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
+            : 'חישוב אוטומטי — ניתן לערוך ידנית';
           var rowHtml = '\x3ctr>' +
             '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/td>' +
@@ -1449,7 +1472,9 @@
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/td>' +
             '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;">\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3cbutton type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>\x3c/div>\x3c/td>' +
             '\x3ctd class="num nowrap" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
-            '\x3ctd class="num nowrap" style="font-weight:700;">' + fmt(r.endBalance) + '\x3c/td>' +
+            '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;min-width:78px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
+              (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺\x3c/button>' : '') +
+            '\x3c/div>\x3c/td>' +
             '\x3ctd>' + renderNotesPreviewCell('main', r, idx, isOpen) + '\x3c/td>' +
             '\x3ctd style="text-align:center;">\x3cbutton type="button" class="btn" style="padding:3px 8px;" data-main-del="' + idx + '">✕\x3c/button>\x3c/td>' +
             '\x3c/tr>';
@@ -1462,12 +1487,12 @@
         document.getElementById('mainTableFoot').innerHTML =
           '\x3ctr>\x3ctd>סה״כ\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalInvest) +
           '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalOngoing) +
-          '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome - data.totalOutflows) + '\x3c/td>\x3ctd class="num nowrap" style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
+          '\x3c/td>\x3ctd class="num nowrap" style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/td>\x3ctd class="num nowrap" style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
 
         var mobileList = document.getElementById('mainMobileList');
         if (mobileList) {
           mobileList.innerHTML = data.rows.map(function (r, idx) {
-            var netCol = r.net >= 0 ? 'var(--success)' : 'var(--error)';
+            var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
             var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
             var isOpen = isRowNotesExpanded('main', r, idx);
             return '\x3cdiv class="m-row-card">' +
@@ -1478,7 +1503,7 @@
               '\x3c/div>' +
               '\x3cdiv class="m-summary-strip">' +
                 '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" style="color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/strong>\x3c/div>' +
-                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה בסוף חודש\x3c/span>\x3cstrong class="num">' + fmt(r.endBalance) + '\x3c/strong>\x3c/div>' +
+                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '\x3c/span>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺\x3c/button>' : '') + '\x3c/div>\x3c/div>' +
               '\x3c/div>' +
               '\x3cdiv class="m-fields-grid">' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות צפויות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/div>' +
@@ -1496,7 +1521,7 @@
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num">' + fmt(data.totalInvest) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מיוחדות\x3c/span>\x3cstrong class="num">' + fmt(data.totalSpecial) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">שוטפות\x3c/span>\x3cstrong class="num">' + fmt(data.totalOngoing) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num">' + fmt(data.totalIncome - data.totalOutflows) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/strong>\x3c/div>' +
             '\x3c/div>' +
           '\x3c/div>';
@@ -1609,13 +1634,18 @@
         updateToggleAllNotesBtn('simulator', simRes.rows);
         document.getElementById('simTableBody').innerHTML = simRes.rows.map(function (r, idx) {
           var isOpen = isRowNotesExpanded('simulator', r, idx);
+          var endTitle = r.isManualEndBalance
+            ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
+            : 'חישוב אוטומטי — ניתן לערוך ידנית';
           var rowHtml = '\x3ctr>' +
             '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/td>' +
             '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/td>' +
-            '\x3ctd class="num nowrap" style="font-weight:700;color:var(--primary)">' + fmt(r.endBalance) + '\x3c/td>' +
+            '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;color:var(--primary);min-width:78px;" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
+              (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-sim-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺\x3c/button>' : '') +
+            '\x3c/div>\x3c/td>' +
             '\x3ctd>' + renderNotesPreviewCell('simulator', r, idx, isOpen) + '\x3c/td>' +
             '\x3ctd style="text-align:center;">\x3cbutton type="button" class="btn" style="padding:3px 8px;" data-sim-del="' + idx + '">✕\x3c/button>\x3c/td>' +
             '\x3c/tr>';
@@ -1640,7 +1670,7 @@
                 '\x3cbutton type="button" class="btn" style="padding:6px 10px;" data-sim-del="' + idx + '" aria-label="מחק חודש">✕\x3c/button>' +
               '\x3c/div>' +
               '\x3cdiv class="m-summary-strip" style="grid-template-columns:1fr;">' +
-                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה משוערת בסוף חודש\x3c/span>\x3cstrong class="num" style="color:var(--primary)">' + fmt(r.endBalance) + '\x3c/strong>\x3c/div>' +
+                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה משוערת בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '\x3c/span>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;color:var(--primary);" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-sim-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺\x3c/button>' : '') + '\x3c/div>\x3c/div>' +
               '\x3c/div>' +
               '\x3cdiv class="m-fields-grid">' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/div>' +
@@ -1848,6 +1878,10 @@
           refreshNotesPreviewInPlace('main', row, idx);
           persistState();
           return;
+        } else if (field === 'endBalance') {
+          var rawEnd = String(el.value).trim();
+          if (rawEnd === '') delete row.manualEndBalance;
+          else row.manualEndBalance = Number(rawEnd) || 0;
         } else {
           row[field] = Number(el.value) || 0;
         }
@@ -1879,6 +1913,13 @@
           var i = Number(btn.dataset.mainMode);
           pushUndo('main', 'שינוי מצב');
           appPayload.mainData.v2Rows[i].ongoing = Number(appPayload.mainData.v2Rows[i].ongoing) === 3200 ? 1600 : 3200;
+          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+          renderMain();
+          persistState();
+        } else if (btn.dataset.mainResetEnd != null) {
+          var rIdx = Number(btn.dataset.mainResetEnd);
+          pushUndo('main', 'איפוס יתרת סוף חודש לאוטומטי');
+          delete appPayload.mainData.v2Rows[rIdx].manualEndBalance;
           appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
           renderMain();
           persistState();
@@ -1989,6 +2030,10 @@
           refreshNotesPreviewInPlace('simulator', row, idx);
           persistState();
           return;
+        } else if (field === 'endBalance') {
+          var rawEnd = String(el.value).trim();
+          if (rawEnd === '') delete row.manualEndBalance;
+          else row.manualEndBalance = Number(rawEnd) || 0;
         } else {
           var v = Number(el.value) || 0;
           row[field] = v;
@@ -2018,7 +2063,16 @@
           return;
         }
         var btn = e.target.closest ? e.target.closest('button') : e.target;
-        if (!btn || btn.dataset.simDel == null) return;
+        if (!btn) return;
+        if (btn.dataset.simResetEnd != null) {
+          var rIdx = Number(btn.dataset.simResetEnd);
+          pushUndo('simulator', 'איפוס יתרה משוערת לאוטומטי');
+          delete appPayload.simulatorData.rows[rIdx].manualEndBalance;
+          renderSimulator();
+          persistState();
+          return;
+        }
+        if (btn.dataset.simDel == null) return;
         var idx = Number(btn.dataset.simDel);
         pushUndo('simulator', 'מחיקה בסימולטור');
         var removed = appPayload.simulatorData.rows.splice(idx, 1)[0];
