@@ -34,6 +34,8 @@
       --c2: #e62e8a;
       --c3: #fb6087;
       --c4: #7b1fa2;
+      --c-loan-in: #0d9488;
+      --c-loan-out: #d97706;
       --spring-spatial: cubic-bezier(0.34, 1.56, 0.64, 1);
       --spring-effects: cubic-bezier(0.2, 0, 0, 1);
     }
@@ -63,6 +65,8 @@
         --c2: #ff77b7;
         --c3: #ff9eb5;
         --c4: #ce93d8;
+        --c-loan-in: #2dd4bf;
+        --c-loan-out: #fbbf24;
       }
     }
     * { box-sizing: border-box; }
@@ -291,11 +295,11 @@
     }
     .cell-input {
       width: 100%;
-      min-width: 68px;
+      min-width: 56px;
       background: transparent;
       border: 1.5px solid transparent;
       border-radius: 10px;
-      padding: 6px 8px;
+      padding: 6px 6px;
       color: var(--text);
       font-family: inherit;
       font-size: 13px;
@@ -317,7 +321,7 @@
     }
     .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
     table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 13px; }
-    th, td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--border); }
+    th, td { padding: 9px 8px; text-align: right; border-bottom: 1px solid var(--border); }
     thead th {
       background: var(--content);
       color: var(--muted);
@@ -719,6 +723,56 @@
       padding: 4px 10px;
       font-weight: 700;
     }
+    .loan-add-row {
+      display: grid;
+      grid-template-columns: 120px minmax(0, 1fr) 185px 155px auto;
+      gap: 8px;
+      align-items: end;
+    }
+    .loan-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .loan-field-label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .loan-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .loan-item {
+      display: grid;
+      grid-template-columns: auto 105px minmax(0, 1fr) 170px 145px auto;
+      gap: 8px;
+      align-items: center;
+      background: var(--surface-low);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 8px 10px;
+    }
+    .loan-item .input {
+      background: var(--card);
+      padding: 8px 10px;
+      font-size: 13px;
+      min-width: 0;
+    }
+    .loan-sub-pill {
+      display: inline-block;
+      margin-top: 2px;
+      padding: 1px 6px;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: var(--surface-low);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
     @keyframes m3FadeUp {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
@@ -764,6 +818,15 @@
       }
       .gn-item .input { font-size: 16px; padding: 9px 10px; }
       .gn-item-text, .gn-item-amount { grid-column: 1 / -1; }
+      .loan-add-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .loan-add-note, .loan-add-btn { grid-column: 1 / -1; }
+      .loan-item {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+      }
+      .loan-item .input { font-size: 16px; padding: 9px 10px; }
+      .loan-item-note, .loan-item-give, .loan-item-return { grid-column: 1 / -1; }
       .invest-mini-range { height: 24px !important; }
       .desktop-table-wrap { display: none; }
       .mobile-list { display: flex; }
@@ -833,9 +896,11 @@
             </div>
             <div class="row muted" style="gap: 6px 10px;">
               <span><span class="dot" style="background: var(--c1);"></span> הכנסות</span>
+              <span><span class="dot" style="background: var(--c-loan-in);"></span> החזר הלוואה</span>
               <span><span class="dot" style="background: var(--c2);"></span> השקעה</span>
               <span><span class="dot" style="background: var(--c3);"></span> מיוחדות</span>
               <span><span class="dot" style="background: var(--c4);"></span> שוטפות</span>
+              <span><span class="dot" style="background: var(--c-loan-out);"></span> מתן הלוואה</span>
               <span><span class="dot" style="background: var(--success);"></span> יתרה</span>
             </div>
           </div>
@@ -846,6 +911,41 @@
         <div class="card stack">
           <h2>חלוקת הכסף בחשבון</h2>
           <div id="mainAllocationBreakdown" class="stack" style="gap: 10px;"></div>
+        </div>
+      </div>
+
+      <div id="mainLoansCard" class="card stack">
+        <div class="between">
+          <div>
+            <h2>🤝 הלוואות והחזרים</h2>
+            <div class="muted">הכנסת סכום הלוואה ובחירת חודש ההחזרה — מעדכן אוטומטית את קטגוריית "החזר הלוואה" (לא נכנס ל"הכנסות צפויות") וניתן גם לנכות מחודש מתן ההלוואה</div>
+          </div>
+          <div class="row">
+            <div id="mainLoansSummary" class="row" style="gap: 6px;"></div>
+            <button id="toggleMainLoansBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
+          </div>
+        </div>
+        <div id="mainLoansBody" class="stack" style="gap: 12px;">
+          <div class="loan-add-row">
+            <div class="loan-field">
+              <label for="mainLoanNewAmount" class="loan-field-label">סכום הלוואה (₪)</label>
+              <input id="mainLoanNewAmount" type="number" inputmode="numeric" step="50" min="1" class="input num" placeholder="לדוגמה: 1500" />
+            </div>
+            <div class="loan-field loan-add-note">
+              <label for="mainLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
+              <input id="mainLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לדני" />
+            </div>
+            <div class="loan-field">
+              <label for="mainLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
+              <select id="mainLoanNewGiveMonth" class="input" aria-label="חודש מתן ההלוואה"></select>
+            </div>
+            <div class="loan-field">
+              <label for="mainLoanNewReturnMonth" class="loan-field-label">חודש שבו הכסף יחזור</label>
+              <select id="mainLoanNewReturnMonth" class="input" aria-label="חודש החזר ההלוואה"></select>
+            </div>
+            <button id="mainLoanAddBtn" type="button" class="btn btn-primary loan-add-btn">+ הוסף הלוואה</button>
+          </div>
+          <div id="mainLoansList" class="loan-list"></div>
         </div>
       </div>
 
@@ -866,9 +966,11 @@
               <tr>
                 <th>חודש</th>
                 <th>הכנסות צפויות</th>
+                <th>החזר הלוואה</th>
                 <th>הפרשה להשקעה</th>
                 <th>הוצאות מיוחדות</th>
                 <th>הוצאות שוטפות</th>
+                <th>מתן הלוואה</th>
                 <th>תזרים נטו</th>
                 <th>כסף בסוף חודש</th>
                 <th>פירוט והערות</th>
@@ -953,6 +1055,41 @@
         </div>
       </div>
 
+      <div id="simLoansCard" class="card stack">
+        <div class="between">
+          <div>
+            <h2>🤝 הלוואות והחזרים בסימולטור</h2>
+            <div class="muted">שינויים בהלוואות כאן מבודדים לסימולטור בלבד ואינם משנים את הדף הראשי</div>
+          </div>
+          <div class="row">
+            <div id="simLoansSummary" class="row" style="gap: 6px;"></div>
+            <button id="toggleSimLoansBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
+          </div>
+        </div>
+        <div id="simLoansBody" class="stack" style="gap: 12px;">
+          <div class="loan-add-row">
+            <div class="loan-field">
+              <label for="simLoanNewAmount" class="loan-field-label">סכום הלוואה (₪)</label>
+              <input id="simLoanNewAmount" type="number" inputmode="numeric" step="50" min="1" class="input num" placeholder="לדוגמה: 1500" />
+            </div>
+            <div class="loan-field loan-add-note">
+              <label for="simLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
+              <input id="simLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לדני" />
+            </div>
+            <div class="loan-field">
+              <label for="simLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
+              <select id="simLoanNewGiveMonth" class="input" aria-label="חודש מתן ההלוואה בסימולטור"></select>
+            </div>
+            <div class="loan-field">
+              <label for="simLoanNewReturnMonth" class="loan-field-label">חודש שבו הכסף יחזור</label>
+              <select id="simLoanNewReturnMonth" class="input" aria-label="חודש החזר ההלוואה בסימולטור"></select>
+            </div>
+            <button id="simLoanAddBtn" type="button" class="btn btn-primary loan-add-btn">+ הוסף הלוואה</button>
+          </div>
+          <div id="simLoansList" class="loan-list"></div>
+        </div>
+      </div>
+
       <div class="card" style="padding: 0; overflow: hidden;">
         <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
           <div>
@@ -970,9 +1107,11 @@
               <tr>
                 <th>חודש</th>
                 <th>הכנסות</th>
+                <th>החזר הלוואה</th>
                 <th>השקעה</th>
                 <th>מיוחדות</th>
                 <th>שוטפות</th>
+                <th>מתן הלוואה</th>
                 <th>יתרה משוערת</th>
                 <th>פירוט והערות</th>
                 <th>נעילה / מחיקה</th>
@@ -1117,6 +1256,8 @@
         (mainData.v2Rows || []).forEach(function (r) {
           r.investPct = getRowInvestPct(r);
         });
+        if (!Array.isArray(mainData.v2Loans)) mainData.v2Loans = [];
+        if (typeof mainData.v2LoansCollapsed !== 'boolean') mainData.v2LoansCollapsed = false;
         return mainData;
       }
 
@@ -1129,7 +1270,9 @@
           annualReturn: 7,
           horizonYears: 5,
           postJulyInvest: 3200,
-          rows: clone(mainData.v2Rows)
+          rows: clone(mainData.v2Rows),
+          loans: clone(mainData.v2Loans || []),
+          loansCollapsed: !!mainData.v2LoansCollapsed
         };
       }
 
@@ -1143,6 +1286,14 @@
 
       function ensureGeneralNotes(payload) {
         if (payload && payload.mainData) ensureMainInvestSettings(payload.mainData);
+        if (payload && payload.simulatorData) {
+          if (!Array.isArray(payload.simulatorData.loans)) {
+            payload.simulatorData.loans = clone((payload.mainData && payload.mainData.v2Loans) || []);
+          }
+          if (typeof payload.simulatorData.loansCollapsed !== 'boolean') {
+            payload.simulatorData.loansCollapsed = false;
+          }
+        }
         if (!payload.generalNotes || typeof payload.generalNotes !== 'object') {
           payload.generalNotes = createDefaultGeneralNotes();
         }
@@ -1332,24 +1483,62 @@
         persistState();
       }
 
-      function computeSeries(startBalance, rows, novAdj) {
+      function buildLoanMaps(loans) {
+        var returnById = {}, givenById = {};
+        var returnNotesById = {}, givenNotesById = {};
+        (loans || []).forEach(function (loan) {
+          var amt = Number(loan && loan.amount) || 0;
+          if (amt <= 0) return;
+          var label = (loan.note && loan.note.trim()) ? (loan.note.trim() + ': ' + fmt(amt)) : fmt(amt);
+          if (loan.returnMonthId) {
+            returnById[loan.returnMonthId] = (returnById[loan.returnMonthId] || 0) + amt;
+            if (!returnNotesById[loan.returnMonthId]) returnNotesById[loan.returnMonthId] = [];
+            returnNotesById[loan.returnMonthId].push(label);
+          }
+          if (loan.giveMonthId) {
+            givenById[loan.giveMonthId] = (givenById[loan.giveMonthId] || 0) + amt;
+            if (!givenNotesById[loan.giveMonthId]) givenNotesById[loan.giveMonthId] = [];
+            givenNotesById[loan.giveMonthId].push(label);
+          }
+        });
+        return {
+          returnById: returnById,
+          givenById: givenById,
+          returnNotesById: returnNotesById,
+          givenNotesById: givenNotesById
+        };
+      }
+
+      function computeSeries(startBalance, rows, novAdj, loans) {
         var balance = Number(startBalance) || 0;
-        var totalIncome = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0;
+        var loanMaps = buildLoanMaps(loans);
+        var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
         var computedRows = rows.map(function (row, idx) {
           var inc = Number(row.income) || 0;
+          var linkedRet = row.id ? (loanMaps.returnById[row.id] || 0) : 0;
+          var linkedGive = row.id ? (loanMaps.givenById[row.id] || 0) : 0;
+          var lRet = (Number(row.loanReturn) || 0) + linkedRet;
           var inv = Number(row.invest) || 0;
           var spec = Number(row.special) || 0;
           var ong = Number(row.ongoing) || 0;
-          var net = inc - inv - spec - ong;
-          var adj = (idx === 0 && Number(startBalance) === 5500 && inc === 360 && inv === 0 && spec === 0 && ong === 1000) ? novAdj : 0;
+          var lGive = (Number(row.loanGiven) || 0) + linkedGive;
+          var net = inc + lRet - inv - spec - ong - lGive;
+          var adj = (idx === 0 && Number(startBalance) === 5500 && inc === 360 && inv === 0 && spec === 0 && ong === 1000 && lRet === 0 && lGive === 0) ? novAdj : 0;
           var calcEndBalance = balance + net + adj;
           var hasManualEnd = row.manualEndBalance !== null && row.manualEndBalance !== undefined && row.manualEndBalance !== '' && !isNaN(Number(row.manualEndBalance));
           balance = hasManualEnd ? Number(row.manualEndBalance) : calcEndBalance;
-          totalIncome += inc; totalInvest += inv; totalSpecial += spec; totalOngoing += ong;
+          totalIncome += inc; totalLoanReturn += lRet; totalInvest += inv; totalSpecial += spec; totalOngoing += ong; totalLoanGiven += lGive;
           return {
-            id: row.id, month: row.month, income: inc, invest: inv,
+            id: row.id, month: row.month, income: inc,
+            loanReturn: lRet,
+            linkedLoanReturn: linkedRet,
+            loanReturnNotes: row.id ? (loanMaps.returnNotesById[row.id] || []) : [],
+            invest: inv,
             investPct: getRowInvestPct(row),
             special: spec, ongoing: ong,
+            loanGiven: lGive,
+            linkedLoanGiven: linkedGive,
+            loanGivenNotes: row.id ? (loanMaps.givenNotesById[row.id] || []) : [],
             incomeComment: row.incomeComment || '',
             ongoingComment: row.ongoingComment || '',
             specialComment: row.specialComment || '',
@@ -1360,10 +1549,11 @@
           };
         });
         var totalExpenses = totalSpecial + totalOngoing;
-        var totalOutflows = totalInvest + totalExpenses;
+        var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
         return {
-          rows: computedRows, totalIncome: totalIncome, totalInvest: totalInvest,
-          totalSpecial: totalSpecial, totalOngoing: totalOngoing, totalExpenses: totalExpenses,
+          rows: computedRows, totalIncome: totalIncome, totalLoanReturn: totalLoanReturn,
+          totalInvest: totalInvest, totalSpecial: totalSpecial, totalOngoing: totalOngoing,
+          totalLoanGiven: totalLoanGiven, totalExpenses: totalExpenses,
           totalOutflows: totalOutflows, endBalance: balance, netGrowth: balance - (Number(startBalance) || 0)
         };
       }
@@ -1510,10 +1700,12 @@
 
       function renderMainSummaryVisuals(data) {
         var invPct = data.totalIncome > 0 ? Math.round((data.totalInvest / data.totalIncome) * 100) : 0;
+        var incSub = data.rows.length + ' חודשים' + (data.totalLoanReturn > 0 ? ' · החזר הלוואה: ' + fmt(data.totalLoanReturn) : '');
+        var expSub = 'שוטפות ' + fmt(data.totalOngoing) + ' · מיוחדות ' + fmt(data.totalSpecial) + (data.totalLoanGiven > 0 ? ' · הלוואות שניתנו: ' + fmt(data.totalLoanGiven) : '');
         document.getElementById('mainKpis').innerHTML =
-          kpiCard('סה״כ הכנסות צפויות', fmt(data.totalIncome), data.rows.length + ' חודשים', 'var(--c1)') +
+          kpiCard('סה״כ הכנסות צפויות', fmt(data.totalIncome), incSub, 'var(--c1)') +
           kpiCard('סה״כ הפרשה להשקעה', fmt(data.totalInvest), invPct + '% מההכנסות', 'var(--c2)') +
-          kpiCard('סה״כ הוצאות', fmt(data.totalExpenses), 'שוטפות ' + fmt(data.totalOngoing) + ' · מיוחדות ' + fmt(data.totalSpecial), 'var(--c3)') +
+          kpiCard('סה״כ הוצאות', fmt(data.totalExpenses), expSub, 'var(--c3)') +
           kpiCard('כסף בחשבון בסוף התקופה', fmt(data.endBalance), (data.netGrowth >= 0 ? '+' : '') + fmt(data.netGrowth) + ' מיתרת הפתיחה', data.endBalance >= 0 ? 'var(--success)' : 'var(--error)', true);
 
         renderMainChart(data.rows);
@@ -1522,25 +1714,28 @@
 
       function renderMain() {
         var m = ensureMainInvestSettings(appPayload.mainData);
-        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60);
+        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60, m.v2Loans);
         renderMainSummaryVisuals(data);
+        renderLoansSection('main');
         renderMainTable(data);
       }
 
       function renderMainChart(rows) {
         var c = document.getElementById('mainChartContainer');
         if (!rows.length) { c.innerHTML = '\x3cdiv class="muted">אין נתונים\x3c/div>'; return; }
-        var w = Math.max(620, rows.length * 72), h = 270;
+        var hasLoans = rows.some(function (r) { return r.loanReturn > 0 || r.loanGiven > 0; });
+        var w = Math.max(620, rows.length * 76), h = 270;
         var pad = { t: 24, r: 20, b: 36, l: 52 };
         var iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
         var maxV = 5000, minV = 0;
         rows.forEach(function (r) {
-          maxV = Math.max(maxV, r.income, r.invest + r.special + r.ongoing, r.endBalance);
+          maxV = Math.max(maxV, r.income, r.loanReturn, r.invest + r.special + r.ongoing, r.loanGiven, r.endBalance);
           minV = Math.min(minV, r.endBalance);
         });
         maxV = Math.ceil(maxV / 5000) * 5000;
         var yScale = function (v) { return pad.t + ih - ((v - minV) / (maxV - minV || 1)) * ih; };
-        var zeroY = yScale(0), stepX = iw / rows.length, barW = Math.min(12, Math.max(6, (stepX - 18) / 4));
+        var zeroY = yScale(0), stepX = iw / rows.length, seriesCount = hasLoans ? 6 : 4;
+        var barW = Math.min(12, Math.max(5, (stepX - 16) / seriesCount));
 
         var svg = '';
         for (var i = 0; i <= 4; i++) {
@@ -1554,11 +1749,15 @@
         rows.forEach(function (r, idx) {
           var cx = pad.l + stepX * idx + stepX / 2;
           var arr = [
-            { v: r.income, col: 'var(--c1)' },
+            { v: r.income, col: 'var(--c1)' }
+          ];
+          if (hasLoans) arr.push({ v: r.loanReturn, col: 'var(--c-loan-in)' });
+          arr.push(
             { v: r.invest, col: 'var(--c2)' },
             { v: r.special, col: 'var(--c3)' },
             { v: r.ongoing, col: 'var(--c4)' }
-          ];
+          );
+          if (hasLoans) arr.push({ v: r.loanGiven, col: 'var(--c-loan-out)' });
           var sx = cx - (arr.length * barW + (arr.length - 1) * 2) / 2;
           arr.forEach(function (s, si) {
             var bx = sx + si * (barW + 2);
@@ -1583,20 +1782,27 @@
         var items = [
           { label: 'הפרשה להשקעה', val: data.totalInvest, col: 'var(--c2)' },
           { label: 'הוצאות שוטפות', val: data.totalOngoing, col: 'var(--c4)' },
-          { label: 'הוצאות מיוחדות', val: data.totalSpecial, col: 'var(--c3)' },
-          { label: 'עודף שנשאר בעו״ש', val: Math.max(0, data.netGrowth), col: 'var(--success)' }
+          { label: 'הוצאות מיוחדות', val: data.totalSpecial, col: 'var(--c3)' }
         ];
-        document.getElementById('mainAllocationBreakdown').innerHTML = items.map(function (it) {
+        if (data.totalLoanGiven > 0) {
+          items.push({ label: 'מתן הלוואה', val: data.totalLoanGiven, col: 'var(--c-loan-out)' });
+        }
+        items.push({ label: 'עודף שנשאר בעו״ש', val: Math.max(0, data.netGrowth), col: 'var(--success)' });
+        var html = items.map(function (it) {
           var pct = Math.round((it.val / denom) * 100);
           return '\x3cdiv>\x3cdiv class="between" style="font-size:12px;margin-bottom:4px;">\x3cspan>' + it.label + '\x3c/span>\x3cstrong class="num">' + fmt(it.val) + ' (' + pct + '%)\x3c/strong>\x3c/div>' +
             '\x3cdiv class="bar-bg">\x3cdiv class="bar-fill" style="width:' + pct + '%;background:' + it.col + '">\x3c/div>\x3c/div>\x3c/div>';
         }).join('');
+        if (data.totalLoanReturn > 0) {
+          html += '\x3cdiv class="between" style="padding-top:6px;border-top:1px solid var(--border);font-size:12px;">\x3cspan style="color:var(--c-loan-in);font-weight:700;">החזר הלוואות בתקופה\x3c/span>\x3cstrong class="num" style="color:var(--c-loan-in);">+' + fmt(data.totalLoanReturn) + '\x3c/strong>\x3c/div>';
+        }
+        document.getElementById('mainAllocationBreakdown').innerHTML = html;
       }
 
       function renderMainTable(data) {
         updateToggleAllNotesBtn('main', data.rows);
         var tbody = document.getElementById('mainTableBody');
-        var totalNet = data.totalIncome - data.totalOutflows;
+        var totalNet = data.totalIncome + data.totalLoanReturn - data.totalOutflows;
         var totalNetCol = totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
         tbody.innerHTML = data.rows.map(function (r, idx) {
           var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
@@ -1605,14 +1811,18 @@
           var endTitle = r.isManualEndBalance
             ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
             : 'חישוב אוטומטי — ניתן לערוך ידנית';
+          var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : '';
+          var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : '';
           var rowHtml;
           if (r.locked) {
             rowHtml = '\x3ctr class="row-locked">' +
               '\x3ctd class="nowrap" style="font-weight:700;">' + esc(r.month) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val">' + fmt(r.income) + '\x3c/td>' +
+              '\x3ctd class="locked-cell-val" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);' : '') + '">' + (r.loanReturn > 0 ? '+' + fmt(r.loanReturn) : fmt(0)) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val">' + fmt(r.invest) + (r.investPct > 0 ? ' \x3cspan class="muted" style="font-size:11px;">(' + r.investPct + '%)\x3c/span>' : '') + '\x3c/td>' +
               '\x3ctd class="locked-cell-val">' + fmt(r.special) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val">' + fmt(r.ongoing) + '\x3c/td>' +
+              '\x3ctd class="locked-cell-val" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);' : '') + '">' + fmt(r.loanGiven) + '\x3c/td>' +
               '\x3ctd class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val" style="font-weight:700;">' + fmt(r.endBalance) + (r.isManualEndBalance ? ' \x3cspan class="muted" style="font-size:10px;">(ידני)\x3c/span>' : '') + '\x3c/td>' +
               '\x3ctd>' + renderNotesPreviewCell('main', r, idx, isOpen) + '\x3c/td>' +
@@ -1622,6 +1832,9 @@
             rowHtml = '\x3ctr>' +
               '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
               '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/td>' +
+              '\x3ctd>\x3cdiv>\x3cinput class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" title="' + esc(retTitle) + '"/>' +
+                (r.linkedLoanReturn > 0 ? '\x3cspan class="loan-sub-pill" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '\x3c/span>' : '') +
+              '\x3c/div>\x3c/td>' +
               '\x3ctd>\x3cdiv class="invest-cell-wrap">' +
                 '\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>' +
                 '\x3cdiv class="invest-slider-row">' +
@@ -1631,8 +1844,11 @@
               '\x3c/div>\x3c/td>' +
               '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/td>' +
               '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;">\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3cbutton type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>\x3c/div>\x3c/td>' +
+              '\x3ctd>\x3cdiv>\x3cinput class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" title="' + esc(giveTitle) + '"/>' +
+                (r.linkedLoanGiven > 0 ? '\x3cspan class="loan-sub-pill" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '\x3c/span>' : '') +
+              '\x3c/div>\x3c/td>' +
               '\x3ctd class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
-              '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;min-width:78px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
+              '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;min-width:70px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
                 (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺\x3c/button>' : '') +
               '\x3c/div>\x3c/td>' +
               '\x3ctd>' + renderNotesPreviewCell('main', r, idx, isOpen) + '\x3c/td>' +
@@ -1643,15 +1859,18 @@
               '\x3c/tr>';
           }
           if (isOpen) {
-            rowHtml += '\x3ctr class="notes-drawer-row' + (r.locked ? ' row-locked' : '') + '">\x3ctd colspan="9">\x3cdiv class="notes-drawer-grid">' + renderNotesEditors('main', r, idx) + '\x3c/div>\x3c/td>\x3c/tr>';
+            rowHtml += '\x3ctr class="notes-drawer-row' + (r.locked ? ' row-locked' : '') + '">\x3ctd colspan="11">\x3cdiv class="notes-drawer-grid">' + renderNotesEditors('main', r, idx) + '\x3c/div>\x3c/td>\x3c/tr>';
           }
           return rowHtml;
         }).join('');
 
         document.getElementById('mainTableFoot').innerHTML =
-          '\x3ctr>\x3ctd>סה״כ\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome) + '\x3c/td>\x3ctd class="num nowrap" data-main-foot-invest>' + fmt(data.totalInvest) +
-          '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalOngoing) +
-          '\x3c/td>\x3ctd class="num nowrap" data-main-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/td>\x3ctd class="num nowrap" data-main-foot-end style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
+          '\x3ctr>\x3ctd>סה״כ\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome) + '\x3c/td>' +
+          '\x3ctd class="num nowrap" style="color:var(--c-loan-in);">' + fmt(data.totalLoanReturn) + '\x3c/td>' +
+          '\x3ctd class="num nowrap" data-main-foot-invest>' + fmt(data.totalInvest) +
+          '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalOngoing) + '\x3c/td>' +
+          '\x3ctd class="num nowrap" style="color:var(--c-loan-out);">' + fmt(data.totalLoanGiven) + '\x3c/td>' +
+          '\x3ctd class="num nowrap" data-main-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/td>\x3ctd class="num nowrap" data-main-foot-end style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
 
         var mobileList = document.getElementById('mainMobileList');
         if (mobileList) {
@@ -1660,6 +1879,7 @@
             var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
             var isOpen = isRowNotesExpanded('main', r, idx);
             if (r.locked) {
+              var hasLoanVals = r.loanReturn > 0 || r.loanGiven > 0;
               return '\x3cdiv class="m-row-card row-locked">' +
                 '\x3cdiv class="between">' +
                   '\x3cdiv class="row" style="gap:6px;">\x3cstrong style="font-size:15px;">' + esc(r.month) + '\x3c/strong>\x3cspan class="note-tag">🔒 נעול\x3c/span>\x3c/div>' +
@@ -1674,6 +1894,8 @@
                   '\x3cdiv class="m-locked-stat">\x3cspan>השקעה\x3c/span>\x3cstrong>' + fmt(r.invest) + (r.investPct > 0 ? ' (' + r.investPct + '%)' : '') + '\x3c/strong>\x3c/div>' +
                   '\x3cdiv class="m-locked-stat">\x3cspan>מיוחדות\x3c/span>\x3cstrong>' + fmt(r.special) + '\x3c/strong>\x3c/div>' +
                   '\x3cdiv class="m-locked-stat">\x3cspan>שוטפות\x3c/span>\x3cstrong>' + fmt(r.ongoing) + '\x3c/strong>\x3c/div>' +
+                  (hasLoanVals ? '\x3cdiv class="m-locked-stat">\x3cspan>החזר הלוואה\x3c/span>\x3cstrong style="color:var(--c-loan-in)">' + (r.loanReturn > 0 ? '+' : '') + fmt(r.loanReturn) + '\x3c/strong>\x3c/div>' +
+                    '\x3cdiv class="m-locked-stat">\x3cspan>מתן הלוואה\x3c/span>\x3cstrong style="color:var(--c-loan-out)">' + fmt(r.loanGiven) + '\x3c/strong>\x3c/div>' : '') +
                 '\x3c/div>' +
                 renderLockedNotesChips(r) +
               '\x3c/div>';
@@ -1691,9 +1913,11 @@
               '\x3c/div>' +
               '\x3cdiv class="m-fields-grid">' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות צפויות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה\x3c/label>' + (r.linkedLoanReturn > 0 ? '\x3cspan class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '\x3c/span>' : '') + '\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label">הפרשה להשקעה\x3c/label>\x3cspan class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%\x3c/span>\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3cinput class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה\x3c/label>' + (r.linkedLoanGiven > 0 ? '\x3cspan class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '\x3c/span>' : '') + '\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/>\x3c/div>' +
               '\x3c/div>' +
               renderMobileNotesBox('main', r, idx, isOpen) +
             '\x3c/div>';
@@ -1702,9 +1926,11 @@
             '\x3cstrong>סה״כ\x3c/strong>' +
             '\x3cdiv class="m-totals-grid">' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">הכנסות\x3c/span>\x3cstrong class="num">' + fmt(data.totalIncome) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">החזר הלוואה\x3c/span>\x3cstrong class="num">' + fmt(data.totalLoanReturn) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num" data-main-foot-invest>' + fmt(data.totalInvest) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מיוחדות\x3c/span>\x3cstrong class="num">' + fmt(data.totalSpecial) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">שוטפות\x3c/span>\x3cstrong class="num">' + fmt(data.totalOngoing) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מתן הלוואה\x3c/span>\x3cstrong class="num">' + fmt(data.totalLoanGiven) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" data-main-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" data-main-foot-end style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/strong>\x3c/div>' +
             '\x3c/div>' +
@@ -1717,8 +1943,8 @@
         var m = appPayload.mainData;
         var s = appPayload.simulatorData;
         var novAdj = m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60;
-        var mainRes = computeSeries(m.v2StartBalance, m.v2Rows, novAdj);
-        var simRes = computeSeries(s.startBalance, s.rows, novAdj);
+        var mainRes = computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
+        var simRes = computeSeries(s.startBalance, s.rows, novAdj, s.loans);
 
         document.getElementById('simStartBalance').value = s.startBalance;
         document.getElementById('simInvestPct').value = s.investPct;
@@ -1760,6 +1986,7 @@
 
         renderSimCompareChart(mainRes.rows, simRes.rows);
         renderSimPortfolioChart(points, years, portfolio);
+        renderLoansSection('simulator');
         renderSimTable(simRes);
       }
 
@@ -1821,14 +2048,18 @@
           var endTitle = r.isManualEndBalance
             ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
             : 'חישוב אוטומטי — ניתן לערוך ידנית';
+          var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : '';
+          var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : '';
           var rowHtml;
           if (r.locked) {
             rowHtml = '\x3ctr class="row-locked">' +
               '\x3ctd class="nowrap" style="font-weight:700;">' + esc(r.month) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val">' + fmt(r.income) + '\x3c/td>' +
+              '\x3ctd class="locked-cell-val" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);' : '') + '">' + (r.loanReturn > 0 ? '+' + fmt(r.loanReturn) : fmt(0)) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val">' + fmt(r.invest) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val">' + fmt(r.special) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val">' + fmt(r.ongoing) + '\x3c/td>' +
+              '\x3ctd class="locked-cell-val" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);' : '') + '">' + fmt(r.loanGiven) + '\x3c/td>' +
               '\x3ctd class="locked-cell-val" style="font-weight:700;color:var(--primary);">' + fmt(r.endBalance) + (r.isManualEndBalance ? ' \x3cspan class="muted" style="font-size:10px;">(ידני)\x3c/span>' : '') + '\x3c/td>' +
               '\x3ctd>' + renderNotesPreviewCell('simulator', r, idx, isOpen) + '\x3c/td>' +
               '\x3ctd style="text-align:center;">\x3cbutton type="button" class="btn row-lock-btn is-locked" data-sim-lock="' + idx + '" title="חודש נעול — לחץ לביטול נעילה" aria-label="בטל נעילת חודש">🔒\x3c/button>\x3c/td>' +
@@ -1837,10 +2068,16 @@
             rowHtml = '\x3ctr>' +
               '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
               '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/td>' +
+              '\x3ctd>\x3cdiv>\x3cinput class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '" title="' + esc(retTitle) + '"/>' +
+                (r.linkedLoanReturn > 0 ? '\x3cspan class="loan-sub-pill" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '\x3c/span>' : '') +
+              '\x3c/div>\x3c/td>' +
               '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/td>' +
               '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/td>' +
               '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/td>' +
-              '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;color:var(--primary);min-width:78px;" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
+              '\x3ctd>\x3cdiv>\x3cinput class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '" title="' + esc(giveTitle) + '"/>' +
+                (r.linkedLoanGiven > 0 ? '\x3cspan class="loan-sub-pill" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '\x3c/span>' : '') +
+              '\x3c/div>\x3c/td>' +
+              '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;color:var(--primary);min-width:70px;" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
                 (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-sim-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺\x3c/button>' : '') +
               '\x3c/div>\x3c/td>' +
               '\x3ctd>' + renderNotesPreviewCell('simulator', r, idx, isOpen) + '\x3c/td>' +
@@ -1851,21 +2088,25 @@
               '\x3c/tr>';
           }
           if (isOpen) {
-            rowHtml += '\x3ctr class="notes-drawer-row' + (r.locked ? ' row-locked' : '') + '">\x3ctd colspan="8">\x3cdiv class="notes-drawer-grid">' + renderNotesEditors('simulator', r, idx) + '\x3c/div>\x3c/td>\x3c/tr>';
+            rowHtml += '\x3ctr class="notes-drawer-row' + (r.locked ? ' row-locked' : '') + '">\x3ctd colspan="10">\x3cdiv class="notes-drawer-grid">' + renderNotesEditors('simulator', r, idx) + '\x3c/div>\x3c/td>\x3c/tr>';
           }
           return rowHtml;
         }).join('');
 
         document.getElementById('simTableFoot').innerHTML =
-          '\x3ctr>\x3ctd>סה״כ סימולטור\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalIncome) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalInvest) +
-          '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalOngoing) +
-          '\x3c/td>\x3ctd class="num nowrap" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
+          '\x3ctr>\x3ctd>סה״כ סימולטור\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalIncome) + '\x3c/td>' +
+          '\x3ctd class="num nowrap" style="color:var(--c-loan-in);">' + fmt(simRes.totalLoanReturn) + '\x3c/td>' +
+          '\x3ctd class="num nowrap">' + fmt(simRes.totalInvest) +
+          '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalOngoing) + '\x3c/td>' +
+          '\x3ctd class="num nowrap" style="color:var(--c-loan-out);">' + fmt(simRes.totalLoanGiven) + '\x3c/td>' +
+          '\x3ctd class="num nowrap" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
 
         var simMobileList = document.getElementById('simMobileList');
         if (simMobileList) {
           simMobileList.innerHTML = simRes.rows.map(function (r, idx) {
             var isOpen = isRowNotesExpanded('simulator', r, idx);
             if (r.locked) {
+              var hasLoanVals = r.loanReturn > 0 || r.loanGiven > 0;
               return '\x3cdiv class="m-row-card row-locked">' +
                 '\x3cdiv class="between">' +
                   '\x3cdiv class="row" style="gap:6px;">\x3cstrong style="font-size:15px;">' + esc(r.month) + '\x3c/strong>\x3cspan class="note-tag">🔒 נעול\x3c/span>\x3c/div>' +
@@ -1879,6 +2120,8 @@
                   '\x3cdiv class="m-locked-stat">\x3cspan>השקעה\x3c/span>\x3cstrong>' + fmt(r.invest) + '\x3c/strong>\x3c/div>' +
                   '\x3cdiv class="m-locked-stat">\x3cspan>מיוחדות\x3c/span>\x3cstrong>' + fmt(r.special) + '\x3c/strong>\x3c/div>' +
                   '\x3cdiv class="m-locked-stat">\x3cspan>שוטפות\x3c/span>\x3cstrong>' + fmt(r.ongoing) + '\x3c/strong>\x3c/div>' +
+                  (hasLoanVals ? '\x3cdiv class="m-locked-stat">\x3cspan>החזר הלוואה\x3c/span>\x3cstrong style="color:var(--c-loan-in)">' + (r.loanReturn > 0 ? '+' : '') + fmt(r.loanReturn) + '\x3c/strong>\x3c/div>' +
+                    '\x3cdiv class="m-locked-stat">\x3cspan>מתן הלוואה\x3c/span>\x3cstrong style="color:var(--c-loan-out)">' + fmt(r.loanGiven) + '\x3c/strong>\x3c/div>' : '') +
                 '\x3c/div>' +
                 renderLockedNotesChips(r) +
               '\x3c/div>';
@@ -1894,9 +2137,11 @@
               '\x3c/div>' +
               '\x3cdiv class="m-fields-grid">' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה\x3c/label>' + (r.linkedLoanReturn > 0 ? '\x3cspan class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '\x3c/span>' : '') + '\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">השקעה\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/div>' +
                 '\x3cdiv class="m-field">\x3clabel class="m-field-label">שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
+                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה\x3c/label>' + (r.linkedLoanGiven > 0 ? '\x3cspan class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '\x3c/span>' : '') + '\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '"/>\x3c/div>' +
               '\x3c/div>' +
               renderMobileNotesBox('simulator', r, idx, isOpen) +
             '\x3c/div>';
@@ -1905,9 +2150,11 @@
             '\x3cstrong>סה״כ סימולטור\x3c/strong>' +
             '\x3cdiv class="m-totals-grid">' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">הכנסות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalIncome) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">החזר הלוואה\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalLoanReturn) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalInvest) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מיוחדות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalSpecial) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">שוטפות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalOngoing) + '\x3c/strong>\x3c/div>' +
+              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מתן הלוואה\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalLoanGiven) + '\x3c/strong>\x3c/div>' +
               '\x3cdiv class="m-summary-cell" style="grid-column:1 / -1;">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/strong>\x3c/div>' +
             '\x3c/div>' +
           '\x3c/div>';
@@ -2071,7 +2318,7 @@
 
       function updateMainInvestRowInPlace(idx, pct, activeSliderEl) {
         var m = ensureMainInvestSettings(appPayload.mainData);
-        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60);
+        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60, m.v2Loans);
         renderMainSummaryVisuals(data);
 
         var row = data.rows[idx];
@@ -2097,7 +2344,7 @@
           });
         });
 
-        var totalNet = data.totalIncome - data.totalOutflows;
+        var totalNet = data.totalIncome + data.totalLoanReturn - data.totalOutflows;
         var totalNetCol = totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
         document.querySelectorAll('[data-main-foot-invest]').forEach(function (el) { el.textContent = fmt(data.totalInvest); });
         document.querySelectorAll('[data-main-foot-net]').forEach(function (el) {
@@ -2167,6 +2414,10 @@
           var rawEnd = String(el.value).trim();
           if (rawEnd === '') delete row.manualEndBalance;
           else row.manualEndBalance = Number(rawEnd) || 0;
+        } else if (field === 'loanReturn' || field === 'loanGiven') {
+          var loanMaps = buildLoanMaps(appPayload.mainData.v2Loans);
+          var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
+          row[field] = (Number(el.value) || 0) - linkedVal;
         } else {
           var numVal = Number(el.value) || 0;
           row[field] = numVal;
@@ -2232,7 +2483,13 @@
           if (!appPayload.mainData.v2Rows[d] || appPayload.mainData.v2Rows[d].locked) return;
           pushUndo('main', 'מחיקה');
           var removed = appPayload.mainData.v2Rows.splice(d, 1)[0];
-          if (removed) delete expandedNotes.main[getRowKey(removed, d)];
+          if (removed) {
+            delete expandedNotes.main[getRowKey(removed, d)];
+            (appPayload.mainData.v2Loans || []).forEach(function (loan) {
+              if (loan.giveMonthId === removed.id) loan.giveMonthId = '';
+              if (loan.returnMonthId === removed.id) loan.returnMonthId = '';
+            });
+          }
           appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
           renderMain();
           persistState();
@@ -2341,6 +2598,10 @@
           var rawEnd = String(el.value).trim();
           if (rawEnd === '') delete row.manualEndBalance;
           else row.manualEndBalance = Number(rawEnd) || 0;
+        } else if (field === 'loanReturn' || field === 'loanGiven') {
+          var loanMaps = buildLoanMaps(appPayload.simulatorData.loans);
+          var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
+          row[field] = (Number(el.value) || 0) - linkedVal;
         } else {
           var v = Number(el.value) || 0;
           row[field] = v;
@@ -2395,7 +2656,13 @@
         if (!appPayload.simulatorData.rows[idx] || appPayload.simulatorData.rows[idx].locked) return;
         pushUndo('simulator', 'מחיקה בסימולטור');
         var removed = appPayload.simulatorData.rows.splice(idx, 1)[0];
-        if (removed) delete expandedNotes.simulator[getRowKey(removed, idx)];
+        if (removed) {
+          delete expandedNotes.simulator[getRowKey(removed, idx)];
+          (appPayload.simulatorData.loans || []).forEach(function (loan) {
+            if (loan.giveMonthId === removed.id) loan.giveMonthId = '';
+            if (loan.returnMonthId === removed.id) loan.returnMonthId = '';
+          });
+        }
         renderSimulator();
         persistState();
       }
@@ -2403,6 +2670,248 @@
       document.getElementById('simTableBody').addEventListener('click', handleSimClick);
       document.getElementById('simMobileList').addEventListener('change', handleSimChange);
       document.getElementById('simMobileList').addEventListener('click', handleSimClick);
+
+      // ==================== LOANS MANAGER (MAIN & SIMULATOR) ====================
+      function getLoanCtx(scope) {
+        ensureMainInvestSettings(appPayload.mainData);
+        ensureGeneralNotes(appPayload);
+        if (scope === 'main') {
+          return {
+            scope: 'main',
+            prefix: 'main',
+            rows: appPayload.mainData.v2Rows,
+            loans: appPayload.mainData.v2Loans,
+            isCollapsed: function () { return !!appPayload.mainData.v2LoansCollapsed; },
+            setCollapsed: function (val) { appPayload.mainData.v2LoansCollapsed = !!val; }
+          };
+        }
+        return {
+          scope: 'simulator',
+          prefix: 'sim',
+          rows: appPayload.simulatorData.rows,
+          loans: appPayload.simulatorData.loans,
+          isCollapsed: function () { return !!appPayload.simulatorData.loansCollapsed; },
+          setCollapsed: function (val) { appPayload.simulatorData.loansCollapsed = !!val; }
+        };
+      }
+
+      function buildMonthOptionsHtml(rows, selectedId, includeNone, noneLabel, allowSelectedEvenIfLocked) {
+        var html = '';
+        if (includeNone) {
+          html += '\x3coption value=""' + (!selectedId ? ' selected' : '') + '>' + esc(noneLabel || 'ללא ניכוי מחודש') + '\x3c/option>';
+        }
+        rows.forEach(function (r) {
+          var isSel = selectedId && r.id === selectedId;
+          var dis = (r.locked && !(allowSelectedEvenIfLocked && isSel)) ? ' disabled' : '';
+          html += '\x3coption value="' + esc(r.id) + '"' + (isSel ? ' selected' : '') + dis + '>' + esc(r.month) + (r.locked ? ' (נעול)' : '') + '\x3c/option>';
+        });
+        return html;
+      }
+
+      function renderLoansSection(scope) {
+        var ctx = getLoanCtx(scope);
+        var p = ctx.prefix;
+        var body = document.getElementById(p + 'LoansBody');
+        var toggleBtn = document.getElementById(p === 'main' ? 'toggleMainLoansBtn' : 'toggleSimLoansBtn');
+        var summaryEl = document.getElementById(p + 'LoansSummary');
+        var listEl = document.getElementById(p + 'LoansList');
+        var giveSel = document.getElementById(p + 'LoanNewGiveMonth');
+        var retSel = document.getElementById(p + 'LoanNewReturnMonth');
+        if (!body || !toggleBtn || !summaryEl || !listEl || !giveSel || !retSel) return;
+
+        var collapsed = ctx.isCollapsed();
+        body.classList.toggle('hidden', collapsed);
+        toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
+
+        var totalAmt = 0;
+        ctx.loans.forEach(function (it) { totalAmt += Math.max(0, Number(it.amount) || 0); });
+        var pills = [];
+        if (ctx.loans.length > 0) {
+          pills.push('\x3cspan class="note-tag" style="color:var(--c-loan-in);">סה״כ החזרים צפויים: ' + fmt(totalAmt) + '\x3c/span>');
+          pills.push('\x3cspan class="note-tag">' + ctx.loans.length + ' הלוואות\x3c/span>');
+        }
+        summaryEl.innerHTML = pills.join('');
+
+        var rowMap = {};
+        var unlockedRows = [];
+        ctx.rows.forEach(function (r) {
+          rowMap[r.id] = r;
+          if (!r.locked) unlockedRows.push(r);
+        });
+
+        var curGive = giveSel.value;
+        var giveValid = curGive === '' || (rowMap[curGive] && !rowMap[curGive].locked);
+        if (!giveValid) curGive = '';
+        giveSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curGive, true, 'ללא ניכוי מחודש (כבר ירד)', false);
+
+        var curRet = retSel.value;
+        var retValid = curRet && rowMap[curRet] && !rowMap[curRet].locked;
+        if (!retValid) {
+          curRet = unlockedRows.length ? unlockedRows[Math.min(1, unlockedRows.length - 1)].id : '';
+        }
+        retSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curRet, false, '', false);
+
+        if (!ctx.loans.length) {
+          listEl.innerHTML = '\x3cdiv class="gn-empty">אין עדיין הלוואות. הזן סכום למעלה, בחר מתי תינתן ובאיזה חודש תחזור — וקטגוריית "החזר הלוואה" (ו"מתן הלוואה") תתעדכן אוטומטית.</div>';
+          return;
+        }
+
+        listEl.innerHTML = ctx.loans.map(function (loan, idx) {
+          var gRow = loan.giveMonthId ? rowMap[loan.giveMonthId] : null;
+          var rRow = loan.returnMonthId ? rowMap[loan.returnMonthId] : null;
+          var isRefLocked = (gRow && gRow.locked) || (rRow && rRow.locked);
+          var disAttr = isRefLocked ? ' disabled' : '';
+          return '\x3cdiv class="loan-item" data-loan-item="' + idx + '">' +
+            '\x3cspan class="dot" style="background:' + (isRefLocked ? 'var(--muted)' : 'var(--c-loan-in)') + ';">\x3c/span>' +
+            '\x3cinput class="input num" type="number" inputmode="numeric" step="50" min="0" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + esc(loan.amount) + '" placeholder="סכום ₪" title="סכום הלוואה"' + disAttr + '/>' +
+            '\x3cinput class="input loan-item-note" type="text" data-loan-idx="' + idx + '" data-loan-field="note" value="' + esc(loan.note || '') + '" placeholder="תיאור (למי / על מה)"' + disAttr + '/>' +
+            '\x3cselect class="input loan-item-give" data-loan-idx="' + idx + '" data-loan-field="giveMonthId" aria-label="חודש מתן הלוואה"' + disAttr + '>' +
+              buildMonthOptionsHtml(ctx.rows, loan.giveMonthId || '', true, 'ללא ניכוי מחודש', true) +
+            '\x3c/select>' +
+            '\x3cselect class="input loan-item-return" data-loan-idx="' + idx + '" data-loan-field="returnMonthId" aria-label="חודש החזר הלוואה"' + disAttr + '>' +
+              buildMonthOptionsHtml(ctx.rows, loan.returnMonthId || '', !loan.returnMonthId || !rRow, 'בחר חודש החזרה...', true) +
+            '\x3c/select>' +
+            (isRefLocked
+              ? '\x3cspan class="note-tag" title="אחד החודשים המקושרים נעול">🔒 נעול\x3c/span>'
+              : '\x3cbutton type="button" class="btn" style="padding:6px 10px;" data-loan-del="' + idx + '" aria-label="מחק הלוואה">✕\x3c/button>') +
+          '\x3c/div>';
+        }).join('');
+      }
+
+      function addLoanFromForm(scope) {
+        var ctx = getLoanCtx(scope);
+        var p = ctx.prefix;
+        var amtEl = document.getElementById(p + 'LoanNewAmount');
+        var noteEl = document.getElementById(p + 'LoanNewNote');
+        var giveEl = document.getElementById(p + 'LoanNewGiveMonth');
+        var retEl = document.getElementById(p + 'LoanNewReturnMonth');
+        var amount = Number(amtEl.value) || 0;
+        var returnMonthId = retEl.value;
+        var giveMonthId = giveEl.value || '';
+        if (amount <= 0) { amtEl.focus(); return; }
+        if (!returnMonthId) { retEl.focus(); return; }
+        var rowMap = {};
+        ctx.rows.forEach(function (r) { rowMap[r.id] = r; });
+        if ((giveMonthId && rowMap[giveMonthId] && rowMap[giveMonthId].locked) || (rowMap[returnMonthId] && rowMap[returnMonthId].locked)) {
+          return;
+        }
+        pushUndo(scope, 'הוספת הלוואה');
+        ctx.loans.push({
+          id: 'loan-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          amount: amount,
+          note: noteEl.value.trim(),
+          giveMonthId: giveMonthId,
+          returnMonthId: returnMonthId
+        });
+        amtEl.value = '';
+        noteEl.value = '';
+        if (scope === 'main') {
+          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+          renderMain();
+        } else {
+          renderSimulator();
+        }
+        persistState();
+      }
+
+      function setupLoanScopeHandlers(scope) {
+        var ctx = getLoanCtx(scope);
+        var p = ctx.prefix;
+        var toggleBtnId = p === 'main' ? 'toggleMainLoansBtn' : 'toggleSimLoansBtn';
+        var addBtnId = p + 'LoanAddBtn';
+        var amtEl = document.getElementById(p + 'LoanNewAmount');
+        var noteEl = document.getElementById(p + 'LoanNewNote');
+        var giveEl = document.getElementById(p + 'LoanNewGiveMonth');
+        var retEl = document.getElementById(p + 'LoanNewReturnMonth');
+        var listEl = document.getElementById(p + 'LoansList');
+
+        document.getElementById(toggleBtnId).addEventListener('click', function () {
+          var c = getLoanCtx(scope);
+          c.setCollapsed(!c.isCollapsed());
+          renderLoansSection(scope);
+          persistState();
+        });
+
+        giveEl.addEventListener('change', function () {
+          if (!giveEl.value) return;
+          if (retEl.value === giveEl.value) {
+            var c = getLoanCtx(scope);
+            var gIdx = -1;
+            for (var i = 0; i < c.rows.length; i++) {
+              if (c.rows[i].id === giveEl.value) { gIdx = i; break; }
+            }
+            if (gIdx >= 0) {
+              for (var j = gIdx + 1; j < c.rows.length; j++) {
+                if (!c.rows[j].locked) { retEl.value = c.rows[j].id; break; }
+              }
+            }
+          }
+        });
+
+        document.getElementById(addBtnId).addEventListener('click', function () { addLoanFromForm(scope); });
+        amtEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(scope); } });
+        noteEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(scope); } });
+
+        listEl.addEventListener('change', function (e) {
+          var el = e.target;
+          if (!el || el.dataset.loanField == null) return;
+          var c = getLoanCtx(scope);
+          var idx = Number(el.dataset.loanIdx);
+          var field = el.dataset.loanField;
+          var loan = c.loans[idx];
+          if (!loan) return;
+          var rowMap = {};
+          c.rows.forEach(function (r) { rowMap[r.id] = r; });
+          if ((loan.giveMonthId && rowMap[loan.giveMonthId] && rowMap[loan.giveMonthId].locked) ||
+              (loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked)) {
+            renderLoansSection(scope);
+            return;
+          }
+          if ((field === 'giveMonthId' || field === 'returnMonthId') && el.value && rowMap[el.value] && rowMap[el.value].locked) {
+            renderLoansSection(scope);
+            return;
+          }
+          pushUndo(scope, 'עריכת הלוואה');
+          if (field === 'amount') loan.amount = Math.max(0, Number(el.value) || 0);
+          else if (field === 'note') loan.note = el.value;
+          else if (field === 'giveMonthId') loan.giveMonthId = el.value || '';
+          else if (field === 'returnMonthId') loan.returnMonthId = el.value || '';
+          if (scope === 'main') {
+            appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+            renderMain();
+          } else {
+            renderSimulator();
+          }
+          persistState();
+        });
+
+        listEl.addEventListener('click', function (e) {
+          var btn = e.target.closest ? e.target.closest('[data-loan-del]') : null;
+          if (!btn) return;
+          var c = getLoanCtx(scope);
+          var idx = Number(btn.dataset.loanDel);
+          var loan = c.loans[idx];
+          if (!loan) return;
+          var rowMap = {};
+          c.rows.forEach(function (r) { rowMap[r.id] = r; });
+          if ((loan.giveMonthId && rowMap[loan.giveMonthId] && rowMap[loan.giveMonthId].locked) ||
+              (loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked)) {
+            return;
+          }
+          pushUndo(scope, 'מחיקת הלוואה');
+          c.loans.splice(idx, 1);
+          if (scope === 'main') {
+            appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
+            renderMain();
+          } else {
+            renderSimulator();
+          }
+          persistState();
+        });
+      }
+
+      setupLoanScopeHandlers('main');
+      setupLoanScopeHandlers('simulator');
 
       // General Notes controls (site-wide)
       document.getElementById('toggleGeneralNotesBtn').addEventListener('click', function () {
@@ -2532,14 +3041,25 @@
       });
       document.getElementById('exportCsvBtn').addEventListener('click', function () {
         var m = appPayload.mainData;
-        var d = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60);
-        var csv = '\uFEFFחודש,הכנסות צפויות,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
+        var d = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60, m.v2Loans);
+        var csv = '\uFEFFחודש,הכנסות צפויות,החזר הלוואה,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,מתן הלוואה,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
         d.rows.forEach(function (r) {
           var incNote = (r.incomeComment || '').replace(/"/g, '""');
           var ongNote = (r.ongoingComment || '').replace(/"/g, '""');
           var specNote = (r.specialComment || '').replace(/"/g, '""');
-          csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
+          csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.loanReturn + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.loanGiven + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
         });
+        var loansList = m.v2Loans || [];
+        if (loansList.length) {
+          var rowNameById = {};
+          m.v2Rows.forEach(function (r) { rowNameById[r.id] = r.month; });
+          csv += '\nהלוואות,סכום,תיאור,חודש מתן,חודש החזר\n';
+          loansList.forEach(function (loan) {
+            var giveName = loan.giveMonthId ? (rowNameById[loan.giveMonthId] || '') : 'ללא ניכוי';
+            var retName = loan.returnMonthId ? (rowNameById[loan.returnMonthId] || '') : '';
+            csv += '"הלוואה",' + (Number(loan.amount) || 0) + ',"' + String(loan.note || '').replace(/"/g, '""') + '","' + String(giveName).replace(/"/g, '""') + '","' + String(retName).replace(/"/g, '""') + '"\n';
+          });
+        }
         ensureGeneralNotes(appPayload);
         var gn = appPayload.generalNotes;
         if (gn.items.length || (gn.freeText && gn.freeText.trim())) {
