@@ -2,16 +2,11 @@
   'use strict';
 
   var STORAGE_KEY = 'budget_v2_account_state_v2';
-  var CLOUD_URL_KEY = 'budget_v2_cloud_endpoint';
-  var PASS_CODE_KEY = 'budget_v2_passcode';
-  var SESSION_UNLOCKED_KEY = 'budget_v2_unlocked_session';
+  var FIREBASE_CFG_STORAGE_KEY = 'budget_v2_firebase_config';
   var LOCAL_ONLY_KEY = 'budget_v2_local_only_mode';
   var THEME_KEY = 'budget_v2_theme';
   var CHART_MODE_KEY = 'budget_v2_chart_mode';
-  var LAST_SYNCED_AT_KEY = 'budget_v2_last_synced_at';
-  var LAST_SYNCED_TOKEN_KEY = 'budget_v2_last_synced_token';
   var CLIENT_ID_KEY = 'budget_v2_client_id';
-  var PENDING_LOCAL_KEY = 'budget_v2_pending_local_changes';
 
   var HEBREW_MONTHS = [
     'ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
@@ -52,10 +47,6 @@
   function safeLocSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
   function safeLocDel(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
 
-  function isAppsScriptHosted() {
-    return typeof window.google !== 'undefined' && window.google.script && window.google.script.run;
-  }
-
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + '\u00A0₪'; }
@@ -85,17 +76,6 @@
     }
   }
 
-  function fmtTimeShort(iso) {
-    if (!iso) return 'לא ידוע';
-    try {
-      var d = new Date(iso);
-      if (isNaN(d.getTime())) return 'לא ידוע';
-      return d.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    } catch (e) {
-      return 'לא ידוע';
-    }
-  }
-
   // Runtime state
   var activeTab = 'main';
   var undoStacks = { main: [], simulator: [] };
@@ -108,24 +88,18 @@
   var simSliderUndoSnapshot = null;
   var simParamUndoSnapshot = null;
 
+  // Firebase Auth & Firestore state
+  var fbApp = null;
+  var fbAuth = null;
+  var fbDb = null;
+  var currentUser = null;
+  var firestoreUnsubscribe = null;
   var cloudSaveTimer = null;
   var isCloudRequestInFlight = false;
-  var queuedCloudSave = null;
-  var lastCloudCheckTs = 0;
-  var lastVisibilityCheckTs = 0;
-  var pendingConflictRemote = null;
+  var lastLocalSentToken = '';
   var pendingConfirmCallback = null;
   var toastTimer = null;
   var toastActionCallback = null;
-
-  // Accept ?cloud=https://... parameter to simplify onboarding on a second device
-  try {
-    var urlParams = new URLSearchParams(window.location.search);
-    var qpCloud = urlParams.get('cloud');
-    if (qpCloud && qpCloud.indexOf('https://') === 0) {
-      safeLocSet(CLOUD_URL_KEY, qpCloud.trim());
-    }
-  } catch (e) {}
 
   window.onerror = function (msg) {
     var label = document.getElementById('saveStatusText');
@@ -134,13 +108,41 @@
     if (dot) dot.style.background = 'var(--error)';
   };
 
-  // ==================== CREDENTIALS & AUTH ====================
-  function getCloudUrl() {
-    return (safeLocGet(CLOUD_URL_KEY) || '').trim();
+  // ==================== FIREBASE CONFIG & AUTH HELPERS ====================
+  function isValidFirebaseConfig(cfg) {
+    return !!(cfg && typeof cfg === 'object' && cfg.apiKey && cfg.authDomain && cfg.projectId);
   }
 
-  function getPassCode() {
-    return (safeSessGet(PASS_CODE_KEY) || safeLocGet(PASS_CODE_KEY) || '').trim();
+  function getFirebaseConfig() {
+    if (isValidFirebaseConfig(window.FIREBASE_CONFIG)) {
+      return window.FIREBASE_CONFIG;
+    }
+    try {
+      var raw = safeLocGet(FIREBASE_CFG_STORAGE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (isValidFirebaseConfig(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function parseFirebaseConfigInput(rawText) {
+    var txt = String(rawText || '').trim();
+    if (!txt) return null;
+    try {
+      var direct = JSON.parse(txt);
+      if (isValidFirebaseConfig(direct)) return direct;
+    } catch (e) {}
+
+    // Support pasting JS snippet directly from Firebase Console (const firebaseConfig = { ... };)
+    var keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId'];
+    var extracted = {};
+    keys.forEach(function (k) {
+      var m = txt.match(new RegExp('["\']?' + k + '["\']?\\s*:\\s*["\']([^"\']+)["\']'));
+      if (m && m[1]) extracted[k] = m[1].trim();
+    });
+    return isValidFirebaseConfig(extracted) ? extracted : null;
   }
 
   function isLocalOnlyMode() {
@@ -148,28 +150,28 @@
   }
 
   function isCloudConfigured() {
-    if (isLocalOnlyMode()) return false;
-    if (isAppsScriptHosted()) return !!getPassCode();
-    return !!(getCloudUrl() && getPassCode());
+    return !!(fbDb && currentUser);
   }
 
-  function hasValidUnlockState() {
-    if (safeSessGet(SESSION_UNLOCKED_KEY) === '1') return true;
-    if (safeLocGet(LOCAL_ONLY_KEY) === '1') return true;
-    if (isAppsScriptHosted() && safeLocGet(PASS_CODE_KEY)) return true;
-    if (safeLocGet(PASS_CODE_KEY) && safeLocGet(CLOUD_URL_KEY)) return true;
-    return false;
+  function getClientId() {
+    var cid = safeLocGet(CLIENT_ID_KEY);
+    if (!cid) {
+      cid = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      safeLocSet(CLIENT_ID_KEY, cid);
+    }
+    return cid;
   }
 
   function updateHeaderConnectionSubtitle() {
     var sub = document.getElementById('headerSubtitle');
     var refreshBtn = document.getElementById('refreshCloudBtn');
     if (!sub) return;
-    if (isCloudConfigured()) {
-      sub.textContent = 'שמירה אוטומטית ב-Google Drive · הסימולטור מבודד ואינו משנה את הדף הראשי';
+    if (currentUser && fbDb) {
+      var who = currentUser.displayName || currentUser.email || 'Google';
+      sub.textContent = 'מסונכרן בזמן אמת ב-Firebase (' + who + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
       if (refreshBtn) refreshBtn.disabled = false;
     } else {
-      sub.textContent = 'מצב מקומי בלבד (שמור בדפדפן) · ניתן לחבר Google Drive דרך ⚙️ הגדרות וגיבוי';
+      sub.textContent = 'מצב מקומי בלבד (שמור בדפדפן) · ניתן להתחבר עם Google דרך ⚙️ הגדרות וגיבוי';
       if (refreshBtn) refreshBtn.disabled = true;
     }
   }
@@ -413,249 +415,120 @@
     if (hint) hint.classList.toggle('hidden', !outdated);
   }
 
-  // ==================== CLOUD SYNC & CONFLICT DETECTION ====================
+  // ==================== FIREBASE AUTH & FIRESTORE REALTIME SYNC ====================
   function setSaveStatus(mode, text) {
     var dot = document.getElementById('saveStatusDot');
     var label = document.getElementById('saveStatusText');
     if (!dot || !label) return;
     if (mode === 'saving') {
       dot.style.background = 'var(--warning)';
-      label.textContent = text || 'שומר בענן...';
+      label.textContent = text || 'שומר ב-Firebase...';
     } else if (mode === 'saved') {
       dot.style.background = 'var(--success)';
       var t = new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-      label.textContent = text || (isCloudConfigured() ? ('נשמר ב-Google Drive (' + t + ')') : ('נשמר מקומית (' + t + ')'));
+      label.textContent = text || (isCloudConfigured() ? ('נשמר ב-Firebase (' + t + ')') : ('נשמר מקומית (' + t + ')'));
     } else {
       dot.style.background = 'var(--error)';
       label.textContent = text || 'שגיאת סנכרון (נשמר מקומית)';
     }
   }
 
-  function getClientId() {
-    var cid = safeLocGet(CLIENT_ID_KEY);
-    if (!cid) {
-      cid = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-      safeLocSet(CLIENT_ID_KEY, cid);
+  function getUserBudgetDocRef(uid) {
+    if (!fbDb || !uid) return null;
+    return fbDb.collection('users').doc(uid).collection('budget').doc('main');
+  }
+
+  function detachFirestoreListener() {
+    if (typeof firestoreUnsubscribe === 'function') {
+      try { firestoreUnsubscribe(); } catch (e) {}
+      firestoreUnsubscribe = null;
     }
-    return cid;
   }
 
-  function extractSyncToken(payload) {
-    if (!payload || typeof payload !== 'object') return '';
-    return String(payload.syncToken || (payload.mainData && payload.mainData._syncToken) || '');
-  }
-
-  function extractSyncClientId(payload) {
-    if (!payload || typeof payload !== 'object') return '';
-    if (payload.syncClientId) return String(payload.syncClientId);
-    var tok = extractSyncToken(payload);
-    return tok && tok.indexOf(':') !== -1 ? tok.split(':')[0] : '';
-  }
-
-  function serializeCoreData(payload) {
-    if (!payload || !payload.mainData) return '';
-    var m = clone(payload.mainData);
-    delete m._syncToken;
-    delete m.lastModifiedAt;
-    var gn = payload.generalNotes ? clone(payload.generalNotes) : null;
-    return JSON.stringify({ mainData: m, generalNotes: gn });
-  }
-
-  function parseIsoMs(iso) {
-    if (!iso) return 0;
-    var ms = Date.parse(iso);
-    return isNaN(ms) ? 0 : ms;
-  }
-
-  function isTrueRemoteConflict(remotePayload) {
-    if (!remotePayload || !remotePayload.mainData || !Array.isArray(remotePayload.mainData.v2Rows)) return false;
-
-    var myClientId = getClientId();
-    var remoteClientId = extractSyncClientId(remotePayload);
-    var remoteToken = extractSyncToken(remotePayload);
-    var lastSyncedToken = safeLocGet(LAST_SYNCED_TOKEN_KEY) || '';
-
-    // Never conflict with saves originating from this exact browser/device
-    if (remoteClientId && remoteClientId === myClientId) return false;
-
-    // Never conflict if the remote version matches the exact token we already synced with
-    if (remoteToken && lastSyncedToken && remoteToken === lastSyncedToken) return false;
-
-    // Never conflict if the actual budget data is identical
-    if (serializeCoreData(appPayload) === serializeCoreData(remotePayload)) return false;
-
-    // If remote carries a token from a DIFFERENT device, it is a genuine cross-device update
-    if (remoteToken && remoteClientId && remoteClientId !== myClientId) {
-      return true;
+  function hasExistingLocalData() {
+    try {
+      var raw = safeLocGet(STORAGE_KEY);
+      if (!raw) return false;
+      var parsed = JSON.parse(raw);
+      return !!(parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows) && parsed.mainData.v2Rows.length > 0);
+    } catch (e) {
+      return false;
     }
-
-    // Fallback for legacy payloads without syncToken: require a 15-second margin to avoid server clock skew
-    var lastSyncedMs = parseIsoMs(safeLocGet(LAST_SYNCED_AT_KEY));
-    var remoteMs = parseIsoMs(remotePayload.updatedAt);
-    if (lastSyncedMs > 0 && remoteMs > lastSyncedMs + 15000) {
-      return true;
-    }
-    return false;
   }
 
-  function recordSyncedPayloadMeta(payload, serverUpdatedAt) {
-    var tok = extractSyncToken(payload);
-    if (tok) safeLocSet(LAST_SYNCED_TOKEN_KEY, tok);
-    var ts = serverUpdatedAt || (payload && payload.updatedAt) || new Date().toISOString();
-    safeLocSet(LAST_SYNCED_AT_KEY, ts);
-    lastCloudCheckTs = Date.now();
+  function sanitizeForFirestore(payload) {
+    // JSON round-trip strips undefined values (which Firestore rejects)
+    return JSON.parse(JSON.stringify(payload));
   }
 
-  function fetchRemoteState(cloudUrl, passCode) {
-    if (isAppsScriptHosted()) {
-      return new Promise(function (resolve, reject) {
-        try {
-          window.google.script.run
-            .withSuccessHandler(function (remote) { resolve({ ok: true, payload: remote }); })
-            .withFailureHandler(function (err) { reject(err || new Error('Apps Script error')); })
-            .loadCloudState(passCode);
-        } catch (e) {
-          reject(e);
-        }
-      });
-    }
-    return fetch(cloudUrl + '?action=load&password=' + encodeURIComponent(passCode))
-      .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
-      })
-      .then(function (json) {
-        if (json && json.ok === false) {
-          return { ok: false, error: json.error || 'קוד גישה שגוי או שגיאת שרת' };
-        }
-        var payload = json && (json.payload || (json.mainData ? json : null));
-        return { ok: true, payload: payload };
-      });
-  }
+  function startFirestoreRealtimeSync(user) {
+    detachFirestoreListener();
+    var docRef = getUserBudgetDocRef(user.uid);
+    if (!docRef) return;
 
-  function postRemoteState(cloudUrl, passCode, payload) {
-    if (isAppsScriptHosted()) {
-      return new Promise(function (resolve, reject) {
-        try {
-          window.google.script.run
-            .withSuccessHandler(function (res) {
-              resolve({ ok: true, updatedAt: res && res.updatedAt ? res.updatedAt : null });
-            })
-            .withFailureHandler(function (err) { reject(err || new Error('Apps Script save error')); })
-            .saveCloudState(passCode, payload);
-        } catch (e) {
-          reject(e);
-        }
-      });
-    }
-    return fetch(cloudUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ password: passCode, payload: payload })
-    })
-      .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
-      })
-      .then(function (json) {
-        if (json && json.ok === false) {
-          return { ok: false, error: json.error || 'שגיאת שמירה בענן' };
-        }
-        var srvTs = (json && json.updatedAt) || (json && json.payload && json.payload.updatedAt) || null;
-        return { ok: true, updatedAt: srvTs };
-      });
-  }
+    var isInitialSnapshot = true;
+    setSaveStatus('saving', 'מתחבר ל-Firebase...');
 
-  function showConflictModal(remotePayload) {
-    pendingConflictRemote = ensurePayloadIntegrity(remotePayload);
-    var localM = appPayload.mainData;
-    var remoteM = pendingConflictRemote.mainData;
-    var localRes = computeSeries(localM.v2StartBalance, localM.v2Rows, localM.v2NovRoundingAdj != null ? localM.v2NovRoundingAdj : 0, localM.v2Loans);
-    var remoteRes = computeSeries(remoteM.v2StartBalance, remoteM.v2Rows, remoteM.v2NovRoundingAdj != null ? remoteM.v2NovRoundingAdj : 0, remoteM.v2Loans);
-
-    document.getElementById('conflictSummaryGrid').innerHTML =
-      '<div class="conflict-col">' +
-        '<strong>💻 הגרסה המקומית שלך</strong>' +
-        '<span class="muted">עודכן: ' + esc(fmtTimeShort(appPayload.updatedAt)) + '</span>' +
-        '<span>חודשים: <strong>' + localM.v2Rows.length + '</strong></span>' +
-        '<span>יתרה סופית: <strong class="num">' + fmt(localRes.endBalance) + '</strong></span>' +
-      '</div>' +
-      '<div class="conflict-col" style="border-color: var(--primary);">' +
-        '<strong>☁️ הגרסה בענן (Google Drive)</strong>' +
-        '<span class="muted">עודכן: ' + esc(fmtTimeShort(pendingConflictRemote.updatedAt)) + '</span>' +
-        '<span>חודשים: <strong>' + remoteM.v2Rows.length + '</strong></span>' +
-        '<span>יתרה סופית: <strong class="num">' + fmt(remoteRes.endBalance) + '</strong></span>' +
-      '</div>';
-
-    document.getElementById('conflictModal').classList.remove('hidden');
-  }
-
-  function closeConflictModal() {
-    document.getElementById('conflictModal').classList.add('hidden');
-    pendingConflictRemote = null;
-  }
-
-  function flushCloudSave(forceOverwrite) {
-    if (!isCloudConfigured()) {
-      setSaveStatus('saved');
-      return;
-    }
-    if (isCloudRequestInFlight) {
-      queuedCloudSave = { force: !!(forceOverwrite || (queuedCloudSave && queuedCloudSave.force)) };
-      return;
-    }
-
-    var cloudUrl = getCloudUrl();
-    var passCode = getPassCode();
-    var snapshotToSend = clone(appPayload);
-    var shouldPreCheck = !forceOverwrite && (Date.now() - lastCloudCheckTs > 20000);
-
-    isCloudRequestInFlight = true;
-
-    var preCheckPromise = shouldPreCheck
-      ? fetchRemoteState(cloudUrl, passCode).catch(function () { return { ok: true, payload: null }; })
-      : Promise.resolve({ ok: true, payload: null });
-
-    preCheckPromise
-      .then(function (checkRes) {
-        if (shouldPreCheck && checkRes && checkRes.ok && checkRes.payload) {
-          lastCloudCheckTs = Date.now();
-          if (isTrueRemoteConflict(checkRes.payload)) {
-            isCloudRequestInFlight = false;
-            queuedCloudSave = null;
-            setSaveStatus('error', 'זוהה קונפליקט סנכרון');
-            showConflictModal(checkRes.payload);
-            return null;
+    firestoreUnsubscribe = docRef.onSnapshot(
+      function (snap) {
+        if (!snap.exists) {
+          isInitialSnapshot = false;
+          // Auto-migrate existing browser data into Firestore on first sign-in!
+          if (hasExistingLocalData()) {
+            persistState();
+            showToast('הנתונים הקיימים שלך הועברו אוטומטית ל-Firebase ✓');
+          } else {
+            persistState();
           }
+          setSaveStatus('saved', 'מחובר ל-Firebase');
+          return;
         }
-        return postRemoteState(cloudUrl, passCode, snapshotToSend);
-      })
-      .then(function (saveRes) {
-        if (saveRes === null) return; // halted for conflict
-        isCloudRequestInFlight = false;
-        if (saveRes && saveRes.ok) {
-          recordSyncedPayloadMeta(snapshotToSend, saveRes.updatedAt);
-          if (!queuedCloudSave) {
-            safeLocDel(PENDING_LOCAL_KEY);
-            setSaveStatus('saved');
-          }
+
+        // Ignore local latency-compensated echoes while writing
+        if (snap.metadata && snap.metadata.hasPendingWrites) {
+          return;
+        }
+
+        var remote = snap.data();
+        if (!remote || !remote.mainData || !Array.isArray(remote.mainData.v2Rows)) {
+          isInitialSnapshot = false;
+          setSaveStatus('saved', 'מחובר ל-Firebase');
+          return;
+        }
+
+        var remoteToken = String(remote.syncToken || '');
+        if (!isInitialSnapshot && remoteToken && remoteToken === lastLocalSentToken) {
+          setSaveStatus('saved');
+          return;
+        }
+
+        var refocus = captureFocusedField();
+        appPayload = ensurePayloadIntegrity(remote);
+        safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
+        renderAll();
+        restoreFocusedField(refocus);
+
+        if (isInitialSnapshot) {
+          isInitialSnapshot = false;
+          setSaveStatus('saved', 'מסונכרן בזמן אמת');
         } else {
-          setSaveStatus('error', (saveRes && saveRes.error) || 'שגיאת סנכרון (נשמר מקומית)');
+          setSaveStatus('saved', 'עודכן בזמן אמת');
+          showToast('הנתונים עודכנו בזמן אמת ממכשיר אחר ✓');
         }
-        if (queuedCloudSave) {
-          var next = queuedCloudSave;
-          queuedCloudSave = null;
-          flushCloudSave(next.force);
+      },
+      function (err) {
+        var code = err && err.code ? err.code : '';
+        if (code === 'permission-denied') {
+          setSaveStatus('error', 'חסרה הרשאת Firestore (בדוק Security Rules)');
+          showToast('שגיאת הרשאות ב-Firestore — ודא שפרסמת את ה-Security Rules');
+        } else {
+          setSaveStatus('error', 'שגיאת חיבור ל-Firebase (נשמר מקומית)');
         }
-      })
-      .catch(function () {
-        isCloudRequestInFlight = false;
-        queuedCloudSave = null;
-        setSaveStatus('error');
-      });
+      }
+    );
   }
 
-  function persistState(forceOverwrite) {
+  function persistState() {
     var cid = getClientId();
     var nextRev = (Number(appPayload.syncRev) || 0) + 1;
     var tok = cid + ':' + nextRev;
@@ -663,7 +536,6 @@
     appPayload.syncClientId = cid;
     appPayload.syncRev = nextRev;
     appPayload.syncToken = tok;
-    if (appPayload.mainData) appPayload.mainData._syncToken = tok;
     safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
 
     if (!isCloudConfigured()) {
@@ -671,81 +543,171 @@
       return;
     }
 
-    safeLocSet(PENDING_LOCAL_KEY, '1');
-    setSaveStatus('saving', 'מסנכרן לגוגל דרייב...');
+    lastLocalSentToken = tok;
+    setSaveStatus('saving', 'שומר ב-Firebase...');
     if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
 
     cloudSaveTimer = setTimeout(function () {
       cloudSaveTimer = null;
-      flushCloudSave(!!forceOverwrite);
-    }, 450);
+      var docRef = getUserBudgetDocRef(currentUser && currentUser.uid);
+      if (!docRef) return;
+
+      var snapshotToSend = sanitizeForFirestore(appPayload);
+      isCloudRequestInFlight = true;
+      docRef.set(snapshotToSend)
+        .then(function () {
+          isCloudRequestInFlight = false;
+          setSaveStatus('saved');
+        })
+        .catch(function (err) {
+          isCloudRequestInFlight = false;
+          var code = err && err.code ? err.code : '';
+          if (code === 'permission-denied') {
+            setSaveStatus('error', 'חסרה הרשאת שמירה ב-Firestore');
+          } else {
+            setSaveStatus('error', 'שגיאת שמירה (נשמר מקומית)');
+          }
+        });
+    }, 350);
   }
 
-  function refreshFromCloudBackground(isManual) {
+  function refreshFromFirebaseServer() {
     if (!isCloudConfigured()) {
       setSaveStatus('saved', 'מצב מקומי');
       return;
     }
-    if (isCloudRequestInFlight && !isManual) return;
-    var cloudUrl = getCloudUrl();
-    var passCode = getPassCode();
-    if (isManual) setSaveStatus('saving', 'טוען מגוגל דרייב...');
-    isCloudRequestInFlight = true;
-
-    fetchRemoteState(cloudUrl, passCode)
-      .then(function (res) {
-        isCloudRequestInFlight = false;
-        if (!res || !res.ok) {
-          setSaveStatus('error', (res && res.error) || 'שגיאת אימות בענן');
-          if (isManual) showToast((res && res.error) || 'שגיאה בטעינה מהענן');
-          return;
-        }
-        lastCloudCheckTs = Date.now();
-        var remote = res.payload;
-        if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
-          var normalizedRemote = ensurePayloadIntegrity(remote);
-          var hasPending = safeLocGet(PENDING_LOCAL_KEY) === '1';
-
-          if (hasPending && isTrueRemoteConflict(normalizedRemote)) {
-            setSaveStatus('error', 'נמצאו שינויים מתנגשים');
-            showConflictModal(normalizedRemote);
-            return;
+    var docRef = getUserBudgetDocRef(currentUser.uid);
+    if (!docRef) return;
+    setSaveStatus('saving', 'מרענן מ-Firebase...');
+    docRef.get({ source: 'server' })
+      .then(function (snap) {
+        if (snap.exists) {
+          var remote = snap.data();
+          if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
+            appPayload = ensurePayloadIntegrity(remote);
+            safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
+            renderAll();
           }
-
-          appPayload = normalizedRemote;
-          safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-          recordSyncedPayloadMeta(appPayload);
-          safeLocDel(PENDING_LOCAL_KEY);
-          renderAll();
-          if (isManual) showToast('הנתונים עודכנו מ-Google Drive ✓');
         }
-        setSaveStatus('saved', 'נטען מ-Google Drive');
+        setSaveStatus('saved', 'מסונכרן מול Firebase');
+        showToast('הנתונים מסונכרנים מול Firebase ✓');
       })
       .catch(function () {
-        isCloudRequestInFlight = false;
         setSaveStatus('saved', 'נטען מקומית (אין חיבור)');
-        if (isManual) showToast('לא ניתן להתחבר לענן — מוצגים נתונים מקומיים');
+        showToast('אין חיבור לשרת — מוצגים נתונים מקומיים');
       });
   }
 
-  // Warn user if closing tab while cloud sync is pending
+  function mapFirebaseAuthError(err) {
+    var code = err && err.code ? err.code : '';
+    if (code === 'auth/popup-closed-by-user') return 'חלון ההתחברות נסגר לפני סיום ההזדהות.';
+    if (code === 'auth/cancelled-popup-request') return 'בקשת התחברות קודמת בוטלה — נסה שוב.';
+    if (code === 'auth/unauthorized-domain') return 'הדומיין הזה לא מאושר עדיין ב-Firebase. הוסף אותו תחת Authentication → Settings → Authorized domains.';
+    if (code === 'auth/operation-not-allowed') return 'התחברות עם Google עדיין לא הופעלה ב-Firebase (Authentication → Sign-in method → Google).';
+    if (code === 'auth/network-request-failed') return 'שגיאת רשת — בדוק את החיבור לאינטרנט ונסה שוב.';
+    return 'שגיאה בהתחברות עם Google' + (code ? ' (' + code + ')' : '');
+  }
+
+  function triggerGoogleSignIn() {
+    if (!fbAuth) {
+      setLockError('Firebase עדיין לא מוגדר. הדבק את ה-firebaseConfig או פעל לפי ההוראות.');
+      return;
+    }
+    setLockError('');
+    var btn = document.getElementById('googleSignInBtn');
+    if (btn) btn.disabled = true;
+
+    var provider = new window.firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+
+    fbAuth.signInWithPopup(provider)
+      .then(function () {
+        if (btn) btn.disabled = false;
+        safeLocDel(LOCAL_ONLY_KEY);
+        safeSessDel(LOCAL_ONLY_KEY);
+      })
+      .catch(function (err) {
+        var code = err && err.code ? err.code : '';
+        if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+          fbAuth.signInWithRedirect(provider).catch(function (rErr) {
+            if (btn) btn.disabled = false;
+            setLockError(mapFirebaseAuthError(rErr));
+          });
+          return;
+        }
+        if (btn) btn.disabled = false;
+        var msg = mapFirebaseAuthError(err);
+        setLockError(msg);
+        showToast(msg);
+      });
+  }
+
+  function signOutFromFirebase() {
+    detachFirestoreListener();
+    currentUser = null;
+    safeLocDel(LOCAL_ONLY_KEY);
+    safeSessDel(LOCAL_ONLY_KEY);
+    if (fbAuth && fbAuth.currentUser) {
+      fbAuth.signOut().then(function () {
+        showLockScreen();
+        showToast('התנתקת מחשבון Google');
+      }).catch(function () {
+        showLockScreen();
+      });
+    } else {
+      showLockScreen();
+    }
+  }
+
+  function initFirebaseIfConfigured() {
+    var cfg = getFirebaseConfig();
+    if (!cfg || typeof window.firebase === 'undefined') {
+      return false;
+    }
+    try {
+      fbApp = window.firebase.apps && window.firebase.apps.length
+        ? window.firebase.app()
+        : window.firebase.initializeApp(cfg);
+      fbAuth = window.firebase.auth();
+      fbDb = window.firebase.firestore();
+      fbDb.enablePersistence({ synchronizeTabs: true }).catch(function () {});
+
+      fbAuth.getRedirectResult().catch(function (err) {
+        if (err && err.code) setLockError(mapFirebaseAuthError(err));
+      });
+
+      fbAuth.onAuthStateChanged(function (user) {
+        currentUser = user || null;
+        if (user) {
+          safeLocDel(LOCAL_ONLY_KEY);
+          safeSessDel(LOCAL_ONLY_KEY);
+          unlockAndStartApp();
+          startFirestoreRealtimeSync(user);
+          renderAccountProfileInModal();
+        } else {
+          detachFirestoreListener();
+          renderAccountProfileInModal();
+          if (isLocalOnlyMode()) {
+            unlockAndStartApp();
+          } else {
+            showLockScreen();
+          }
+        }
+      });
+      return true;
+    } catch (e) {
+      setLockError('שגיאה באתחול Firebase: ' + (e && e.message ? e.message : e));
+      return false;
+    }
+  }
+
+  // Warn user if closing tab while Firestore write is pending
   window.addEventListener('beforeunload', function (e) {
-    if (cloudSaveTimer !== null || isCloudRequestInFlight || queuedCloudSave !== null) {
+    if (cloudSaveTimer !== null || isCloudRequestInFlight) {
       e.preventDefault();
       e.returnValue = '';
       return '';
     }
-  });
-
-  // Check cloud automatically when returning to tab (throttled to every 20s)
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState !== 'visible') return;
-    if (!isCloudConfigured() || cloudSaveTimer !== null || isCloudRequestInFlight || queuedCloudSave !== null) return;
-    if (!document.getElementById('conflictModal').classList.contains('hidden')) return;
-    var now = Date.now();
-    if (now - lastVisibilityCheckTs < 20000) return;
-    lastVisibilityCheckTs = now;
-    refreshFromCloudBackground(false);
   });
 
   // ==================== UNDO / REDO HISTORY ====================
@@ -2525,34 +2487,61 @@
     }
   }
 
-  // ==================== LOCK SCREEN FLOW ====================
+  // ==================== SIGN-IN SCREEN & ACCOUNT UI ====================
+  function renderAccountProfileInModal() {
+    var box = document.getElementById('accountProfileBox');
+    var signInBtn = document.getElementById('modalGoogleSignInBtn');
+    var signOutBtn = document.getElementById('modalSignOutBtn');
+    if (!box) return;
+
+    if (currentUser) {
+      var name = currentUser.displayName || 'משתמש Google';
+      var email = currentUser.email || '';
+      var avatarHtml = currentUser.photoURL
+        ? '<img src="' + esc(currentUser.photoURL) + '" alt="" class="account-avatar" referrerpolicy="no-referrer" />'
+        : '<span class="account-avatar">' + esc((name || email || 'G').charAt(0).toUpperCase()) + '</span>';
+      box.innerHTML = avatarHtml +
+        '<div class="account-meta"><strong>' + esc(name) + '</strong><span>' + esc(email) + ' · מסונכרן בזמן אמת</span></div>';
+      if (signInBtn) signInBtn.classList.add('hidden');
+      if (signOutBtn) signOutBtn.classList.remove('hidden');
+    } else if (getFirebaseConfig()) {
+      box.innerHTML = '<span class="account-avatar">G</span>' +
+        '<div class="account-meta"><strong>מצב מקומי בלבד</strong><span>התחבר עם Google כדי לסנכרן בין מחשב לטלפון</span></div>';
+      if (signInBtn) signInBtn.classList.remove('hidden');
+      if (signOutBtn) signOutBtn.classList.add('hidden');
+    } else {
+      box.innerHTML = '<span class="account-avatar">⚙️</span>' +
+        '<div class="account-meta"><strong>Firebase טרם הוגדר</strong><span>הוסף את הגדרות ה-Firebase ב-firebase-config.js או ממסך ההתחברות</span></div>';
+      if (signInBtn) signInBtn.classList.add('hidden');
+      if (signOutBtn) signOutBtn.classList.add('hidden');
+    }
+  }
+
   function showLockScreen(prefillError) {
     document.getElementById('appShell').classList.add('hidden');
     document.getElementById('lockScreen').classList.remove('hidden');
-    var urlInput = document.getElementById('lockCloudUrlInput');
-    var passInput = document.getElementById('lockPassInput');
-    var errBox = document.getElementById('lockErrorBox');
-    if (urlInput) urlInput.value = getCloudUrl();
-    if (passInput) passInput.value = '';
-    if (errBox) {
-      if (prefillError) {
-        errBox.textContent = prefillError;
-        errBox.classList.remove('hidden');
-      } else {
-        errBox.classList.add('hidden');
-      }
+
+    var hasConfig = !!getFirebaseConfig();
+    var authBlock = document.getElementById('firebaseAuthBlock');
+    var setupBox = document.getElementById('firebaseSetupBox');
+    var descEl = document.getElementById('lockScreenDesc');
+    if (authBlock) authBlock.classList.toggle('hidden', !hasConfig);
+    if (setupBox) setupBox.classList.toggle('hidden', hasConfig);
+    if (descEl) {
+      descEl.textContent = hasConfig
+        ? 'התחבר עם חשבון ה-Google שלך לסנכרון מאובטח בזמן אמת בין המחשב לטלפון.'
+        : 'כדי להפעיל התחברות עם Google וסנכרון בזמן אמת, הזן פעם אחת את ה-firebaseConfig של הפרויקט שלך.';
     }
-    if (passInput) passInput.focus();
+
+    setLockError(prefillError || '');
   }
 
-  function unlockAndStartApp(shouldRefreshCloud) {
+  function unlockAndStartApp() {
     document.getElementById('lockScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
     switchTab('main');
-    if (shouldRefreshCloud && isCloudConfigured()) {
-      refreshFromCloudBackground(false);
-    } else {
-      setSaveStatus('saved', isCloudConfigured() ? 'מחובר ל-Google Drive' : 'מצב מקומי');
+    if (!isCloudConfigured()) {
+      setSaveStatus('saved', 'מצב מקומי');
     }
   }
 
@@ -2569,98 +2558,40 @@
   }
 
   function setupEventListeners() {
-    // Lock Screen events
-    document.getElementById('lockForm').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var pass = document.getElementById('lockPassInput').value.trim();
-      var cloudUrl = document.getElementById('lockCloudUrlInput').value.trim();
-      var remember = document.getElementById('lockRememberCheck').checked;
-      var submitBtn = document.getElementById('lockSubmitBtn');
+    // Sign-In Screen events
+    document.getElementById('googleSignInBtn').addEventListener('click', triggerGoogleSignIn);
 
-      if (!cloudUrl && !isAppsScriptHosted()) {
-        setLockError('יש להזין כתובת גשר Google Drive, או ללחוץ "המשך במצב מקומי בלבד".');
-        document.getElementById('lockCloudUrlInput').focus();
+    document.getElementById('saveLockFirebaseConfigBtn').addEventListener('click', function () {
+      var raw = document.getElementById('lockFirebaseConfigInput').value;
+      var parsed = parseFirebaseConfigInput(raw);
+      if (!parsed) {
+        setLockError('לא זוהה firebaseConfig תקין (חייב לכלול apiKey, authDomain ו-projectId).');
         return;
       }
-      if (!pass) {
-        setLockError('יש להזין קוד גישה.');
-        document.getElementById('lockPassInput').focus();
-        return;
-      }
-      if (cloudUrl && cloudUrl.indexOf('https://') !== 0) {
-        setLockError('כתובת שרת הענן חייבת להתחיל ב-https://');
-        return;
-      }
-
+      safeLocSet(FIREBASE_CFG_STORAGE_KEY, JSON.stringify(parsed));
       setLockError('');
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'מתחבר ומאמת...';
-
-      fetchRemoteState(cloudUrl, pass)
-        .then(function (res) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = '🔓 פתח וסנכרן מהענן';
-          if (!res || !res.ok) {
-            setLockError((res && res.error) || 'קוד גישה שגוי או שגיאה בחיבור לענן.');
-            return;
-          }
-
-          safeLocDel(LOCAL_ONLY_KEY);
-          safeSessDel(LOCAL_ONLY_KEY);
-          if (cloudUrl) safeLocSet(CLOUD_URL_KEY, cloudUrl);
-          if (remember) {
-            safeLocSet(PASS_CODE_KEY, pass);
-            safeSessSet(PASS_CODE_KEY, pass);
-          } else {
-            safeLocDel(PASS_CODE_KEY);
-            safeSessSet(PASS_CODE_KEY, pass);
-          }
-          safeSessSet(SESSION_UNLOCKED_KEY, '1');
-
-          if (res.payload && res.payload.mainData && Array.isArray(res.payload.mainData.v2Rows)) {
-            appPayload = ensurePayloadIntegrity(res.payload);
-            safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-            recordSyncedPayloadMeta(appPayload);
-            safeLocDel(PENDING_LOCAL_KEY);
-          }
-          unlockAndStartApp(false);
-          showToast('מחובר ל-Google Drive ✓');
-        })
-        .catch(function () {
-          submitBtn.disabled = false;
-          submitBtn.textContent = '🔓 פתח וסנכרן מהענן';
-          setLockError('לא ניתן ליצור קשר עם כתובת הענן. בדוק את הכתובת והחיבור לאינטרנט, או המשך במצב מקומי.');
-        });
+      if (initFirebaseIfConfigured()) {
+        showLockScreen();
+        showToast('הגדרות Firebase נשמרו — לחץ התחבר עם Google ✓');
+      }
     });
 
     document.getElementById('lockLocalOnlyBtn').addEventListener('click', function () {
-      var remember = document.getElementById('lockRememberCheck').checked;
       safeSessSet(LOCAL_ONLY_KEY, '1');
-      if (remember) safeLocSet(LOCAL_ONLY_KEY, '1');
-      else safeLocDel(LOCAL_ONLY_KEY);
-      safeSessSet(SESSION_UNLOCKED_KEY, '1');
-      unlockAndStartApp(false);
+      safeLocSet(LOCAL_ONLY_KEY, '1');
+      unlockAndStartApp();
       showToast('נפתח במצב מקומי בלבד');
     });
 
     // Header actions
     document.getElementById('undoBtn').addEventListener('click', performUndo);
     document.getElementById('redoBtn').addEventListener('click', performRedo);
-    document.getElementById('refreshCloudBtn').addEventListener('click', function () {
-      refreshFromCloudBackground(true);
-    });
+    document.getElementById('refreshCloudBtn').addEventListener('click', refreshFromFirebaseServer);
     document.getElementById('themeToggleBtn').addEventListener('click', function () {
       var next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
       applyTheme(next);
     });
-    document.getElementById('lockNowBtn').addEventListener('click', function () {
-      safeSessDel(SESSION_UNLOCKED_KEY);
-      safeSessDel(PASS_CODE_KEY);
-      safeLocDel(PASS_CODE_KEY);
-      safeLocDel(LOCAL_ONLY_KEY);
-      safeSessDel(LOCAL_ONLY_KEY);
-      showLockScreen();
-    });
+    document.getElementById('lockNowBtn').addEventListener('click', signOutFromFirebase);
 
     // Tabs
     document.getElementById('tabMainBtn').addEventListener('click', function () { switchTab('main'); });
@@ -3025,15 +2956,18 @@
       persistState();
     });
 
-    // Settings / Cloud / Backup Modal
+    // Settings / Account / Backup Modal
     document.getElementById('cloudModalBtn').addEventListener('click', function () {
-      document.getElementById('cloudSyncUrlInput').value = getCloudUrl();
-      document.getElementById('cloudPassInput').value = getPassCode();
+      renderAccountProfileInModal();
       var presets = getOngoingPresets();
       document.getElementById('preset1Label').value = presets[0].label;
       document.getElementById('preset1Amount').value = presets[0].amount;
       document.getElementById('preset2Label').value = presets[1].label;
       document.getElementById('preset2Amount').value = presets[1].amount;
+      var legacyUrlInput = document.getElementById('legacyScriptUrlInput');
+      if (legacyUrlInput && !legacyUrlInput.value) {
+        legacyUrlInput.value = safeLocGet('budget_v2_cloud_endpoint') || '';
+      }
       document.getElementById('cloudModal').classList.remove('hidden');
     });
 
@@ -3045,51 +2979,14 @@
       if (e.target === e.currentTarget) document.getElementById('cloudModal').classList.add('hidden');
     });
 
-    document.getElementById('saveCloudUrlBtn').addEventListener('click', function () {
-      var urlVal = document.getElementById('cloudSyncUrlInput').value.trim();
-      var passVal = document.getElementById('cloudPassInput').value.trim();
-      if (urlVal && urlVal.indexOf('https://') !== 0) {
-        showToast('כתובת שרת הענן חייבת להתחיל ב-https://');
-        return;
-      }
-      if (urlVal) safeLocSet(CLOUD_URL_KEY, urlVal);
-      else safeLocDel(CLOUD_URL_KEY);
-
-      if (passVal) {
-        safeLocSet(PASS_CODE_KEY, passVal);
-        safeSessSet(PASS_CODE_KEY, passVal);
-      }
-
-      if (urlVal && passVal) {
-        safeLocDel(LOCAL_ONLY_KEY);
-        safeSessDel(LOCAL_ONLY_KEY);
-      }
-
+    document.getElementById('modalGoogleSignInBtn').addEventListener('click', function () {
       document.getElementById('cloudModal').classList.add('hidden');
-      updateHeaderConnectionSubtitle();
-      if (isCloudConfigured()) {
-        refreshFromCloudBackground(true);
-      } else {
-        showToast('הגדרות החיבור נשמרו');
-      }
+      triggerGoogleSignIn();
     });
 
-    document.getElementById('copySetupLinkBtn').addEventListener('click', function () {
-      var urlVal = document.getElementById('cloudSyncUrlInput').value.trim() || getCloudUrl();
-      if (!urlVal) {
-        showToast('הזן קודם כתובת שרת ענן כדי ליצור קישור');
-        return;
-      }
-      var shareUrl = window.location.origin + window.location.pathname + '?cloud=' + encodeURIComponent(urlVal);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(shareUrl).then(function () {
-          showToast('קישור ההגדרה (ללא סיסמה) הועתק ללוח ✓');
-        }).catch(function () {
-          window.prompt('העתק את קישור ההגדרה למכשיר אחר:', shareUrl);
-        });
-      } else {
-        window.prompt('העתק את קישור ההגדרה למכשיר אחר:', shareUrl);
-      }
+    document.getElementById('modalSignOutBtn').addEventListener('click', function () {
+      document.getElementById('cloudModal').classList.add('hidden');
+      signOutFromFirebase();
     });
 
     document.getElementById('savePresetsBtn').addEventListener('click', function () {
@@ -3107,15 +3004,42 @@
       showToast('מפתחות ההוצאות עודכנו ✓');
     });
 
-    document.getElementById('forgetCredsBtn').addEventListener('click', function () {
-      document.getElementById('cloudModal').classList.add('hidden');
-      safeSessDel(SESSION_UNLOCKED_KEY);
-      safeSessDel(PASS_CODE_KEY);
-      safeLocDel(PASS_CODE_KEY);
-      safeLocDel(LOCAL_ONLY_KEY);
-      safeSessDel(LOCAL_ONLY_KEY);
-      showLockScreen();
-      showToast('הסיסמה נוקתה מהמכשיר');
+    document.getElementById('importLegacyScriptBtn').addEventListener('click', function () {
+      var urlVal = document.getElementById('legacyScriptUrlInput').value.trim();
+      var passVal = document.getElementById('legacyScriptPassInput').value.trim();
+      if (!urlVal || urlVal.indexOf('https://') !== 0) {
+        showToast('הזן כתובת Apps Script תקינה (https://...)');
+        return;
+      }
+      var btn = document.getElementById('importLegacyScriptBtn');
+      btn.disabled = true;
+      btn.textContent = 'מייבא...';
+      fetch(urlVal + '?action=load&password=' + encodeURIComponent(passVal))
+        .then(function (res) { return res.json(); })
+        .then(function (json) {
+          btn.disabled = false;
+          btn.textContent = 'ייבא ל-Firebase';
+          if (json && json.ok === false) {
+            showToast(json.error || 'קוד גישה ישן שגוי');
+            return;
+          }
+          var remote = json && (json.payload || (json.mainData ? json : null));
+          if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
+            pushUndo('main', 'ייבוא מ-Apps Script');
+            appPayload = ensurePayloadIntegrity(remote);
+            renderAll();
+            persistState();
+            document.getElementById('cloudModal').classList.add('hidden');
+            showToast('הנתונים יובאו ונשמרו ב-Firebase ✓');
+          } else {
+            showToast('לא נמצאו נתונים בכתובת הזו');
+          }
+        })
+        .catch(function () {
+          btn.disabled = false;
+          btn.textContent = 'ייבא ל-Firebase';
+          showToast('שגיאה בחיבור ל-Apps Script הישן');
+        });
     });
 
     document.getElementById('downloadBackupBtn').addEventListener('click', function () {
@@ -3152,25 +3076,6 @@
       };
       reader.readAsText(file);
       e.target.value = '';
-    });
-
-    // Conflict modal actions
-    document.getElementById('conflictLoadCloudBtn').addEventListener('click', function () {
-      if (!pendingConflictRemote) { closeConflictModal(); return; }
-      appPayload = pendingConflictRemote;
-      safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-      recordSyncedPayloadMeta(appPayload);
-      safeLocDel(PENDING_LOCAL_KEY);
-      closeConflictModal();
-      renderAll();
-      setSaveStatus('saved', 'נטענה גרסת הענן');
-      showToast('גרסת הענן נטענה בהצלחה ✓');
-    });
-
-    document.getElementById('conflictKeepLocalBtn').addEventListener('click', function () {
-      closeConflictModal();
-      persistState(true);
-      showToast('שומר את הגרסה המקומית לענן...');
     });
 
     // Confirm modal actions
@@ -3281,9 +3186,12 @@
   setupEventListeners();
   registerServiceWorker();
 
-  if (hasValidUnlockState()) {
-    unlockAndStartApp(true);
-  } else {
-    showLockScreen();
+  var fbReady = initFirebaseIfConfigured();
+  if (!fbReady) {
+    if (isLocalOnlyMode()) {
+      unlockAndStartApp();
+    } else {
+      showLockScreen();
+    }
   }
 })();

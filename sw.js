@@ -1,8 +1,9 @@
-const CACHE_NAME = 'budget-app-shell-v4';
+const CACHE_NAME = 'budget-app-shell-v5';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './firebase-config.js',
   './charts.js',
   './app.js',
   './manifest.json',
@@ -32,10 +33,9 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept Google Apps Script cloud sync endpoints or third-party APIs
+  // Only cache same-origin app shell files; let Firebase / Google Auth bypass SW completely
   if (url.origin !== self.location.origin) return;
 
-  // Network-first so GitHub Pages updates appear immediately, with offline cache fallback
   event.respondWith(
     fetch(req)
       .then((res) => {

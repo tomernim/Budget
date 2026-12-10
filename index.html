@@ -30,40 +30,40 @@
 </head>
 <body>
 
-  <!-- LOCK / CONNECTION SCREEN -->
+  <!-- SIGN-IN / AUTH SCREEN -->
   <div id="lockScreen" class="lock-wrap hidden">
     <div class="card lock-box stack">
       <div class="lock-brand">
-        <img src="icons/favicon.svg" alt="" class="lock-logo" width="56" height="56" />
         <h1>ניהול תקציב כי אני אחראי ותותח</h1>
-        <p class="muted" style="margin: 0;">הזן קוד גישה וכתובת גשר ענן (חד-פעמי למכשיר) — הפרטים נשמרים בדפדפן שלך בלבד ואינם שמורים בקוד האתר.</p>
+        <p id="lockScreenDesc" class="muted" style="margin: 0;">התחבר עם חשבון ה-Google שלך לסנכרון מאובטח בזמן אמת בין המחשב לטלפון.</p>
       </div>
 
-      <form id="lockForm" class="stack" style="gap: 12px;" novalidate>
-        <div class="lock-field">
-          <label for="lockPassInput" class="loan-field-label">קוד גישה</label>
-          <input id="lockPassInput" type="password" inputmode="numeric" autocomplete="current-password" class="pin-input" placeholder="••••" />
-        </div>
-
-        <div class="lock-field">
-          <label for="lockCloudUrlInput" class="loan-field-label">כתובת גשר Google Drive (Apps Script)</label>
-          <input id="lockCloudUrlInput" type="url" dir="ltr" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
-        </div>
-
-        <label class="row muted" style="justify-content: center; cursor: pointer;">
-          <input id="lockRememberCheck" type="checkbox" checked />
-          <span>זכור חיבור במכשיר זה</span>
-        </label>
-
-        <div id="lockErrorBox" class="err-box hidden" role="alert"></div>
-
-        <button id="lockSubmitBtn" type="submit" class="btn btn-primary" style="width: 100%; padding: 12px 16px; font-size: 14px;">
-          🔓 פתח וסנכרן מהענן
+      <div id="firebaseAuthBlock" class="stack" style="gap: 10px;">
+        <button id="googleSignInBtn" type="button" class="btn btn-google">
+          <svg class="google-g-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+          </svg>
+          <span>התחבר עם Google</span>
         </button>
-        <button id="lockLocalOnlyBtn" type="button" class="btn btn-outlined" style="width: 100%;">
-          המשך במצב מקומי בלבד (ללא ענן)
-        </button>
-      </form>
+      </div>
+
+      <div id="firebaseSetupBox" class="modal-section stack hidden">
+        <div class="modal-section-title">הגדרת Firebase חד-פעמית</div>
+        <div class="muted" style="text-align: right;">
+          הדבק כאן את ה-<code>firebaseConfig</code> מפרויקט ה-Firebase שלך (או עדכן אותו בקובץ <code>firebase-config.js</code>):
+        </div>
+        <textarea id="lockFirebaseConfigInput" dir="ltr" rows="5" class="note-textarea" style="text-align: left; font-family: monospace; font-size: 12px;" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'></textarea>
+        <button id="saveLockFirebaseConfigBtn" type="button" class="btn btn-primary" style="width: 100%;">שמור הגדרות Firebase</button>
+      </div>
+
+      <div id="lockErrorBox" class="err-box hidden" role="alert"></div>
+
+      <button id="lockLocalOnlyBtn" type="button" class="btn btn-outlined" style="width: 100%;">
+        המשך במצב מקומי בלבד (ללא ענן)
+      </button>
     </div>
   </div>
 
@@ -72,14 +72,13 @@
     <header class="app-header">
       <div class="app-header-top">
         <div class="header-title-row">
-          <img src="icons/favicon.svg" alt="" class="header-logo" width="28" height="28" />
           <h1>ניהול תקציב כי אני אחראי ותותח</h1>
           <span class="badge status-badge">
             <span id="saveStatusDot" class="dot" style="background: var(--success);"></span>
             <span id="saveStatusText">מוכן</span>
           </span>
         </div>
-        <div id="headerSubtitle" class="muted">שמירה אוטומטית ב-Google Drive · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
+        <div id="headerSubtitle" class="muted">סנכרון בזמן אמת ב-Firebase · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
       </div>
 
       <div class="header-actions">
@@ -91,11 +90,11 @@
             ↷ <span class="btn-lbl">מחדש</span> <span id="redoCountBadge" class="mini-count hidden">0</span>
           </button>
         </div>
-        <button id="refreshCloudBtn" type="button" class="btn btn-compact" title="רענן נתונים מהענן">🔄 <span class="btn-lbl">רענן</span></button>
-        <button id="cloudModalBtn" type="button" class="btn btn-compact" title="חיבור ענן, הגדרות וגיבוי">⚙️ <span class="btn-lbl">הגדרות וגיבוי</span></button>
+        <button id="refreshCloudBtn" type="button" class="btn btn-compact" title="רענן נתונים מ-Firebase">🔄 <span class="btn-lbl">רענן</span></button>
+        <button id="cloudModalBtn" type="button" class="btn btn-compact" title="חשבון, הגדרות וגיבוי">⚙️ <span class="btn-lbl">הגדרות וגיבוי</span></button>
         <button id="exportCsvBtn" type="button" class="btn btn-compact" title="ייצוא הטבלה ל-CSV">⬇️ <span class="btn-lbl">CSV</span></button>
         <button id="themeToggleBtn" type="button" class="btn btn-compact btn-icon-only" title="החלף מצב בהיר/כהה" aria-label="החלף מצב תצוגה">🌙</button>
-        <button id="lockNowBtn" type="button" class="btn btn-compact btn-icon-only" title="נעל מסך / החלף חיבור" aria-label="נעל את האתר">🔒</button>
+        <button id="lockNowBtn" type="button" class="btn btn-compact btn-icon-only" title="התנתק / החלף חשבון" aria-label="התנתק מהחשבון">🔒</button>
       </div>
     </header>
 
@@ -409,32 +408,25 @@
     </div>
   </div>
 
-  <!-- SETTINGS, CLOUD & BACKUP MODAL -->
+  <!-- SETTINGS, ACCOUNT & BACKUP MODAL -->
   <div id="cloudModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
     <div class="card stack" style="width: 100%; max-width: 520px;">
       <div class="between" style="border-bottom: 1px solid var(--border); padding-bottom: 10px;">
-        <strong id="cloudModalTitle" style="font-size: 16px;">⚙️ הגדרות, חיבור ענן וגיבוי</strong>
+        <strong id="cloudModalTitle" style="font-size: 16px;">⚙️ הגדרות, חשבון וגיבוי</strong>
         <button id="closeCloudModalBtn" type="button" class="btn" aria-label="סגור">✕</button>
       </div>
 
       <div class="modal-section stack">
-        <div class="modal-section-title">☁️ חיבור Google Drive (שמור בדפדפן בלבד)</div>
-        <div class="loan-field">
-          <label for="cloudSyncUrlInput" class="loan-field-label">כתובת Apps Script</label>
-          <input id="cloudSyncUrlInput" type="url" dir="ltr" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
-        </div>
-        <div class="loan-field">
-          <label for="cloudPassInput" class="loan-field-label">קוד גישה לסנכרון</label>
-          <input id="cloudPassInput" type="password" inputmode="numeric" class="input" placeholder="הזן קוד גישה" />
-        </div>
+        <div class="modal-section-title">☁️ חיבור Firebase וחשבון Google</div>
+        <div id="accountProfileBox" class="account-profile-box"></div>
         <div class="row">
-          <button id="saveCloudUrlBtn" type="button" class="btn btn-primary">שמור וסנכרן</button>
-          <button id="copySetupLinkBtn" type="button" class="btn btn-outlined">📋 העתק קישור למכשיר אחר</button>
+          <button id="modalGoogleSignInBtn" type="button" class="btn btn-primary hidden">התחבר עם Google</button>
+          <button id="modalSignOutBtn" type="button" class="btn btn-danger-outline hidden">התנתק מחשבון Google</button>
         </div>
       </div>
 
       <div class="modal-section stack">
-        <div class="modal-section-title">🎚️ מפתחות הוצאות שוטפות (שמור בנתונים שלך בענן)</div>
+        <div class="modal-section-title">🎚️ מפתחות הוצאות שוטפות (שמור בחשבון שלך)</div>
         <div class="presets-edit-grid">
           <div class="loan-field">
             <label for="preset1Label" class="loan-field-label">שם מצב 1</label>
@@ -459,32 +451,25 @@
       </div>
 
       <div class="modal-section stack">
-        <div class="modal-section-title">💾 גיבוי ואבטחה</div>
+        <div class="modal-section-title">💾 גיבוי וייבוא נתונים</div>
         <div class="row">
           <button id="downloadBackupBtn" type="button" class="btn">הורד גיבוי JSON</button>
           <label class="btn" style="cursor: pointer;">
             טען JSON
             <input id="uploadJsonBackupInput" type="file" accept=".json" class="hidden" />
           </label>
-          <button id="forgetCredsBtn" type="button" class="btn btn-danger-outline">🔒 התנתק ונקה סיסמה מהמכשיר</button>
         </div>
-      </div>
-    </div>
-  </div>
 
-  <!-- SYNC CONFLICT MODAL -->
-  <div id="conflictModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="conflictModalTitle">
-    <div class="card stack" style="width: 100%; max-width: 480px;">
-      <div class="between" style="border-bottom: 1px solid var(--border); padding-bottom: 10px;">
-        <strong id="conflictModalTitle" style="font-size: 16px;">⚠️ זוהה עדכון חדש יותר בענן</strong>
-      </div>
-      <div class="muted" style="font-size: 13px;">
-        נמצאו שינויים חדשים יותר ב-Google Drive (כנראה ממכשיר אחר). כדי לא לדרוס נתונים בטעות, בחר איזו גרסה לשמור:
-      </div>
-      <div id="conflictSummaryGrid" class="conflict-grid"></div>
-      <div class="row" style="justify-content: flex-end;">
-        <button id="conflictKeepLocalBtn" type="button" class="btn btn-outlined">דרוס ענן עם הגרסה המקומית</button>
-        <button id="conflictLoadCloudBtn" type="button" class="btn btn-primary">☁️ טען את גרסת הענן</button>
+        <details class="legacy-import-details">
+          <summary class="muted" style="cursor: pointer; font-weight: 600;">ייבוא חד-פעמי מ-Apps Script ישן (אופציונלי)</summary>
+          <div class="stack" style="gap: 8px; margin-top: 8px;">
+            <input id="legacyScriptUrlInput" type="url" dir="ltr" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
+            <div class="row">
+              <input id="legacyScriptPassInput" type="password" inputmode="numeric" class="input" style="flex: 1;" placeholder="קוד גישה ישן" />
+              <button id="importLegacyScriptBtn" type="button" class="btn btn-outlined">ייבא ל-Firebase</button>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   </div>
@@ -510,6 +495,11 @@
     <button id="toastActionBtn" type="button" class="btn toast-action-btn hidden"></button>
   </div>
 
+  <!-- Firebase Compat SDKs (CDN, zero-build GitHub Pages compatible) -->
+  <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js" defer></script>
+  <script src="firebase-config.js" defer></script>
   <script src="charts.js" defer></script>
   <script src="app.js" defer></script>
 </body>
