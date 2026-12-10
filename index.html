@@ -143,6 +143,39 @@
       box-shadow: 0 1px 3px rgba(43, 9, 32, 0.04);
       transition: transform 260ms var(--spring-effects), box-shadow 260ms var(--spring-effects);
     }
+    .kpi-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 13px 15px;
+    }
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .kpi-sub-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 2px;
+    }
+    .kpi-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 7px;
+      border-radius: 9999px;
+      background: var(--surface-low);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      line-height: 1.35;
+    }
     .kpi-hero {
       background: var(--primary-container);
       color: var(--on-primary-container);
@@ -152,10 +185,21 @@
       color: var(--on-primary-container);
       opacity: 0.82;
     }
+    .kpi-hero .kpi-chip {
+      background: rgba(255, 255, 255, 0.28);
+      border-color: rgba(255, 255, 255, 0.24);
+      color: var(--on-primary-container);
+    }
+    @media (prefers-color-scheme: dark) {
+      .kpi-hero .kpi-chip {
+        background: rgba(0, 0, 0, 0.22);
+        border-color: rgba(255, 255, 255, 0.16);
+      }
+    }
     .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
     .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-    .grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .grid-3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .grid-2 > *, .grid-3 > *, .grid-4 > * { min-width: 0; }
@@ -851,8 +895,13 @@
       .table-card-header { flex-direction: column; align-items: stretch; }
       .table-header-actions { width: 100%; }
       .table-header-actions .btn { flex: 1; min-height: 42px; }
-      .kpi-val { font-size: 18px !important; }
-      .kpi-sub { font-size: 11px; overflow-wrap: anywhere; }
+      .grid-4 { gap: 8px; }
+      .kpi-card { padding: 11px 12px; gap: 4px; border-radius: 20px; }
+      .kpi-top { gap: 4px; }
+      .kpi-top > .muted { font-size: 11px; line-height: 1.25; }
+      .kpi-val { font-size: 18px !important; line-height: 1.15; margin: 1px 0 !important; }
+      .kpi-sub { font-size: 11px; }
+      .kpi-chip { font-size: 10px; padding: 2px 6px; }
     }
     @media (max-width: 374px) {
       .grid-4 { grid-template-columns: minmax(0, 1fr); }
@@ -1350,7 +1399,11 @@
       var mainSliderUndoSnapshot = null;
       var cloudSaveTimer = null;
 
-      function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + ' ₪'; }
+      function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + '\u00A0₪'; }
+      function fmtSigned(n) {
+        var val = Math.round(Number(n) || 0);
+        return '\x3cbdi dir="ltr" class="num nowrap">' + (val >= 0 ? '+' : '-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\x3c/bdi>';
+      }
       function esc(str) {
         return String(str == null ? '' : str)
           .replace(/&/g, '&amp;')
@@ -1703,22 +1756,38 @@
         if (target && typeof target.focus === 'function') target.focus();
       }
 
-      function kpiCard(label, value, sub, color, isHero) {
-        return '\x3cdiv class="card' + (isHero ? ' kpi-hero' : '') + '" style="padding:14px 16px;">' +
-          '\x3cdiv class="muted">' + label + '\x3c/div>' +
-          '\x3cdiv class="num kpi-val" style="font-size:21px;font-weight:800;margin:5px 0;color:' + (isHero ? 'var(--on-primary-container)' : (color || 'var(--text)')) + '">' + value + '\x3c/div>' +
-          '\x3cdiv class="muted kpi-sub">' + sub + '\x3c/div>\x3c/div>';
+      function kpiCard(label, value, sub, color, isHero, topBadge) {
+        return '\x3cdiv class="card kpi-card' + (isHero ? ' kpi-hero' : '') + '">' +
+          '\x3cdiv class="kpi-top">' +
+            '\x3cspan class="muted">' + label + '\x3c/span>' +
+            (topBadge ? '\x3cspan class="kpi-chip num">' + topBadge + '\x3c/span>' : '') +
+          '\x3c/div>' +
+          '\x3cdiv class="num kpi-val" style="font-size:21px;font-weight:800;margin:2px 0;color:' + (isHero ? 'var(--on-primary-container)' : (color || 'var(--text)')) + '">' + value + '\x3c/div>' +
+          '\x3cdiv class="kpi-sub kpi-sub-chips">' + sub + '\x3c/div>\x3c/div>';
       }
 
       function renderMainSummaryVisuals(data) {
+        var count = Math.max(1, data.rows.length);
         var invPct = data.totalIncome > 0 ? Math.round((data.totalInvest / data.totalIncome) * 100) : 0;
-        var incSub = data.rows.length + ' חודשים' + (data.totalLoanReturn > 0 ? ' · החזר הלוואה: ' + fmt(data.totalLoanReturn) : '');
-        var expSub = 'שוטפות ' + fmt(data.totalOngoing) + ' · מיוחדות ' + fmt(data.totalSpecial) + (data.totalLoanGiven > 0 ? ' · הלוואות שניתנו: ' + fmt(data.totalLoanGiven) : '');
+        var avgInc = Math.round(data.totalIncome / count);
+        var avgInv = Math.round(data.totalInvest / count);
+        var avgExp = Math.round(data.totalExpenses / count);
+
+        var incSub = '\x3cspan class="kpi-chip">ממוצע ' + fmt(avgInc) + '/ח׳\x3c/span>' +
+          (data.totalLoanReturn > 0 ? '\x3cspan class="kpi-chip" style="color:var(--c-loan-in);">החזר הלוואה ' + fmt(data.totalLoanReturn) + '\x3c/span>' : '');
+        var invSub = '\x3cspan class="kpi-chip">ממוצע ' + fmt(avgInv) + '/ח׳\x3c/span>' +
+          '\x3cspan class="kpi-chip">מתוך הכנסות צפויות\x3c/span>';
+        var expSub = '\x3cspan class="kpi-chip">שוטפות ' + fmt(data.totalOngoing) + '\x3c/span>' +
+          '\x3cspan class="kpi-chip">מיוחדות ' + fmt(data.totalSpecial) + '\x3c/span>' +
+          (data.totalLoanGiven > 0 ? '\x3cspan class="kpi-chip" style="color:var(--c-loan-out);">הלוואות ' + fmt(data.totalLoanGiven) + '\x3c/span>' : '');
+        var startBal = Number(appPayload.mainData.v2StartBalance) || 0;
+        var endSub = '\x3cspan class="kpi-chip">' + (data.netGrowth >= 0 ? 'עלייה מהפתיחה: ' : 'ירידה מהפתיחה: ') + fmt(Math.abs(data.netGrowth)) + '\x3c/span>';
+
         document.getElementById('mainKpis').innerHTML =
-          kpiCard('סה״כ הכנסות צפויות', fmt(data.totalIncome), incSub, 'var(--c1)') +
-          kpiCard('סה״כ הפרשה להשקעה', fmt(data.totalInvest), invPct + '% מההכנסות', 'var(--c2)') +
-          kpiCard('סה״כ הוצאות', fmt(data.totalExpenses), expSub, 'var(--c3)') +
-          kpiCard('כסף בחשבון בסוף התקופה', fmt(data.endBalance), (data.netGrowth >= 0 ? '+' : '') + fmt(data.netGrowth) + ' מיתרת הפתיחה', data.endBalance >= 0 ? 'var(--success)' : 'var(--error)', true);
+          kpiCard('סה״כ הכנסות צפויות', fmt(data.totalIncome), incSub, 'var(--c1)', false, data.rows.length + ' חוד׳') +
+          kpiCard('סה״כ הפרשה להשקעה', fmt(data.totalInvest), invSub, 'var(--c2)', false, invPct + '%') +
+          kpiCard('סה״כ הוצאות', fmt(data.totalExpenses), expSub, 'var(--c3)', false, 'ממוצע ' + fmt(avgExp) + '/ח׳') +
+          kpiCard('כסף בחשבון בסוף התקופה', fmt(data.endBalance), endSub, data.endBalance >= 0 ? 'var(--success)' : 'var(--error)', true, 'פתיחה ' + fmt(startBal));
 
         renderMainChart(data.rows);
         renderMainAllocation(data);
@@ -1991,10 +2060,10 @@
         var eDiff = simRes.totalExpenses - mainRes.totalExpenses;
 
         document.getElementById('simComparisonKpis').innerHTML =
-          kpiCard('יתרה בסימולטור', fmt(simRes.endBalance), 'מול הראשי: ' + (bDiff >= 0 ? '+' : '') + fmt(bDiff), bDiff >= 0 ? 'var(--success)' : 'var(--warning)') +
-          kpiCard('השקעה בסימולטור', fmt(simRes.totalInvest), 'מול הראשי: ' + (iDiff >= 0 ? '+' : '') + fmt(iDiff), 'var(--c2)') +
-          kpiCard('הוצאות בסימולטור', fmt(simRes.totalExpenses), 'מול הראשי: ' + (eDiff >= 0 ? '+' : '') + fmt(eDiff), 'var(--c3)') +
-          kpiCard('תיק בעוד ' + years + ' שנים', fmt(portfolio), 'רווח: +' + fmt(portfolio - principal), 'var(--success)', true);
+          kpiCard('יתרה בסימולטור', fmt(simRes.endBalance), '\x3cspan class="kpi-chip">מול הראשי: ' + fmtSigned(bDiff) + '\x3c/span>', bDiff >= 0 ? 'var(--success)' : 'var(--warning)') +
+          kpiCard('השקעה בסימולטור', fmt(simRes.totalInvest), '\x3cspan class="kpi-chip">מול הראשי: ' + fmtSigned(iDiff) + '\x3c/span>', 'var(--c2)') +
+          kpiCard('הוצאות בסימולטור', fmt(simRes.totalExpenses), '\x3cspan class="kpi-chip">מול הראשי: ' + fmtSigned(eDiff) + '\x3c/span>', 'var(--c3)') +
+          kpiCard('תיק בעוד ' + years + ' שנים', fmt(portfolio), '\x3cspan class="kpi-chip">רווח: ' + fmtSigned(portfolio - principal) + '\x3c/span>', 'var(--success)', true);
 
         renderSimCompareChart(mainRes.rows, simRes.rows);
         renderSimPortfolioChart(points, years, portfolio);
