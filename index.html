@@ -3,944 +3,109 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#b818c9" />
+  <meta name="theme-color" id="themeColorMeta" content="#b818c9" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="ניהול תקציב" />
   <title>ניהול תקציב כי אני אחראי ותותח</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <style>
-    :root {
-      --bg: #fff7fc;
-      --card: #ffffff;
-      --surface-low: #fdf0f8;
-      --content: #f8e3f2;
-      --surface-high: #f2d5eb;
-      --surface-highest: #ebd0e6;
-      --border: rgba(157, 23, 77, 0.14);
-      --text: #2b0920;
-      --muted: #7d295e;
-      --primary: #b818c9;
-      --primary-fg: #ffffff;
-      --primary-container: #fdd8ff;
-      --on-primary-container: #43004d;
-      --secondary: #ffd8ec;
-      --secondary-fg: #4e0b31;
-      --success: #c81d77;
-      --net-pos: #15803d;
-      --net-neg: #dc2626;
-      --warning: #d946ef;
-      --error: #ba1a45;
-      --c1: #c81dd9;
-      --c2: #e62e8a;
-      --c3: #fb6087;
-      --c4: #7b1fa2;
-      --c-loan-in: #0d9488;
-      --c-loan-out: #d97706;
-      --spring-spatial: cubic-bezier(0.34, 1.56, 0.64, 1);
-      --spring-effects: cubic-bezier(0.2, 0, 0, 1);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #170b14;
-        --card: #21111d;
-        --surface-low: #21111d;
-        --content: #2b1726;
-        --surface-high: #371f31;
-        --surface-highest: #44283d;
-        --border: rgba(249, 168, 212, 0.18);
-        --text: #fcebf6;
-        --muted: #e2b6d2;
-        --primary: #f080ff;
-        --primary-fg: #3c0046;
-        --primary-container: #7a008c;
-        --on-primary-container: #fdd8ff;
-        --secondary: #5c1c42;
-        --secondary-fg: #ffd8ec;
-        --success: #ff77b7;
-        --net-pos: #4ade80;
-        --net-neg: #ff6b6b;
-        --warning: #f5a3ff;
-        --error: #ff899e;
-        --c1: #ea80fc;
-        --c2: #ff77b7;
-        --c3: #ff9eb5;
-        --c4: #ce93d8;
-        --c-loan-in: #2dd4bf;
-        --c-loan-out: #fbbf24;
-      }
-    }
-    * { box-sizing: border-box; }
-    input[type="checkbox"] {
-      accent-color: var(--primary);
-      width: 18px;
-      height: 18px;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-    input[type="range"] {
-      -webkit-appearance: none;
-      appearance: none;
-      height: 28px;
-      background: transparent;
-      cursor: pointer;
-      margin: 4px 0;
-    }
-    input[type="range"]::-webkit-slider-runnable-track {
-      height: 12px;
-      border-radius: 9999px;
-      background: var(--surface-highest);
-    }
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 10px;
-      height: 26px;
-      margin-top: -7px;
-      border-radius: 9999px;
-      background: var(--primary);
-      border: 2px solid var(--card);
-      box-shadow: 0 2px 6px rgba(43, 9, 32, 0.25);
-      transition: transform 200ms var(--spring-spatial);
-    }
-    input[type="range"]:active::-webkit-slider-thumb {
-      transform: scaleX(1.25) scaleY(1.08);
-    }
-    input[type="range"]::-moz-range-track {
-      height: 12px;
-      border-radius: 9999px;
-      background: var(--surface-highest);
-    }
-    input[type="range"]::-moz-range-thumb {
-      width: 10px;
-      height: 24px;
-      border-radius: 9999px;
-      background: var(--primary);
-      border: 2px solid var(--card);
-      box-shadow: 0 2px 6px rgba(43, 9, 32, 0.25);
-    }
-    html, body {
-      max-width: 100%;
-      overflow-x: hidden;
-      -webkit-text-size-adjust: 100%;
-    }
-    body {
-      margin: 0;
-      padding: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: "Rubik", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 14px;
-      line-height: 1.5;
-    }
-    .hidden { display: none !important; }
-    .container { max-width: 1200px; margin: 0 auto; padding: 20px 18px 40px; }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 24px;
-      padding: 18px;
-      min-width: 0;
-      box-shadow: 0 1px 3px rgba(43, 9, 32, 0.04);
-      transition: transform 260ms var(--spring-effects), box-shadow 260ms var(--spring-effects);
-    }
-    .kpi-card {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 13px 15px;
-    }
-    .kpi-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-    .kpi-sub-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      margin-top: 2px;
-    }
-    .kpi-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding: 2px 7px;
-      border-radius: 9999px;
-      background: var(--surface-low);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 600;
-      white-space: nowrap;
-      line-height: 1.35;
-    }
-    .kpi-hero {
-      background: var(--primary-container);
-      color: var(--on-primary-container);
-      border-color: transparent;
-    }
-    .kpi-hero .muted {
-      color: var(--on-primary-container);
-      opacity: 0.82;
-    }
-    .kpi-hero .kpi-chip {
-      background: rgba(255, 255, 255, 0.28);
-      border-color: rgba(255, 255, 255, 0.24);
-      color: var(--on-primary-container);
-    }
-    @media (prefers-color-scheme: dark) {
-      .kpi-hero .kpi-chip {
-        background: rgba(0, 0, 0, 0.22);
-        border-color: rgba(255, 255, 255, 0.16);
-      }
-    }
-    .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-    .grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .grid-3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .grid-2 > *, .grid-3 > *, .grid-4 > * { min-width: 0; }
-    @media (min-width: 768px) {
-      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    @media (min-width: 1024px) {
-      .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .grid-3 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-    }
-    h1 {
-      margin: 0;
-      font-size: 24px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      line-height: 1.2;
-    }
-    h2 {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: -0.01em;
-    }
-    .muted { color: var(--muted); font-size: 12px; font-weight: 500; }
-    .num { font-variant-numeric: tabular-nums; }
-    .nowrap { white-space: nowrap; }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 9px 16px;
-      border-radius: 9999px;
-      border: 1px solid transparent;
-      background: var(--secondary);
-      color: var(--secondary-fg);
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      touch-action: manipulation;
-      transition: border-radius 240ms var(--spring-spatial), transform 220ms var(--spring-spatial), background-color 180ms ease, box-shadow 180ms ease;
-    }
-    .btn:hover:not(:disabled) {
-      filter: brightness(0.97);
-      box-shadow: 0 2px 8px rgba(43, 9, 32, 0.08);
-    }
-    .btn:active:not(:disabled) {
-      border-radius: 12px;
-      transform: scale(0.96);
-    }
-    .btn:disabled { opacity: 0.38; cursor: not-allowed; }
-    .btn-outlined {
-      background: transparent;
-      border-color: var(--border);
-      color: var(--text);
-    }
-    .btn-primary {
-      background: var(--primary);
-      color: var(--primary-fg);
-      border-color: transparent;
-      box-shadow: 0 3px 12px rgba(184, 24, 201, 0.24);
-    }
-    .btn-primary:hover:not(:disabled) {
-      filter: brightness(1.05);
-      box-shadow: 0 4px 16px rgba(184, 24, 201, 0.32);
-    }
-    .app-header {
-      background: var(--surface-low);
-      border: 1px solid var(--border);
-      border-radius: 26px;
-      padding: 18px 20px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 12px;
-    }
-    .app-header-top {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      width: 100%;
-    }
-    .tab-bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      padding: 5px;
-      border-radius: 9999px;
-      background: var(--surface-high);
-      width: fit-content;
-      max-width: 100%;
-    }
-    .btn-tab {
-      background: transparent;
-      color: var(--muted);
-      padding: 10px 18px;
-      font-size: 13px;
-      font-weight: 600;
-    }
-    .btn-tab:hover:not([aria-selected="true"]) {
-      background: rgba(255, 255, 255, 0.35);
-      box-shadow: none;
-    }
-    .btn-tab[aria-selected="true"] {
-      background: var(--primary);
-      color: var(--primary-fg);
-      box-shadow: 0 2px 10px rgba(184, 24, 201, 0.26);
-    }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 12px;
-      border-radius: 9999px;
-      background: var(--primary-container);
-      color: var(--on-primary-container);
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-    .banner {
-      background: var(--primary-container);
-      color: var(--on-primary-container);
-      border: none;
-      border-radius: 22px;
-      padding: 14px 18px;
-      font-size: 13px;
-      font-weight: 600;
-    }
-    .input {
-      padding: 10px 14px;
-      border-radius: 14px;
-      border: 1.5px solid transparent;
-      background: var(--content);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 500;
-      transition: border-color 180ms ease, background-color 180ms ease;
-    }
-    .input:focus {
-      outline: none;
-      border-color: var(--primary);
-      background: var(--card);
-    }
-    .cell-input {
-      width: 100%;
-      min-width: 56px;
-      background: transparent;
-      border: 1.5px solid transparent;
-      border-radius: 10px;
-      padding: 6px 6px;
-      color: var(--text);
-      font-family: inherit;
-      font-size: 13px;
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      transition: border-color 160ms ease, background-color 160ms ease;
-    }
-    .cell-input:hover { background: var(--content); }
-    .cell-input:focus { outline: none; border-color: var(--primary); background: var(--card); }
-    .cell-input-manual {
-      border-color: var(--primary);
-      background: var(--surface-low);
-    }
-    .end-balance-reset-btn {
-      padding: 3px 7px;
-      font-size: 11px;
-      min-height: 0;
-      flex-shrink: 0;
-    }
-    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
-    table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 13px; }
-    th, td { padding: 9px 8px; text-align: right; border-bottom: 1px solid var(--border); }
-    thead th {
-      background: var(--content);
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 700;
-    }
-    tbody tr { transition: background-color 150ms ease; }
-    tbody tr:hover { background: var(--surface-low); }
-    tfoot td {
-      background: var(--primary-container);
-      color: var(--on-primary-container);
-      font-weight: 800;
-      border-top: none;
-    }
-    .bar-bg { width: 100%; height: 12px; border-radius: 9999px; background: var(--surface-high); overflow: hidden; }
-    .bar-fill { height: 100%; border-radius: 9999px; transition: width 420ms var(--spring-effects); }
-    .lock-wrap { min-height: 85vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
-    .lock-box { width: 100%; max-width: 380px; text-align: center; }
-    .pin-input {
-      width: 100%;
-      padding: 12px;
-      font-size: 20px;
-      letter-spacing: 6px;
-      font-weight: 700;
-      text-align: center;
-      border-radius: 16px;
-      border: 1.5px solid var(--border);
-      background: var(--content);
-      color: var(--text);
-    }
-    .err-box {
-      padding: 10px 12px;
-      border-radius: 14px;
-      border: 1px solid var(--error);
-      color: var(--error);
-      background: var(--content);
-      font-size: 12px;
-    }
-    .modal-bg {
-      position: fixed;
-      inset: 0;
-      background: rgba(23, 11, 20, 0.52);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 50;
-    }
-    .modal-bg > .card {
-      background: var(--surface-high);
-      border-radius: 28px;
-      padding: 22px;
-      max-height: 90vh;
-      overflow-y: auto;
-      box-shadow: 0 20px 50px rgba(23, 11, 20, 0.3);
-    }
-    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .sim-triple-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
-    .sim-triple-row > div { flex: 1 1 120px; min-width: 0; }
-    .mobile-only { display: none; }
-    .desktop-table-wrap { display: block; }
-    .mobile-list { display: none; padding: 12px; flex-direction: column; gap: 12px; }
-    .m-row-card {
-      background: var(--surface-low);
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .m-row-head {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .m-month-input {
-      flex: 1;
-      min-width: 0;
-      font-family: inherit;
-      font-weight: 700;
-      font-size: 16px;
-      padding: 8px 12px;
-      border-radius: 14px;
-      border: 1.5px solid transparent;
-      background: var(--card);
-      color: var(--text);
-    }
-    .m-summary-strip {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-      padding: 10px 12px;
-      border-radius: 16px;
-      background: var(--primary-container);
-      color: var(--on-primary-container);
-    }
-    .m-summary-strip .m-field-label { color: var(--on-primary-container); opacity: 0.78; }
-    .m-summary-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .m-fields-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .m-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-    .m-field-label { font-size: 11px; color: var(--muted); font-weight: 600; }
-    .m-field-input {
-      width: 100%;
-      padding: 9px 11px;
-      border-radius: 14px;
-      border: 1.5px solid transparent;
-      background: var(--card);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 16px;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-      text-align: right;
-      transition: border-color 180ms ease;
-    }
-    .m-field-input:focus, .m-month-input:focus {
-      outline: none;
-      border-color: var(--primary);
-    }
-    .m-totals-card {
-      background: var(--primary-container);
-      color: var(--on-primary-container);
-      border-radius: 22px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .m-totals-card .m-field-label { color: var(--on-primary-container); opacity: 0.8; }
-    .m-totals-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-    }
-    .chart-scroll-hint { display: none; font-size: 11px; color: var(--muted); font-weight: 600; }
-    .notes-cell-wrap {
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 6px;
-      min-width: 190px;
-    }
-    .notes-preview-list {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      cursor: pointer;
-    }
-    .note-chip-line {
-      display: flex;
-      align-items: flex-start;
-      gap: 6px;
-      font-size: 12px;
-      line-height: 1.35;
-      padding: 4px 8px;
-      border-radius: 10px;
-      background: var(--surface-low);
-      transition: background-color 150ms ease;
-    }
-    .note-chip-line:hover { background: var(--content); }
-    .note-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 1px 7px;
-      border-radius: 9999px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 700;
-      flex-shrink: 0;
-      white-space: nowrap;
-      margin-top: 1px;
-    }
-    .note-text-preview {
-      color: var(--text);
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .notes-toggle-btn {
-      align-self: flex-start;
-      padding: 4px 10px;
-      font-size: 11px;
-      min-height: 0;
-    }
-    .notes-drawer-row { background: var(--surface-low); }
-    .notes-drawer-row:hover { background: var(--surface-low); }
-    .notes-drawer-row > td {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-      background: var(--surface-low);
-    }
-    .notes-drawer-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-    }
-    .note-editor-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      min-width: 0;
-    }
-    .note-editor-head {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--text);
-    }
-    .note-textarea {
-      width: 100%;
-      min-height: 54px;
-      resize: vertical;
-      border: 1.5px solid transparent;
-      border-radius: 12px;
-      background: var(--content);
-      color: var(--text);
-      padding: 8px 10px;
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 500;
-      line-height: 1.45;
-      text-align: right;
-      transition: border-color 160ms ease, background-color 160ms ease;
-    }
-    .note-textarea:focus {
-      outline: none;
-      border-color: var(--primary);
-      background: var(--card);
-    }
-    .m-notes-box {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .m-notes-editors {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .gn-add-row {
-      display: grid;
-      grid-template-columns: 175px minmax(0, 1fr) 145px auto;
-      gap: 8px;
-      align-items: center;
-    }
-    .gn-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .gn-item {
-      display: grid;
-      grid-template-columns: auto 165px minmax(0, 1fr) 125px auto;
-      gap: 8px;
-      align-items: center;
-      background: var(--surface-low);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 8px 10px;
-    }
-    .gn-item .input {
-      background: var(--card);
-      padding: 8px 10px;
-      font-size: 13px;
-    }
-    .gn-empty {
-      padding: 12px 14px;
-      border-radius: 14px;
-      background: var(--surface-low);
-      color: var(--muted);
-      font-size: 12px;
-      text-align: center;
-    }
-    .gn-free-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .invest-cell-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 108px;
-    }
-    .invest-slider-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 0 4px;
-    }
-    .invest-mini-range {
-      flex: 1;
-      min-width: 62px;
-      height: 18px !important;
-      margin: 0 !important;
-    }
-    .invest-mini-range::-webkit-slider-runnable-track {
-      height: 6px;
-    }
-    .invest-mini-range::-webkit-slider-thumb {
-      width: 8px;
-      height: 16px;
-      margin-top: -5px;
-    }
-    .invest-mini-range::-moz-range-track {
-      height: 6px;
-    }
-    .invest-mini-range::-moz-range-thumb {
-      width: 8px;
-      height: 16px;
-    }
-    .invest-pct-pill {
-      font-size: 11px;
-      font-weight: 700;
-      min-width: 30px;
-      text-align: left;
-    }
-    .row-locked {
-      background: var(--surface-low);
-    }
-    .row-locked td {
-      padding-top: 7px;
-      padding-bottom: 7px;
-    }
-    .locked-cell-val {
-      font-variant-numeric: tabular-nums;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .m-row-card.row-locked {
-      padding: 10px 12px;
-      gap: 8px;
-    }
-    .m-locked-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px 10px;
-      padding: 8px 10px;
-      border-radius: 14px;
-      background: var(--card);
-      border: 1px solid var(--border);
-    }
-    .m-locked-stat {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 6px;
-      min-width: 0;
-    }
-    .m-locked-stat span {
-      font-size: 11px;
-      color: var(--muted);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .m-locked-stat strong {
-      font-size: 13px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-    .m-locked-notes {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .row-locked .note-textarea:disabled {
-      opacity: 0.78;
-      cursor: not-allowed;
-    }
-    .row-lock-btn {
-      padding: 3px 8px;
-      font-size: 12px;
-      min-height: 0;
-    }
-    .row-lock-btn.is-locked {
-      background: var(--primary-container);
-      color: var(--on-primary-container);
-      border-color: var(--primary);
-      padding: 4px 10px;
-      font-weight: 700;
-    }
-    .loan-add-row {
-      display: grid;
-      grid-template-columns: 120px minmax(0, 1fr) 185px 155px auto;
-      gap: 8px;
-      align-items: end;
-    }
-    .loan-field {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 0;
-    }
-    .loan-field-label {
-      font-size: 11px;
-      color: var(--muted);
-      font-weight: 700;
-    }
-    .loan-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .loan-item {
-      display: grid;
-      grid-template-columns: auto 105px minmax(0, 1fr) 170px 145px auto;
-      gap: 8px;
-      align-items: center;
-      background: var(--surface-low);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 8px 10px;
-    }
-    .loan-item .input {
-      background: var(--card);
-      padding: 8px 10px;
-      font-size: 13px;
-      min-width: 0;
-    }
-    .loan-sub-pill {
-      display: inline-block;
-      margin-top: 2px;
-      padding: 1px 6px;
-      border-radius: 9999px;
-      font-size: 10px;
-      font-weight: 700;
-      background: var(--surface-low);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      white-space: nowrap;
-    }
-    @keyframes m3FadeUp {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
-    @media (max-width: 767px) {
-      .container { padding: 12px 12px 28px; }
-      .stack { gap: 12px; }
-      .card { padding: 14px; border-radius: 22px; }
-      h1 { font-size: 20px; }
-      .app-header { flex-direction: column; align-items: center; gap: 12px; padding: 14px; border-radius: 22px; }
-      .header-actions {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
-        width: 100%;
-      }
-      .header-actions .btn { width: 100%; min-height: 42px; padding: 8px 12px; }
-      .tab-bar {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 6px;
-        width: 100%;
-        border-radius: 24px;
-      }
-      .tab-bar .btn-tab {
-        white-space: normal;
-        text-align: center;
-        line-height: 1.25;
-        min-height: 46px;
-        padding: 8px 10px;
-      }
-      .btn { min-height: 40px; }
-      .notes-toggle-btn { min-height: 34px; }
-      .note-textarea { font-size: 16px; min-height: 60px; }
-      .input { font-size: 16px; padding: 10px 12px; }
-      .gn-add-row {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-      .gn-add-text, .gn-add-btn { grid-column: 1 / -1; }
-      .gn-item {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-      }
-      .gn-item .input { font-size: 16px; padding: 9px 10px; }
-      .gn-item-text, .gn-item-amount { grid-column: 1 / -1; }
-      .loan-add-row {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-      .loan-add-note, .loan-add-btn { grid-column: 1 / -1; }
-      .loan-item {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-      }
-      .loan-item .input { font-size: 16px; padding: 9px 10px; }
-      .loan-item-note, .loan-item-give, .loan-item-return { grid-column: 1 / -1; }
-      .invest-mini-range { height: 24px !important; }
-      .desktop-table-wrap { display: none; }
-      .mobile-list { display: flex; }
-      .mobile-only { display: block; }
-      .chart-scroll-hint { display: block; }
-      .sim-triple-row { flex-direction: column; align-items: stretch; }
-      .sim-triple-row > div { flex: none; width: 100%; }
-      .sim-mode-btns { flex-direction: column; align-items: stretch; }
-      .sim-mode-btns .btn { width: 100%; }
-      .table-card-header { flex-direction: column; align-items: stretch; }
-      .table-header-actions { width: 100%; }
-      .table-header-actions .btn { flex: 1; min-height: 42px; }
-      .grid-4 { gap: 8px; }
-      .kpi-card { padding: 11px 12px; gap: 4px; border-radius: 20px; }
-      .kpi-top { gap: 4px; }
-      .kpi-top > .muted { font-size: 11px; line-height: 1.25; }
-      .kpi-val { font-size: 18px !important; line-height: 1.15; margin: 1px 0 !important; }
-      .kpi-sub { font-size: 11px; }
-      .kpi-chip { font-size: 10px; padding: 2px 6px; }
-    }
-    @media (max-width: 374px) {
-      .grid-4 { grid-template-columns: minmax(0, 1fr); }
-      .m-fields-grid, .m-totals-grid { grid-template-columns: minmax(0, 1fr); }
-    }
-  </style>
+  <script>
+    (function () {
+      try {
+        var saved = window.localStorage.getItem('budget_v2_theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+          var meta = document.getElementById('themeColorMeta');
+          if (meta) meta.setAttribute('content', saved === 'dark' ? '#170b14' : '#b818c9');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 
+  <!-- LOCK / CONNECTION SCREEN -->
+  <div id="lockScreen" class="lock-wrap hidden">
+    <div class="card lock-box stack">
+      <div class="lock-brand">
+        <img src="icons/favicon.svg" alt="" class="lock-logo" width="56" height="56" />
+        <h1>ניהול תקציב כי אני אחראי ותותח</h1>
+        <p class="muted" style="margin: 0;">הזן קוד גישה וכתובת גשר ענן (חד-פעמי למכשיר) — הפרטים נשמרים בדפדפן שלך בלבד ואינם שמורים בקוד האתר.</p>
+      </div>
+
+      <form id="lockForm" class="stack" style="gap: 12px;" novalidate>
+        <div class="lock-field">
+          <label for="lockPassInput" class="loan-field-label">קוד גישה</label>
+          <input id="lockPassInput" type="password" inputmode="numeric" autocomplete="current-password" class="pin-input" placeholder="••••" />
+        </div>
+
+        <div class="lock-field">
+          <label for="lockCloudUrlInput" class="loan-field-label">כתובת גשר Google Drive (Apps Script)</label>
+          <input id="lockCloudUrlInput" type="url" dir="ltr" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+
+        <label class="row muted" style="justify-content: center; cursor: pointer;">
+          <input id="lockRememberCheck" type="checkbox" checked />
+          <span>זכור חיבור במכשיר זה</span>
+        </label>
+
+        <div id="lockErrorBox" class="err-box hidden" role="alert"></div>
+
+        <button id="lockSubmitBtn" type="submit" class="btn btn-primary" style="width: 100%; padding: 12px 16px; font-size: 14px;">
+          🔓 פתח וסנכרן מהענן
+        </button>
+        <button id="lockLocalOnlyBtn" type="button" class="btn btn-outlined" style="width: 100%;">
+          המשך במצב מקומי בלבד (ללא ענן)
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- APP SHELL -->
-  <div id="appShell" class="container stack">
+  <div id="appShell" class="container stack hidden">
     <header class="app-header">
       <div class="app-header-top">
-        <div class="row" style="justify-content: center;">
+        <div class="header-title-row">
+          <img src="icons/favicon.svg" alt="" class="header-logo" width="28" height="28" />
           <h1>ניהול תקציב כי אני אחראי ותותח</h1>
-          <span class="badge">
+          <span class="badge status-badge">
             <span id="saveStatusDot" class="dot" style="background: var(--success);"></span>
             <span id="saveStatusText">מוכן</span>
           </span>
         </div>
-        <div class="muted">שמירה אוטומטית ב-Google Drive · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
+        <div id="headerSubtitle" class="muted">שמירה אוטומטית ב-Google Drive · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
       </div>
 
-      <div class="header-actions" style="justify-content: center;">
-        <button id="undoBtn" type="button" class="btn" disabled>
-          ↶ ביטול פעולה <span id="undoCountBadge" class="hidden">0</span>
-        </button>
-        <button id="refreshCloudBtn" type="button" class="btn">🔄 רענן מהענן</button>
-        <button id="cloudModalBtn" type="button" class="btn">☁️ חיבור ענן / גיבוי</button>
-        <button id="exportCsvBtn" type="button" class="btn">ייצוא CSV</button>
+      <div class="header-actions">
+        <div class="action-pill-group">
+          <button id="undoBtn" type="button" class="btn btn-compact" disabled title="ביטול פעולה (Ctrl+Z)">
+            ↶ <span class="btn-lbl">ביטול</span> <span id="undoCountBadge" class="mini-count hidden">0</span>
+          </button>
+          <button id="redoBtn" type="button" class="btn btn-compact" disabled title="בצע מחדש (Ctrl+Shift+Z)">
+            ↷ <span class="btn-lbl">מחדש</span> <span id="redoCountBadge" class="mini-count hidden">0</span>
+          </button>
+        </div>
+        <button id="refreshCloudBtn" type="button" class="btn btn-compact" title="רענן נתונים מהענן">🔄 <span class="btn-lbl">רענן</span></button>
+        <button id="cloudModalBtn" type="button" class="btn btn-compact" title="חיבור ענן, הגדרות וגיבוי">⚙️ <span class="btn-lbl">הגדרות וגיבוי</span></button>
+        <button id="exportCsvBtn" type="button" class="btn btn-compact" title="ייצוא הטבלה ל-CSV">⬇️ <span class="btn-lbl">CSV</span></button>
+        <button id="themeToggleBtn" type="button" class="btn btn-compact btn-icon-only" title="החלף מצב בהיר/כהה" aria-label="החלף מצב תצוגה">🌙</button>
+        <button id="lockNowBtn" type="button" class="btn btn-compact btn-icon-only" title="נעל מסך / החלף חיבור" aria-label="נעל את האתר">🔒</button>
       </div>
     </header>
 
-    <div class="tab-bar">
-      <button id="tabMainBtn" type="button" class="btn btn-tab nowrap" aria-selected="true">
+    <div class="tab-bar" role="tablist">
+      <button id="tabMainBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="true">
         דף ראשי — החשבון העדכני
       </button>
-      <button id="tabSimBtn" type="button" class="btn btn-tab nowrap" aria-selected="false">
-        סימולטור "מה אם?" (מבודד)
+      <button id="tabSimBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="false">
+        <span>סימולטור "מה אם?" (מבודד)</span>
+        <span id="simOutdatedDot" class="tab-dot hidden" title="הדף הראשי עודכן מאז הסנכרון האחרון"></span>
       </button>
     </div>
 
@@ -950,23 +115,19 @@
 
       <div class="grid-3">
         <div class="card stack">
-          <div class="between">
+          <div class="between" style="gap: 8px;">
             <div>
               <h2>תזרים חודשי ויתרה בחשבון</h2>
-              <div class="muted">נתונים מעודכנים בזמן אמת</div>
+              <div class="muted">רחף או לחץ על חודש לפירוט מלא</div>
             </div>
-            <div class="row muted" style="gap: 6px 10px;">
-              <span><span class="dot" style="background: var(--c1);"></span> הכנסות</span>
-              <span><span class="dot" style="background: var(--c-loan-in);"></span> החזר הלוואה</span>
-              <span><span class="dot" style="background: var(--c2);"></span> השקעה</span>
-              <span><span class="dot" style="background: var(--c3);"></span> מיוחדות</span>
-              <span><span class="dot" style="background: var(--c4);"></span> שוטפות</span>
-              <span><span class="dot" style="background: var(--c-loan-out);"></span> מתן הלוואה</span>
-              <span><span class="dot" style="background: var(--success);"></span> יתרה</span>
+            <div class="segmented-mini" role="group" aria-label="מצב תצוגת גרף">
+              <button id="mainChartModeGrouped" type="button" class="seg-btn" aria-pressed="true">מופרד</button>
+              <button id="mainChartModeStacked" type="button" class="seg-btn" aria-pressed="false">מוערם</button>
             </div>
           </div>
-          <div class="chart-scroll-hint">↔ החלק לצדדים לצפייה בכל החודשים</div>
-          <div id="mainChartContainer" class="table-wrap"></div>
+          <div id="mainChartLegend" class="row muted" style="gap: 6px 10px;"></div>
+          <div class="chart-scroll-hint">↔ החלק לצדדים או לחץ על עמודה לפרטים</div>
+          <div id="mainChartContainer" class="table-wrap chart-stage"></div>
         </div>
 
         <div class="card stack">
@@ -979,7 +140,7 @@
         <div class="between">
           <div>
             <h2>🤝 הלוואות והחזרים</h2>
-            <div class="muted">הכנסת סכום הלוואה ובחירת חודש ההחזרה — מעדכן אוטומטית את קטגוריית "החזר הלוואה" (לא נכנס ל"הכנסות צפויות") וניתן גם לנכות מחודש מתן ההלוואה</div>
+            <div class="muted">הכנסת סכום הלוואה ובחירת חודש ההחזרה — מעדכן אוטומטית את קטגוריית "החזר הלוואה" וניתן גם לנכות מחודש מתן ההלוואה</div>
           </div>
           <div class="row">
             <div id="mainLoansSummary" class="row" style="gap: 6px;"></div>
@@ -994,7 +155,7 @@
             </div>
             <div class="loan-field loan-add-note">
               <label for="mainLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
-              <input id="mainLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לדני" />
+              <input id="mainLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר" />
             </div>
             <div class="loan-field">
               <label for="mainLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
@@ -1014,14 +175,19 @@
         <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
           <div>
             <h2>טבלת החשבון העדכני</h2>
-            <div class="muted">כל שינוי נשמר אוטומטית בענן וניתן לביטול בכפתור ↶ ביטול פעולה</div>
+            <div class="muted">כל שינוי נשמר אוטומטית וניתן לביטול/חזרה בכפתורי ↶ / ↷</div>
           </div>
           <div class="row table-header-actions">
+            <div class="search-box">
+              <input id="mainSearchInput" type="search" class="input search-input" placeholder="🔍 חפש חודש או הערה..." aria-label="חיפוש בטבלה הראשית" />
+              <button id="mainSearchClear" type="button" class="search-clear-btn hidden" aria-label="נקה חיפוש">✕</button>
+            </div>
             <button id="toggleAllMainNotesBtn" type="button" class="btn btn-outlined">📝 הצג כל הפירוטים</button>
             <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
           </div>
         </div>
-        <div class="table-wrap desktop-table-wrap">
+        <div id="mainSearchStatus" class="search-status-bar hidden"></div>
+        <div class="table-wrap desktop-table-wrap sticky-table-wrap">
           <table>
             <thead>
               <tr>
@@ -1035,7 +201,7 @@
                 <th>תזרים נטו</th>
                 <th>כסף בסוף חודש</th>
                 <th>פירוט והערות</th>
-                <th>נעילה / מחיקה</th>
+                <th>פעולות</th>
               </tr>
             </thead>
             <tbody id="mainTableBody"></tbody>
@@ -1049,7 +215,10 @@
     <!-- SIMULATOR TAB -->
     <section id="panel-simulator" class="stack hidden">
       <div class="banner between">
-        <span>🧪 מצב סימולטור מבודד: כל שינוי שתעשה כאן נשאר בסימולטור בלבד ולא משנה את הדף הראשי.</span>
+        <div class="stack" style="gap: 4px;">
+          <span>🧪 מצב סימולטור מבודד: כל שינוי שתעשה כאן נשאר בסימולטור בלבד ולא משנה את הדף הראשי.</span>
+          <span id="simOutdatedHint" class="hidden" style="font-size: 12px; opacity: 0.9;">ℹ️ הדף הראשי עודכן מאז הסינכרון האחרון — הסימולטור שלך נשמר כמו שהגדרת עד שתלחץ על איפוס.</span>
+        </div>
         <button id="syncSimFromMainBtn" type="button" class="btn">אפס סימולטור לדף הראשי</button>
       </div>
 
@@ -1058,27 +227,37 @@
       <div class="card stack">
         <h2>פרמטרים לבדיקה בסימולטור</h2>
         <div class="grid-2">
-          <div>
-            <label for="simStartBalance" class="muted" style="display:block; margin-bottom:4px;">יתרת פתיחה בסימולטור (₪)</label>
-            <input id="simStartBalance" type="number" inputmode="numeric" step="100" class="input num" style="width:100%;" />
+          <div class="sim-pair-row">
+            <div>
+              <label for="simStartBalance" class="muted" style="display:block; margin-bottom:4px;">יתרת פתיחה בסימולטור (₪)</label>
+              <input id="simStartBalance" type="number" inputmode="numeric" step="100" class="input num" style="width:100%;" />
+            </div>
+            <div>
+              <label for="simApplyFromRow" class="muted" style="display:block; margin-bottom:4px;">החל שינויים גורפים החל מחודש</label>
+              <select id="simApplyFromRow" class="input" style="width:100%;" aria-label="החל שינויי סימולטור מחודש"></select>
+            </div>
           </div>
+
           <div>
             <div class="between">
-              <label for="simInvestPct" class="muted">אחוז השקעה מדומה (מרץ–יולי)</label>
+              <label for="simInvestPct" id="simInvestPctTitle" class="muted">אחוז השקעה מדומה</label>
               <strong id="simInvestPctLabel">40%</strong>
             </div>
             <input id="simInvestPct" type="range" min="0" max="70" step="5" style="width:100%;" />
             <label class="row muted" style="cursor:pointer;">
-              <input id="simAutoSyncInvest" type="checkbox" /> סנכרן מרץ–יולי בסימולטור
+              <input id="simAutoSyncInvest" type="checkbox" />
+              <span id="simAutoSyncLabel">סנכרן אחוז השקעה לכל החודשים הפתוחים מהחודש שנבחר</span>
             </label>
           </div>
+
           <div>
-            <div class="muted" style="margin-bottom:4px;">מפתח הוצאות שוטפות (בסימולטור בלבד, מרץ–יולי)</div>
+            <div id="simOngoingPresetsTitle" class="muted" style="margin-bottom:4px;">מפתח הוצאות שוטפות (בסימולטור בלבד)</div>
             <div class="row sim-mode-btns">
-              <button id="simSoloBtn" type="button" class="btn" style="flex:1;">לבד: 1,600 ₪ (400/שבוע)</button>
-              <button id="simLironBtn" type="button" class="btn" style="flex:1;">עם לירון: 3,200 ₪ (800/שבוע)</button>
+              <button id="simSoloBtn" type="button" class="btn" style="flex:1;"></button>
+              <button id="simLironBtn" type="button" class="btn" style="flex:1;"></button>
             </div>
           </div>
+
           <div class="sim-triple-row">
             <div>
               <div class="between"><span class="muted">תשואה שנתית</span><strong id="simAnnualReturnLabel">7%</strong></div>
@@ -1089,7 +268,7 @@
               <input id="simHorizonYears" type="range" min="1" max="15" step="1" style="width:100%;" />
             </div>
             <div>
-              <label for="simPostJulyInvest" class="muted" style="display:block; margin-bottom:4px;">הפקדה אחרי יולי (₪)</label>
+              <label for="simPostJulyInvest" class="muted" style="display:block; margin-bottom:4px;">הפקדה חודשית לאחר הטבלה (₪)</label>
               <input id="simPostJulyInvest" type="number" inputmode="numeric" step="200" min="0" class="input num" style="width:100%;" />
             </div>
           </div>
@@ -1099,20 +278,23 @@
       <div class="grid-2">
         <div class="card stack">
           <div class="between">
-            <h2>השוואת יתרה: דף ראשי מול סימולטור</h2>
+            <div>
+              <h2>השוואת יתרה: דף ראשי מול סימולטור</h2>
+              <div class="muted">רחף או לחץ על נקודה להשוואה מדויקת</div>
+            </div>
             <div class="row muted">
               <span>--- דף ראשי</span>
               <span style="color: var(--primary);">— סימולטור</span>
             </div>
           </div>
-          <div id="simCompareChart" class="table-wrap"></div>
+          <div id="simCompareChart" class="table-wrap chart-stage"></div>
         </div>
         <div class="card stack">
           <div>
             <h2>תחזית צמיחת השקעות (ריבית דריבית)</h2>
             <div id="simPortfolioSubtitle" class="muted"></div>
           </div>
-          <div id="simPortfolioChart" class="table-wrap"></div>
+          <div id="simPortfolioChart" class="table-wrap chart-stage"></div>
         </div>
       </div>
 
@@ -1135,7 +317,7 @@
             </div>
             <div class="loan-field loan-add-note">
               <label for="simLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
-              <input id="simLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לדני" />
+              <input id="simLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר" />
             </div>
             <div class="loan-field">
               <label for="simLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
@@ -1158,11 +340,16 @@
             <div class="muted">שינויים כאן לא משפיעים על הדף הראשי</div>
           </div>
           <div class="row table-header-actions">
+            <div class="search-box">
+              <input id="simSearchInput" type="search" class="input search-input" placeholder="🔍 חפש חודש או הערה..." aria-label="חיפוש בטבלת הסימולטור" />
+              <button id="simSearchClear" type="button" class="search-clear-btn hidden" aria-label="נקה חיפוש">✕</button>
+            </div>
             <button id="toggleAllSimNotesBtn" type="button" class="btn btn-outlined">📝 הצג כל הפירוטים</button>
             <button id="addSimRowBtn" type="button" class="btn btn-primary">+ הוסף חודש לסימולטור</button>
           </div>
         </div>
-        <div class="table-wrap desktop-table-wrap">
+        <div id="simSearchStatus" class="search-status-bar hidden"></div>
+        <div class="table-wrap desktop-table-wrap sticky-table-wrap">
           <table>
             <thead>
               <tr>
@@ -1173,9 +360,10 @@
                 <th>מיוחדות</th>
                 <th>שוטפות</th>
                 <th>מתן הלוואה</th>
+                <th>תזרים נטו</th>
                 <th>יתרה משוערת</th>
                 <th>פירוט והערות</th>
-                <th>נעילה / מחיקה</th>
+                <th>פעולות</th>
               </tr>
             </thead>
             <tbody id="simTableBody"></tbody>
@@ -1221,1958 +409,108 @@
     </div>
   </div>
 
-  <!-- CLOUD MODAL -->
-  <div id="cloudModal" class="modal-bg hidden">
-    <div class="card stack" style="width: 100%; max-width: 460px;">
+  <!-- SETTINGS, CLOUD & BACKUP MODAL -->
+  <div id="cloudModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
+    <div class="card stack" style="width: 100%; max-width: 520px;">
       <div class="between" style="border-bottom: 1px solid var(--border); padding-bottom: 10px;">
-        <strong>חיבור ענן וגיבוי</strong>
-        <button id="closeCloudModalBtn" type="button" class="btn">✕</button>
+        <strong id="cloudModalTitle" style="font-size: 16px;">⚙️ הגדרות, חיבור ענן וגיבוי</strong>
+        <button id="closeCloudModalBtn" type="button" class="btn" aria-label="סגור">✕</button>
       </div>
-      <div class="muted">
-        מחובר אוטומטית לגשר הענן של ה-Google Drive שלך. ניתן לעדכן כתובת או לייצא/לטעון גיבוי JSON:
+
+      <div class="modal-section stack">
+        <div class="modal-section-title">☁️ חיבור Google Drive (שמור בדפדפן בלבד)</div>
+        <div class="loan-field">
+          <label for="cloudSyncUrlInput" class="loan-field-label">כתובת Apps Script</label>
+          <input id="cloudSyncUrlInput" type="url" dir="ltr" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+        <div class="loan-field">
+          <label for="cloudPassInput" class="loan-field-label">קוד גישה לסנכרון</label>
+          <input id="cloudPassInput" type="password" inputmode="numeric" class="input" placeholder="הזן קוד גישה" />
+        </div>
+        <div class="row">
+          <button id="saveCloudUrlBtn" type="button" class="btn btn-primary">שמור וסנכרן</button>
+          <button id="copySetupLinkBtn" type="button" class="btn btn-outlined">📋 העתק קישור למכשיר אחר</button>
+        </div>
       </div>
-      <input id="cloudSyncUrlInput" type="url" dir="ltr" class="input" />
-      <div class="row">
-        <button id="saveCloudUrlBtn" type="button" class="btn btn-primary">שמור וסנכרן</button>
-        <button id="downloadBackupBtn" type="button" class="btn">הורד גיבוי JSON</button>
-        <label class="btn" style="cursor:pointer;">
-          טען JSON
-          <input id="uploadJsonBackupInput" type="file" accept=".json" class="hidden" />
-        </label>
+
+      <div class="modal-section stack">
+        <div class="modal-section-title">🎚️ מפתחות הוצאות שוטפות (שמור בנתונים שלך בענן)</div>
+        <div class="presets-edit-grid">
+          <div class="loan-field">
+            <label for="preset1Label" class="loan-field-label">שם מצב 1</label>
+            <input id="preset1Label" type="text" class="input" placeholder="בסיסי" />
+          </div>
+          <div class="loan-field">
+            <label for="preset1Amount" class="loan-field-label">סכום מצב 1 (₪)</label>
+            <input id="preset1Amount" type="number" inputmode="numeric" step="50" min="0" class="input num" />
+          </div>
+          <div class="loan-field">
+            <label for="preset2Label" class="loan-field-label">שם מצב 2</label>
+            <input id="preset2Label" type="text" class="input" placeholder="מורחב" />
+          </div>
+          <div class="loan-field">
+            <label for="preset2Amount" class="loan-field-label">סכום מצב 2 (₪)</label>
+            <input id="preset2Amount" type="number" inputmode="numeric" step="50" min="0" class="input num" />
+          </div>
+        </div>
+        <div class="row">
+          <button id="savePresetsBtn" type="button" class="btn">שמור מפתחות הוצאות</button>
+        </div>
+      </div>
+
+      <div class="modal-section stack">
+        <div class="modal-section-title">💾 גיבוי ואבטחה</div>
+        <div class="row">
+          <button id="downloadBackupBtn" type="button" class="btn">הורד גיבוי JSON</button>
+          <label class="btn" style="cursor: pointer;">
+            טען JSON
+            <input id="uploadJsonBackupInput" type="file" accept=".json" class="hidden" />
+          </label>
+          <button id="forgetCredsBtn" type="button" class="btn btn-danger-outline">🔒 התנתק ונקה סיסמה מהמכשיר</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <script>
-    (function () {
-      var PASS_CODE = '8945';
-      var STORAGE_KEY = 'budget_v2_account_state_v2';
-      var CLOUD_URL_KEY = 'budget_v2_cloud_endpoint';
-      var SESSION_KEY = 'budget_v2_unlocked_session';
-      var DEFAULT_CLOUD_URL = 'https://script.google.com/macros/s/AKfycbz2-CD_uMXgR1t6V86SoqLNxmobzv0wx1kHELQbjMPtsIvlxzK2Nta2PKEPx5y0hcnJXw/exec';
-
-      window.onerror = function (msg) {
-        var label = document.getElementById('saveStatusText');
-        var dot = document.getElementById('saveStatusDot');
-        if (label) label.textContent = 'שגיאה: ' + msg;
-        if (dot) dot.style.background = 'var(--error)';
-      };
-
-      function safeSessGet(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
-      function safeSessSet(k, v) { try { window.sessionStorage.setItem(k, v); } catch (e) {} }
-      function safeSessDel(k) { try { window.sessionStorage.removeItem(k); } catch (e) {} }
-      function safeLocGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
-      function safeLocSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
-      function safeLocDel(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
-
-      function getCloudUrl() {
-        return safeLocGet(CLOUD_URL_KEY) || DEFAULT_CLOUD_URL;
-      }
-
-      try {
-        var qp = new URLSearchParams(window.location.search).get('cloud');
-        if (qp && qp.indexOf('https://') === 0) safeLocSet(CLOUD_URL_KEY, qp);
-      } catch (e) {}
-
-      function isAppsScriptHosted() {
-        return typeof window.google !== 'undefined' && window.google.script && window.google.script.run;
-      }
-
-      var DEFAULT_MAIN_DATA = {
-        v2StartBalance: 5500,
-        v2NovRoundingAdj: -60,
-        v2Rows: [
-          { id: 'r1', month: 'נובמבר', income: 360, invest: 0, investPct: 0, special: 0, ongoing: 1000, incomeComment: '360 בייביסיטר', ongoingComment: '', specialComment: '' },
-          { id: 'r2', month: 'דצמבר', income: 1480, invest: 0, investPct: 0, special: 0, ongoing: 2800, incomeComment: '1,360 בית ספר · 120 סבתא', ongoingComment: '', specialComment: '' },
-          { id: 'r3', month: 'ינואר', income: 2200, invest: 0, investPct: 0, special: 700, ongoing: 1600, incomeComment: '~1,200 בית ספר · 1,000 אבטחה', ongoingComment: '', specialComment: '700 סקיפס' },
-          { id: 'r4', month: 'פברואר', income: 7800, invest: 0, investPct: 0, special: 1000, ongoing: 1200, incomeComment: '2,800 שינאי חייב לי · 5,000 אבטחה', ongoingComment: '', specialComment: '1,000 הוצאות סה״כ בגודאורי' },
-          { id: 'r5', month: 'מרץ', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
-          { id: 'r6', month: 'אפריל', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
-          { id: 'r7', month: 'מאי', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
-          { id: 'r8', month: 'יוני', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
-          { id: 'r9', month: 'יולי', income: 19000, invest: 7600, investPct: 40, special: 500, ongoing: 3200, incomeComment: '8,000 אבטחה · 11,000 מענק מועדפת', ongoingComment: '', specialComment: '' }
-        ]
-      };
-
-      var NOTE_CATEGORIES = [
-        { field: 'incomeComment', label: 'הכנסות', short: 'הכנסות', dot: 'var(--c1)', placeholder: 'פירוט והערות להכנסות...' },
-        { field: 'ongoingComment', label: 'הוצאות שוטפות', short: 'שוטפות', dot: 'var(--c4)', placeholder: 'פירוט והערות להוצאות שוטפות...' },
-        { field: 'specialComment', label: 'הוצאות מיוחדות', short: 'מיוחדות', dot: 'var(--c3)', placeholder: 'פירוט והערות להוצאות מיוחדות...' }
-      ];
-
-      function clone(o) { return JSON.parse(JSON.stringify(o)); }
-
-      function getRowInvestPct(row) {
-        if (row && typeof row.investPct === 'number' && !isNaN(row.investPct)) {
-          return Math.min(100, Math.max(0, Math.round(row.investPct)));
-        }
-        var inc = Number(row && row.income) || 0;
-        var inv = Number(row && row.invest) || 0;
-        if (inc <= 0) return 0;
-        return Math.min(100, Math.max(0, Math.round((inv / inc) * 100)));
-      }
-
-      function ensureMainInvestSettings(mainData) {
-        if (!mainData || typeof mainData !== 'object') return mainData;
-        (mainData.v2Rows || []).forEach(function (r) {
-          r.investPct = getRowInvestPct(r);
-        });
-        if (!Array.isArray(mainData.v2Loans)) mainData.v2Loans = [];
-        if (typeof mainData.v2LoansCollapsed !== 'boolean') mainData.v2LoansCollapsed = false;
-        return mainData;
-      }
-
-      function createDefaultSimulatorFromMain(mainData) {
-        ensureMainInvestSettings(mainData);
-        return {
-          startBalance: mainData.v2StartBalance,
-          investPct: 40,
-          autoSyncInvest: true,
-          annualReturn: 7,
-          horizonYears: 5,
-          postJulyInvest: 3200,
-          rows: clone(mainData.v2Rows),
-          loans: clone(mainData.v2Loans || []),
-          loansCollapsed: !!mainData.v2LoansCollapsed
-        };
-      }
-
-      function createDefaultGeneralNotes() {
-        return {
-          collapsed: false,
-          freeText: '',
-          items: []
-        };
-      }
-
-      function ensureGeneralNotes(payload) {
-        if (payload && payload.mainData) ensureMainInvestSettings(payload.mainData);
-        if (payload && payload.simulatorData) {
-          if (!Array.isArray(payload.simulatorData.loans)) {
-            payload.simulatorData.loans = clone((payload.mainData && payload.mainData.v2Loans) || []);
-          }
-          if (typeof payload.simulatorData.loansCollapsed !== 'boolean') {
-            payload.simulatorData.loansCollapsed = false;
-          }
-        }
-        if (!payload.generalNotes || typeof payload.generalNotes !== 'object') {
-          payload.generalNotes = createDefaultGeneralNotes();
-        }
-        if (typeof payload.generalNotes.freeText !== 'string') payload.generalNotes.freeText = '';
-        if (!Array.isArray(payload.generalNotes.items)) payload.generalNotes.items = [];
-        if (typeof payload.generalNotes.collapsed !== 'boolean') payload.generalNotes.collapsed = false;
-        return payload;
-      }
-
-      function createDefaultPayload() {
-        var mainCopy = clone(DEFAULT_MAIN_DATA);
-        return {
-          version: 2,
-          updatedAt: new Date().toISOString(),
-          mainData: mainCopy,
-          simulatorData: createDefaultSimulatorFromMain(mainCopy),
-          generalNotes: createDefaultGeneralNotes()
-        };
-      }
-
-      function loadLocalPayload() {
-        try {
-          var raw = safeLocGet(STORAGE_KEY);
-          if (raw) {
-            var parsed = JSON.parse(raw);
-            if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
-              ensureMainInvestSettings(parsed.mainData);
-              if (!parsed.simulatorData || !Array.isArray(parsed.simulatorData.rows)) {
-                parsed.simulatorData = createDefaultSimulatorFromMain(parsed.mainData);
-              }
-              return ensureGeneralNotes(parsed);
-            }
-          }
-        } catch (e) {}
-        return createDefaultPayload();
-      }
-
-      var appPayload = loadLocalPayload();
-      var activeTab = 'main';
-      var undoStacks = { main: [], simulator: [] };
-      var expandedNotes = { main: {}, simulator: {} };
-      var mainSliderUndoSnapshot = null;
-      var cloudSaveTimer = null;
-
-      function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + '\u00A0₪'; }
-      function fmtSigned(n) {
-        var val = Math.round(Number(n) || 0);
-        return '\x3cbdi dir="ltr" class="num nowrap">' + (val >= 0 ? '+' : '-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\x3c/bdi>';
-      }
-      function esc(str) {
-        return String(str == null ? '' : str)
-          .replace(/&/g, '&amp;')
-          .replace(/\x3c/g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
-      }
-
-      function setSaveStatus(mode, text) {
-        var dot = document.getElementById('saveStatusDot');
-        var label = document.getElementById('saveStatusText');
-        if (mode === 'saving') {
-          dot.style.background = 'var(--warning)';
-          label.textContent = text || 'שומר בענן...';
-        } else if (mode === 'saved') {
-          dot.style.background = 'var(--success)';
-          var t = new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-          label.textContent = text || ('נשמר ב-Google Drive (' + t + ')');
-        } else {
-          dot.style.background = 'var(--error)';
-          label.textContent = text || 'שגיאת סנכרון (נשמר מקומית)';
-        }
-      }
-
-      function persistState() {
-        appPayload.updatedAt = new Date().toISOString();
-        safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-
-        if (isAppsScriptHosted()) {
-          setSaveStatus('saving', 'שומר בגוגל דרייב...');
-          if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
-          cloudSaveTimer = setTimeout(function () {
-            try {
-              window.google.script.run
-                .withSuccessHandler(function () { setSaveStatus('saved'); })
-                .withFailureHandler(function () { setSaveStatus('error'); })
-                .saveCloudState(PASS_CODE, appPayload);
-            } catch (e) { setSaveStatus('error'); }
-          }, 450);
-          return;
-        }
-
-        var cloudUrl = getCloudUrl();
-        setSaveStatus('saving', 'מסנכרן לגוגל דרייב...');
-        if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
-        cloudSaveTimer = setTimeout(function () {
-          fetch(cloudUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ password: PASS_CODE, payload: appPayload })
-          }).then(function (res) { return res.json(); })
-            .then(function (json) {
-              if (json && json.ok !== false) setSaveStatus('saved');
-              else setSaveStatus('error');
-            })
-            .catch(function () { setSaveStatus('error'); });
-        }, 450);
-      }
-
-      function refreshFromCloudBackground() {
-        if (isAppsScriptHosted()) {
-          setSaveStatus('saving', 'טוען מגוגל דרייב...');
-          try {
-            window.google.script.run
-              .withSuccessHandler(function (remote) {
-                if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
-                  ensureMainInvestSettings(remote.mainData);
-                  if (!remote.simulatorData || !Array.isArray(remote.simulatorData.rows)) {
-                    remote.simulatorData = createDefaultSimulatorFromMain(remote.mainData);
-                  }
-                  appPayload = ensureGeneralNotes(remote);
-                  safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-                  renderAll();
-                }
-                setSaveStatus('saved', 'נטען מ-Google Drive');
-              })
-              .withFailureHandler(function () { setSaveStatus('saved', 'נטען מקומית'); })
-              .loadCloudState(PASS_CODE);
-          } catch (e) { setSaveStatus('saved', 'נטען מקומית'); }
-          return;
-        }
-
-        var cloudUrl = getCloudUrl();
-        setSaveStatus('saving', 'טוען מגוגל דרייב...');
-        fetch(cloudUrl + '?action=load&password=' + encodeURIComponent(PASS_CODE))
-          .then(function (res) { return res.json(); })
-          .then(function (json) {
-            var remote = json && (json.payload || json);
-            if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
-              ensureMainInvestSettings(remote.mainData);
-              if (!remote.simulatorData || !Array.isArray(remote.simulatorData.rows)) {
-                remote.simulatorData = createDefaultSimulatorFromMain(remote.mainData);
-              }
-              appPayload = ensureGeneralNotes(remote);
-              safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-              renderAll();
-            }
-            setSaveStatus('saved', 'נטען מ-Google Drive');
-          })
-          .catch(function () { setSaveStatus('saved', 'נטען מקומית'); });
-      }
-
-      function pushUndo(scope, label) {
-        var stack = undoStacks[scope];
-        stack.push({
-          snapshot: scope === 'main' ? clone(appPayload.mainData) : clone(appPayload.simulatorData),
-          generalNotes: clone(appPayload.generalNotes),
-          label: label
-        });
-        if (stack.length > 50) stack.shift();
-        updateUndoButton();
-      }
-
-      function updateUndoButton() {
-        var stack = undoStacks[activeTab];
-        var btn = document.getElementById('undoBtn');
-        var badge = document.getElementById('undoCountBadge');
-        btn.disabled = stack.length === 0;
-        if (stack.length > 0) {
-          badge.textContent = stack.length;
-          badge.classList.remove('hidden');
-        } else {
-          badge.classList.add('hidden');
-        }
-      }
-
-      function performUndo() {
-        var stack = undoStacks[activeTab];
-        if (!stack.length) return;
-        var entry = stack.pop();
-        if (activeTab === 'main') {
-          appPayload.mainData = entry.snapshot;
-          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-        } else {
-          appPayload.simulatorData = entry.snapshot;
-        }
-        if (entry.generalNotes) {
-          appPayload.generalNotes = entry.generalNotes;
-        }
-        updateUndoButton();
-        renderAll();
-        persistState();
-      }
-
-      function buildLoanMaps(loans) {
-        var returnById = {}, givenById = {};
-        var returnNotesById = {}, givenNotesById = {};
-        (loans || []).forEach(function (loan) {
-          var amt = Number(loan && loan.amount) || 0;
-          if (amt <= 0) return;
-          var label = (loan.note && loan.note.trim()) ? (loan.note.trim() + ': ' + fmt(amt)) : fmt(amt);
-          if (loan.returnMonthId) {
-            returnById[loan.returnMonthId] = (returnById[loan.returnMonthId] || 0) + amt;
-            if (!returnNotesById[loan.returnMonthId]) returnNotesById[loan.returnMonthId] = [];
-            returnNotesById[loan.returnMonthId].push(label);
-          }
-          if (loan.giveMonthId) {
-            givenById[loan.giveMonthId] = (givenById[loan.giveMonthId] || 0) + amt;
-            if (!givenNotesById[loan.giveMonthId]) givenNotesById[loan.giveMonthId] = [];
-            givenNotesById[loan.giveMonthId].push(label);
-          }
-        });
-        return {
-          returnById: returnById,
-          givenById: givenById,
-          returnNotesById: returnNotesById,
-          givenNotesById: givenNotesById
-        };
-      }
-
-      function computeSeries(startBalance, rows, novAdj, loans) {
-        var balance = Number(startBalance) || 0;
-        var loanMaps = buildLoanMaps(loans);
-        var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
-        var computedRows = rows.map(function (row, idx) {
-          var inc = Number(row.income) || 0;
-          var linkedRet = row.id ? (loanMaps.returnById[row.id] || 0) : 0;
-          var linkedGive = row.id ? (loanMaps.givenById[row.id] || 0) : 0;
-          var lRet = (Number(row.loanReturn) || 0) + linkedRet;
-          var inv = Number(row.invest) || 0;
-          var spec = Number(row.special) || 0;
-          var ong = Number(row.ongoing) || 0;
-          var lGive = (Number(row.loanGiven) || 0) + linkedGive;
-          var net = inc + lRet - inv - spec - ong - lGive;
-          var adj = (idx === 0 && Number(startBalance) === 5500 && inc === 360 && inv === 0 && spec === 0 && ong === 1000 && lRet === 0 && lGive === 0) ? novAdj : 0;
-          var calcEndBalance = balance + net + adj;
-          var hasManualEnd = row.manualEndBalance !== null && row.manualEndBalance !== undefined && row.manualEndBalance !== '' && !isNaN(Number(row.manualEndBalance));
-          balance = hasManualEnd ? Number(row.manualEndBalance) : calcEndBalance;
-          totalIncome += inc; totalLoanReturn += lRet; totalInvest += inv; totalSpecial += spec; totalOngoing += ong; totalLoanGiven += lGive;
-          return {
-            id: row.id, month: row.month, income: inc,
-            loanReturn: lRet,
-            linkedLoanReturn: linkedRet,
-            loanReturnNotes: row.id ? (loanMaps.returnNotesById[row.id] || []) : [],
-            invest: inv,
-            investPct: getRowInvestPct(row),
-            special: spec, ongoing: ong,
-            loanGiven: lGive,
-            linkedLoanGiven: linkedGive,
-            loanGivenNotes: row.id ? (loanMaps.givenNotesById[row.id] || []) : [],
-            incomeComment: row.incomeComment || '',
-            ongoingComment: row.ongoingComment || '',
-            specialComment: row.specialComment || '',
-            net: net, endBalance: balance,
-            calcEndBalance: calcEndBalance,
-            isManualEndBalance: hasManualEnd,
-            locked: !!row.locked
-          };
-        });
-        var totalExpenses = totalSpecial + totalOngoing;
-        var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
-        return {
-          rows: computedRows, totalIncome: totalIncome, totalLoanReturn: totalLoanReturn,
-          totalInvest: totalInvest, totalSpecial: totalSpecial, totalOngoing: totalOngoing,
-          totalLoanGiven: totalLoanGiven, totalExpenses: totalExpenses,
-          totalOutflows: totalOutflows, endBalance: balance, netGrowth: balance - (Number(startBalance) || 0)
-        };
-      }
-
-      function getRowKey(r, idx) {
-        return r && r.id ? String(r.id) : ('idx-' + idx);
-      }
-
-      function isRowNotesExpanded(scope, r, idx) {
-        return !!expandedNotes[scope][getRowKey(r, idx)];
-      }
-
-      function areAllNotesExpanded(scope, rows) {
-        return rows.length > 0 && rows.every(function (r, idx) { return isRowNotesExpanded(scope, r, idx); });
-      }
-
-      function updateToggleAllNotesBtn(scope, rows) {
-        var btn = document.getElementById(scope === 'main' ? 'toggleAllMainNotesBtn' : 'toggleAllSimNotesBtn');
-        if (!btn) return;
-        btn.textContent = areAllNotesExpanded(scope, rows) ? '📝 סגור כל הפירוטים' : '📝 הצג כל הפירוטים';
-      }
-
-      function toggleAllNotesForScope(scope, rows) {
-        var openAll = !areAllNotesExpanded(scope, rows);
-        expandedNotes[scope] = {};
-        if (openAll) {
-          rows.forEach(function (r, idx) { expandedNotes[scope][getRowKey(r, idx)] = true; });
-        }
-      }
-
-      function renderNotesPreviewCell(scope, r, idx, isOpen) {
-        var key = getRowKey(r, idx);
-        var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
-        var lines = NOTE_CATEGORIES.map(function (cat) {
-          var val = r[cat.field];
-          if (!val) return '';
-          return '\x3cdiv class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
-            '\x3cspan class="note-tag">\x3cspan class="dot" style="width:6px;height:6px;background:' + cat.dot + ';">\x3c/span>' + cat.short + '\x3c/span>' +
-            '\x3cspan class="note-text-preview">' + esc(val) + '\x3c/span>' +
-            '\x3c/div>';
-        }).filter(Boolean).join('');
-
-        if (r.locked) {
-          if (!lines) return '\x3cspan class="muted" style="font-size:12px;">—\x3c/span>';
-          return '\x3cdiv class="notes-cell-wrap">\x3cdiv class="notes-preview-list">' + lines + '\x3c/div>' +
-            (isOpen ? '\x3cbutton type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>סגור ▴\x3c/button>' : '') +
-            '\x3c/div>';
-        }
-
-        var btnLabel = isOpen ? 'סגור פירוט ▴' : (lines ? 'עריכת פירוט ▾' : '+ הוסף פירוט');
-        return '\x3cdiv class="notes-cell-wrap">' +
-          (lines ? '\x3cdiv class="notes-preview-list">' + lines + '\x3c/div>' : '') +
-          '\x3cbutton type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + btnLabel + '\x3c/button>' +
-          '\x3c/div>';
-      }
-
-      function renderLockedNotesChips(r) {
-        var lines = NOTE_CATEGORIES.map(function (cat) {
-          var val = r[cat.field];
-          if (!val) return '';
-          return '\x3cdiv class="note-chip-line">' +
-            '\x3cspan class="note-tag">\x3cspan class="dot" style="width:6px;height:6px;background:' + cat.dot + ';">\x3c/span>' + cat.short + '\x3c/span>' +
-            '\x3cspan class="note-text-preview">' + esc(val) + '\x3c/span>' +
-            '\x3c/div>';
-        }).filter(Boolean).join('');
-        return lines ? ('\x3cdiv class="m-locked-notes">' + lines + '\x3c/div>') : '';
-      }
-
-      function renderNotesEditors(scope, r, idx) {
-        var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
-        var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
-        var disAttr = r.locked ? ' disabled' : '';
-        return NOTE_CATEGORIES.map(function (cat) {
-          var val = r[cat.field] || '';
-          return '\x3cdiv class="note-editor-card">' +
-            '\x3cdiv class="note-editor-head">' +
-              '\x3cspan class="dot" style="background:' + cat.dot + ';">\x3c/span>' +
-              '\x3cspan>פירוט והערות — ' + cat.label + '\x3c/span>' +
-            '\x3c/div>' +
-            '\x3ctextarea class="note-textarea" rows="2" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + cat.field + '" placeholder="' + cat.placeholder + '"' + disAttr + '>' + esc(val) + '\x3c/textarea>' +
-          '\x3c/div>';
-        }).join('');
-      }
-
-      function renderMobileNotesBox(scope, r, idx, isOpen) {
-        var key = getRowKey(r, idx);
-        var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
-        var filledCount = NOTE_CATEGORIES.filter(function (cat) { return !!r[cat.field]; }).length;
-        var badgeText = filledCount > 0 ? (filledCount + ' הערות') : 'ללא הערות';
-        var previewLines = !isOpen ? NOTE_CATEGORIES.map(function (cat) {
-          var val = r[cat.field];
-          if (!val) return '';
-          return '\x3cdiv class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
-            '\x3cspan class="note-tag">\x3cspan class="dot" style="width:6px;height:6px;background:' + cat.dot + ';">\x3c/span>' + cat.short + '\x3c/span>' +
-            '\x3cspan class="note-text-preview">' + esc(val) + '\x3c/span>' +
-            '\x3c/div>';
-        }).filter(Boolean).join('') : '';
-
-        return '\x3cdiv class="m-notes-box">' +
-          '\x3cdiv class="between">' +
-            '\x3cdiv class="row" style="gap:6px;">' +
-              '\x3cspan class="m-field-label" style="font-size:12px;">פירוט והערות\x3c/span>' +
-              '\x3cspan class="note-tag">' + badgeText + '\x3c/span>' +
-            '\x3c/div>' +
-            '\x3cbutton type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + (isOpen ? 'סגור ▴' : 'פירוט נפרד ▾') + '\x3c/button>' +
-          '\x3c/div>' +
-          previewLines +
-          (isOpen ? '\x3cdiv class="m-notes-editors">' + renderNotesEditors(scope, r, idx) + '\x3c/div>' : '') +
-        '\x3c/div>';
-      }
-
-      function captureFocusedField() {
-        var el = document.activeElement;
-        if (!el || !el.dataset) return null;
-        if (el.dataset.field == null && el.dataset.simField == null) return null;
-        var container = el.closest ? el.closest('#mainTableBody, #mainMobileList, #simTableBody, #simMobileList') : null;
-        if (!container) return null;
-        return {
-          containerId: container.id,
-          idx: el.dataset.idx,
-          field: el.dataset.field,
-          simIdx: el.dataset.simIdx,
-          simField: el.dataset.simField
-        };
-      }
-
-      function restoreFocusedField(meta) {
-        if (!meta) return;
-        var container = document.getElementById(meta.containerId);
-        if (!container) return;
-        var selector = meta.field != null
-          ? '[data-idx="' + meta.idx + '"][data-field="' + meta.field + '"]'
-          : '[data-sim-idx="' + meta.simIdx + '"][data-sim-field="' + meta.simField + '"]';
-        var target = container.querySelector(selector);
-        if (target && typeof target.focus === 'function') target.focus();
-      }
-
-      function kpiCard(label, value, sub, color, isHero, topBadge) {
-        return '\x3cdiv class="card kpi-card' + (isHero ? ' kpi-hero' : '') + '">' +
-          '\x3cdiv class="kpi-top">' +
-            '\x3cspan class="muted">' + label + '\x3c/span>' +
-            (topBadge ? '\x3cspan class="kpi-chip num">' + topBadge + '\x3c/span>' : '') +
-          '\x3c/div>' +
-          '\x3cdiv class="num kpi-val" style="font-size:21px;font-weight:800;margin:2px 0;color:' + (isHero ? 'var(--on-primary-container)' : (color || 'var(--text)')) + '">' + value + '\x3c/div>' +
-          '\x3cdiv class="kpi-sub kpi-sub-chips">' + sub + '\x3c/div>\x3c/div>';
-      }
-
-      function renderMainSummaryVisuals(data) {
-        var count = Math.max(1, data.rows.length);
-        var invPct = data.totalIncome > 0 ? Math.round((data.totalInvest / data.totalIncome) * 100) : 0;
-        var avgInc = Math.round(data.totalIncome / count);
-        var avgInv = Math.round(data.totalInvest / count);
-        var avgExp = Math.round(data.totalExpenses / count);
-
-        var incSub = '\x3cspan class="kpi-chip">ממוצע ' + fmt(avgInc) + '/ח׳\x3c/span>' +
-          (data.totalLoanReturn > 0 ? '\x3cspan class="kpi-chip" style="color:var(--c-loan-in);">החזר הלוואה ' + fmt(data.totalLoanReturn) + '\x3c/span>' : '');
-        var invSub = '\x3cspan class="kpi-chip">ממוצע ' + fmt(avgInv) + '/ח׳\x3c/span>' +
-          '\x3cspan class="kpi-chip">מתוך הכנסות צפויות\x3c/span>';
-        var expSub = '\x3cspan class="kpi-chip">שוטפות ' + fmt(data.totalOngoing) + '\x3c/span>' +
-          '\x3cspan class="kpi-chip">מיוחדות ' + fmt(data.totalSpecial) + '\x3c/span>' +
-          (data.totalLoanGiven > 0 ? '\x3cspan class="kpi-chip" style="color:var(--c-loan-out);">הלוואות ' + fmt(data.totalLoanGiven) + '\x3c/span>' : '');
-        var startBal = Number(appPayload.mainData.v2StartBalance) || 0;
-        var endSub = '\x3cspan class="kpi-chip">' + (data.netGrowth >= 0 ? 'עלייה מהפתיחה: ' : 'ירידה מהפתיחה: ') + fmt(Math.abs(data.netGrowth)) + '\x3c/span>';
-
-        document.getElementById('mainKpis').innerHTML =
-          kpiCard('סה״כ הכנסות צפויות', fmt(data.totalIncome), incSub, 'var(--c1)', false, data.rows.length + ' חוד׳') +
-          kpiCard('סה״כ הפרשה להשקעה', fmt(data.totalInvest), invSub, 'var(--c2)', false, invPct + '%') +
-          kpiCard('סה״כ הוצאות', fmt(data.totalExpenses), expSub, 'var(--c3)', false, 'ממוצע ' + fmt(avgExp) + '/ח׳') +
-          kpiCard('כסף בחשבון בסוף התקופה', fmt(data.endBalance), endSub, data.endBalance >= 0 ? 'var(--success)' : 'var(--error)', true, 'פתיחה ' + fmt(startBal));
-
-        renderMainChart(data.rows);
-        renderMainAllocation(data);
-      }
-
-      function renderMain() {
-        var m = ensureMainInvestSettings(appPayload.mainData);
-        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60, m.v2Loans);
-        renderMainSummaryVisuals(data);
-        renderLoansSection('main');
-        renderMainTable(data);
-      }
-
-      function renderMainChart(rows) {
-        var c = document.getElementById('mainChartContainer');
-        if (!rows.length) { c.innerHTML = '\x3cdiv class="muted">אין נתונים\x3c/div>'; return; }
-        var hasLoans = rows.some(function (r) { return r.loanReturn > 0 || r.loanGiven > 0; });
-        var w = Math.max(620, rows.length * 76), h = 270;
-        var pad = { t: 24, r: 20, b: 36, l: 52 };
-        var iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-        var maxV = 5000, minV = 0;
-        rows.forEach(function (r) {
-          maxV = Math.max(maxV, r.income, r.loanReturn, r.invest + r.special + r.ongoing, r.loanGiven, r.endBalance);
-          minV = Math.min(minV, r.endBalance);
-        });
-        maxV = Math.ceil(maxV / 5000) * 5000;
-        var yScale = function (v) { return pad.t + ih - ((v - minV) / (maxV - minV || 1)) * ih; };
-        var zeroY = yScale(0), stepX = iw / rows.length, seriesCount = hasLoans ? 6 : 4;
-        var barW = Math.min(12, Math.max(5, (stepX - 16) / seriesCount));
-
-        var svg = '';
-        for (var i = 0; i <= 4; i++) {
-          var val = minV + ((maxV - minV) * i) / 4;
-          var y = yScale(val);
-          svg += '\x3cline x1="' + pad.l + '" y1="' + y + '" x2="' + (w - pad.r) + '" y2="' + y + '" stroke="var(--border)" stroke-dasharray="3 3"/>';
-          svg += '\x3ctext x="' + (pad.l - 8) + '" y="' + (y + 4) + '" text-anchor="end" fill="var(--muted)" font-size="12">' + Math.round(val / 1000) + 'k\x3c/text>';
-        }
-
-        var pts = [];
-        rows.forEach(function (r, idx) {
-          var cx = pad.l + stepX * idx + stepX / 2;
-          var arr = [
-            { v: r.income, col: 'var(--c1)' }
-          ];
-          if (hasLoans) arr.push({ v: r.loanReturn, col: 'var(--c-loan-in)' });
-          arr.push(
-            { v: r.invest, col: 'var(--c2)' },
-            { v: r.special, col: 'var(--c3)' },
-            { v: r.ongoing, col: 'var(--c4)' }
-          );
-          if (hasLoans) arr.push({ v: r.loanGiven, col: 'var(--c-loan-out)' });
-          var sx = cx - (arr.length * barW + (arr.length - 1) * 2) / 2;
-          arr.forEach(function (s, si) {
-            var bx = sx + si * (barW + 2);
-            var yt = yScale(Math.max(0, s.v));
-            svg += '\x3crect x="' + bx + '" y="' + yt + '" width="' + barW + '" height="' + Math.max(0, zeroY - yt) + '" rx="5" fill="' + s.col + '"/>';
-          });
-          pts.push({ cx: cx, ly: yScale(r.endBalance), r: r });
-          svg += '\x3ctext x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" fill="var(--text)" font-size="12">' + esc(r.month) + '\x3c/text>';
-        });
-
-        svg += '\x3cpolyline fill="none" stroke="var(--success)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' + pts.map(function (p) { return p.cx + ',' + p.ly; }).join(' ') + '"/>';
-        pts.forEach(function (p) {
-          svg += '\x3ccircle cx="' + p.cx + '" cy="' + p.ly + '" r="4.5" fill="var(--card)" stroke="var(--success)" stroke-width="2.5"/>';
-          svg += '\x3ctext x="' + p.cx + '" y="' + (p.ly - 10) + '" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">' + (p.r.endBalance / 1000).toFixed(1).replace(/\.0$/, '') + 'k\x3c/text>';
-        });
-
-        c.innerHTML = '\x3csvg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:auto;min-width:560px;">' + svg + '\x3c/svg>';
-      }
-
-      function renderMainAllocation(data) {
-        var denom = Math.max(1, data.totalOutflows + Math.max(0, data.netGrowth));
-        var items = [
-          { label: 'הפרשה להשקעה', val: data.totalInvest, col: 'var(--c2)' },
-          { label: 'הוצאות שוטפות', val: data.totalOngoing, col: 'var(--c4)' },
-          { label: 'הוצאות מיוחדות', val: data.totalSpecial, col: 'var(--c3)' }
-        ];
-        if (data.totalLoanGiven > 0) {
-          items.push({ label: 'מתן הלוואה', val: data.totalLoanGiven, col: 'var(--c-loan-out)' });
-        }
-        items.push({ label: 'עודף שנשאר בעו״ש', val: Math.max(0, data.netGrowth), col: 'var(--success)' });
-        var html = items.map(function (it) {
-          var pct = Math.round((it.val / denom) * 100);
-          return '\x3cdiv>\x3cdiv class="between" style="font-size:12px;margin-bottom:4px;">\x3cspan>' + it.label + '\x3c/span>\x3cstrong class="num">' + fmt(it.val) + ' (' + pct + '%)\x3c/strong>\x3c/div>' +
-            '\x3cdiv class="bar-bg">\x3cdiv class="bar-fill" style="width:' + pct + '%;background:' + it.col + '">\x3c/div>\x3c/div>\x3c/div>';
-        }).join('');
-        if (data.totalLoanReturn > 0) {
-          html += '\x3cdiv class="between" style="padding-top:6px;border-top:1px solid var(--border);font-size:12px;">\x3cspan style="color:var(--c-loan-in);font-weight:700;">החזר הלוואות בתקופה\x3c/span>\x3cstrong class="num" style="color:var(--c-loan-in);">+' + fmt(data.totalLoanReturn) + '\x3c/strong>\x3c/div>';
-        }
-        document.getElementById('mainAllocationBreakdown').innerHTML = html;
-      }
-
-      function renderMainTable(data) {
-        updateToggleAllNotesBtn('main', data.rows);
-        var tbody = document.getElementById('mainTableBody');
-        var totalNet = data.totalIncome + data.totalLoanReturn - data.totalOutflows;
-        var totalNetCol = totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
-        tbody.innerHTML = data.rows.map(function (r, idx) {
-          var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
-          var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
-          var isOpen = isRowNotesExpanded('main', r, idx);
-          var endTitle = r.isManualEndBalance
-            ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
-            : 'חישוב אוטומטי — ניתן לערוך ידנית';
-          var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : '';
-          var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : '';
-          var rowHtml;
-          if (r.locked) {
-            rowHtml = '\x3ctr class="row-locked">' +
-              '\x3ctd class="nowrap" style="font-weight:700;">' + esc(r.month) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val">' + fmt(r.income) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);' : '') + '">' + (r.loanReturn > 0 ? '+' + fmt(r.loanReturn) : fmt(0)) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val">' + fmt(r.invest) + (r.investPct > 0 ? ' \x3cspan class="muted" style="font-size:11px;">(' + r.investPct + '%)\x3c/span>' : '') + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val">' + fmt(r.special) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val">' + fmt(r.ongoing) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);' : '') + '">' + fmt(r.loanGiven) + '\x3c/td>' +
-              '\x3ctd class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val" style="font-weight:700;">' + fmt(r.endBalance) + (r.isManualEndBalance ? ' \x3cspan class="muted" style="font-size:10px;">(ידני)\x3c/span>' : '') + '\x3c/td>' +
-              '\x3ctd>' + renderNotesPreviewCell('main', r, idx, isOpen) + '\x3c/td>' +
-              '\x3ctd style="text-align:center;">\x3cbutton type="button" class="btn row-lock-btn is-locked" data-main-lock="' + idx + '" title="חודש נעול — לחץ לביטול נעילה" aria-label="בטל נעילת חודש">🔒\x3c/button>\x3c/td>' +
-              '\x3c/tr>';
-          } else {
-            rowHtml = '\x3ctr>' +
-              '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
-              '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/td>' +
-              '\x3ctd>\x3cdiv>\x3cinput class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" title="' + esc(retTitle) + '"/>' +
-                (r.linkedLoanReturn > 0 ? '\x3cspan class="loan-sub-pill" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '\x3c/span>' : '') +
-              '\x3c/div>\x3c/td>' +
-              '\x3ctd>\x3cdiv class="invest-cell-wrap">' +
-                '\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>' +
-                '\x3cdiv class="invest-slider-row">' +
-                  '\x3cinput class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/>' +
-                  '\x3cspan class="muted num invest-pct-pill" data-invest-pct-label="' + idx + '">' + r.investPct + '%\x3c/span>' +
-                '\x3c/div>' +
-              '\x3c/div>\x3c/td>' +
-              '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/td>' +
-              '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;">\x3cinput class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3cbutton type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>\x3c/div>\x3c/td>' +
-              '\x3ctd>\x3cdiv>\x3cinput class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" title="' + esc(giveTitle) + '"/>' +
-                (r.linkedLoanGiven > 0 ? '\x3cspan class="loan-sub-pill" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '\x3c/span>' : '') +
-              '\x3c/div>\x3c/td>' +
-              '\x3ctd class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/td>' +
-              '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;min-width:70px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
-                (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺\x3c/button>' : '') +
-              '\x3c/div>\x3c/td>' +
-              '\x3ctd>' + renderNotesPreviewCell('main', r, idx, isOpen) + '\x3c/td>' +
-              '\x3ctd style="text-align:center;">\x3cdiv class="row" style="flex-wrap:nowrap;justify-content:center;gap:4px;">' +
-                '\x3cbutton type="button" class="btn btn-outlined row-lock-btn" data-main-lock="' + idx + '" title="נעל עריכת חודש" aria-label="נעל חודש">🔓\x3c/button>' +
-                '\x3cbutton type="button" class="btn" style="padding:3px 8px;" data-main-del="' + idx + '" aria-label="מחק חודש">✕\x3c/button>' +
-              '\x3c/div>\x3c/td>' +
-              '\x3c/tr>';
-          }
-          if (isOpen) {
-            rowHtml += '\x3ctr class="notes-drawer-row' + (r.locked ? ' row-locked' : '') + '">\x3ctd colspan="11">\x3cdiv class="notes-drawer-grid">' + renderNotesEditors('main', r, idx) + '\x3c/div>\x3c/td>\x3c/tr>';
-          }
-          return rowHtml;
-        }).join('');
-
-        document.getElementById('mainTableFoot').innerHTML =
-          '\x3ctr>\x3ctd>סה״כ\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalIncome) + '\x3c/td>' +
-          '\x3ctd class="num nowrap" style="color:var(--c-loan-in);">' + fmt(data.totalLoanReturn) + '\x3c/td>' +
-          '\x3ctd class="num nowrap" data-main-foot-invest>' + fmt(data.totalInvest) +
-          '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(data.totalOngoing) + '\x3c/td>' +
-          '\x3ctd class="num nowrap" style="color:var(--c-loan-out);">' + fmt(data.totalLoanGiven) + '\x3c/td>' +
-          '\x3ctd class="num nowrap" data-main-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/td>\x3ctd class="num nowrap" data-main-foot-end style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
-
-        var mobileList = document.getElementById('mainMobileList');
-        if (mobileList) {
-          mobileList.innerHTML = data.rows.map(function (r, idx) {
-            var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
-            var modeLbl = r.ongoing === 1600 ? 'לבד' : (r.ongoing === 3200 ? 'לירון' : 'מותאם');
-            var isOpen = isRowNotesExpanded('main', r, idx);
-            if (r.locked) {
-              var hasLoanVals = r.loanReturn > 0 || r.loanGiven > 0;
-              return '\x3cdiv class="m-row-card row-locked">' +
-                '\x3cdiv class="between">' +
-                  '\x3cdiv class="row" style="gap:6px;">\x3cstrong style="font-size:15px;">' + esc(r.month) + '\x3c/strong>\x3cspan class="note-tag">🔒 נעול\x3c/span>\x3c/div>' +
-                  '\x3cbutton type="button" class="btn row-lock-btn is-locked" data-main-lock="' + idx + '" aria-label="בטל נעילת חודש">🔓 בטל נעילה\x3c/button>' +
-                '\x3c/div>' +
-                '\x3cdiv class="m-summary-strip">' +
-                  '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" data-net-cell="' + idx + '" style="color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/strong>\x3c/div>' +
-                  '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '\x3c/span>\x3cstrong class="num">' + fmt(r.endBalance) + '\x3c/strong>\x3c/div>' +
-                '\x3c/div>' +
-                '\x3cdiv class="m-locked-grid">' +
-                  '\x3cdiv class="m-locked-stat">\x3cspan>הכנסות\x3c/span>\x3cstrong>' + fmt(r.income) + '\x3c/strong>\x3c/div>' +
-                  '\x3cdiv class="m-locked-stat">\x3cspan>השקעה\x3c/span>\x3cstrong>' + fmt(r.invest) + (r.investPct > 0 ? ' (' + r.investPct + '%)' : '') + '\x3c/strong>\x3c/div>' +
-                  '\x3cdiv class="m-locked-stat">\x3cspan>מיוחדות\x3c/span>\x3cstrong>' + fmt(r.special) + '\x3c/strong>\x3c/div>' +
-                  '\x3cdiv class="m-locked-stat">\x3cspan>שוטפות\x3c/span>\x3cstrong>' + fmt(r.ongoing) + '\x3c/strong>\x3c/div>' +
-                  (hasLoanVals ? '\x3cdiv class="m-locked-stat">\x3cspan>החזר הלוואה\x3c/span>\x3cstrong style="color:var(--c-loan-in)">' + (r.loanReturn > 0 ? '+' : '') + fmt(r.loanReturn) + '\x3c/strong>\x3c/div>' +
-                    '\x3cdiv class="m-locked-stat">\x3cspan>מתן הלוואה\x3c/span>\x3cstrong style="color:var(--c-loan-out)">' + fmt(r.loanGiven) + '\x3c/strong>\x3c/div>' : '') +
-                '\x3c/div>' +
-                renderLockedNotesChips(r) +
-              '\x3c/div>';
-            }
-            return '\x3cdiv class="m-row-card">' +
-              '\x3cdiv class="m-row-head">' +
-                '\x3cinput class="m-month-input" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>' +
-                '\x3cbutton type="button" class="btn" data-main-mode="' + idx + '">' + modeLbl + '\x3c/button>' +
-                '\x3cbutton type="button" class="btn btn-outlined row-lock-btn" style="padding:6px 10px;" data-main-lock="' + idx + '" aria-label="נעל חודש">🔓\x3c/button>' +
-                '\x3cbutton type="button" class="btn" style="padding:6px 10px;" data-main-del="' + idx + '" aria-label="מחק חודש">✕\x3c/button>' +
-              '\x3c/div>' +
-              '\x3cdiv class="m-summary-strip">' +
-                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" data-net-cell="' + idx + '" style="color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '\x3c/strong>\x3c/div>' +
-                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '\x3c/span>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺\x3c/button>' : '') + '\x3c/div>\x3c/div>' +
-              '\x3c/div>' +
-              '\x3cdiv class="m-fields-grid">' +
-                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות צפויות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה\x3c/label>' + (r.linkedLoanReturn > 0 ? '\x3cspan class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '\x3c/span>' : '') + '\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label">הפרשה להשקעה\x3c/label>\x3cspan class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%\x3c/span>\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>\x3cinput class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הוצאות שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה\x3c/label>' + (r.linkedLoanGiven > 0 ? '\x3cspan class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '\x3c/span>' : '') + '\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/>\x3c/div>' +
-              '\x3c/div>' +
-              renderMobileNotesBox('main', r, idx, isOpen) +
-            '\x3c/div>';
-          }).join('') +
-          '\x3cdiv class="m-totals-card">' +
-            '\x3cstrong>סה״כ\x3c/strong>' +
-            '\x3cdiv class="m-totals-grid">' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">הכנסות\x3c/span>\x3cstrong class="num">' + fmt(data.totalIncome) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">החזר הלוואה\x3c/span>\x3cstrong class="num">' + fmt(data.totalLoanReturn) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num" data-main-foot-invest>' + fmt(data.totalInvest) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מיוחדות\x3c/span>\x3cstrong class="num">' + fmt(data.totalSpecial) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">שוטפות\x3c/span>\x3cstrong class="num">' + fmt(data.totalOngoing) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מתן הלוואה\x3c/span>\x3cstrong class="num">' + fmt(data.totalLoanGiven) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">תזרים נטו\x3c/span>\x3cstrong class="num" data-main-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" data-main-foot-end style="color:var(--success)">' + fmt(data.endBalance) + '\x3c/strong>\x3c/div>' +
-            '\x3c/div>' +
-          '\x3c/div>';
-        }
-      }
-
-      // ==================== SIMULATOR (ISOLATED) ====================
-      function renderSimulator() {
-        var m = appPayload.mainData;
-        var s = appPayload.simulatorData;
-        var novAdj = m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60;
-        var mainRes = computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
-        var simRes = computeSeries(s.startBalance, s.rows, novAdj, s.loans);
-
-        document.getElementById('simStartBalance').value = s.startBalance;
-        document.getElementById('simInvestPct').value = s.investPct;
-        document.getElementById('simInvestPctLabel').textContent = s.investPct + '%';
-        document.getElementById('simAutoSyncInvest').checked = !!s.autoSyncInvest;
-        document.getElementById('simAnnualReturn').value = s.annualReturn;
-        document.getElementById('simAnnualReturnLabel').textContent = s.annualReturn + '%';
-        document.getElementById('simHorizonYears').value = s.horizonYears;
-        document.getElementById('simHorizonYearsLabel').textContent = s.horizonYears + ' שנים';
-        document.getElementById('simPostJulyInvest').value = s.postJulyInvest;
-
-        var annualRate = (Number(s.annualReturn) || 0) / 100;
-        var monthlyRate = Math.pow(1 + annualRate, 1 / 12) - 1;
-        var years = Number(s.horizonYears) || 5;
-        var postMonthly = Number(s.postJulyInvest) || 0;
-        var totalMonths = simRes.rows.length + years * 12;
-
-        var portfolio = 0, principal = 0;
-        var points = [{ lbl: 'התחלה', val: 0, prin: 0 }];
-        for (var i = 0; i < totalMonths; i++) {
-          var c = i < simRes.rows.length ? (Number(simRes.rows[i].invest) || 0) : postMonthly;
-          principal += c;
-          portfolio = (portfolio + c) * (1 + monthlyRate);
-          if (i === simRes.rows.length - 1) points.push({ lbl: 'סוף תקופה', val: portfolio, prin: principal });
-          else if (i >= simRes.rows.length && (i - simRes.rows.length + 1) % 12 === 0) {
-            points.push({ lbl: '+' + Math.round((i - simRes.rows.length + 1) / 12) + 'ש׳', val: portfolio, prin: principal });
-          }
-        }
-
-        var bDiff = simRes.endBalance - mainRes.endBalance;
-        var iDiff = simRes.totalInvest - mainRes.totalInvest;
-        var eDiff = simRes.totalExpenses - mainRes.totalExpenses;
-
-        document.getElementById('simComparisonKpis').innerHTML =
-          kpiCard('יתרה בסימולטור', fmt(simRes.endBalance), '\x3cspan class="kpi-chip">מול הראשי: ' + fmtSigned(bDiff) + '\x3c/span>', bDiff >= 0 ? 'var(--success)' : 'var(--warning)') +
-          kpiCard('השקעה בסימולטור', fmt(simRes.totalInvest), '\x3cspan class="kpi-chip">מול הראשי: ' + fmtSigned(iDiff) + '\x3c/span>', 'var(--c2)') +
-          kpiCard('הוצאות בסימולטור', fmt(simRes.totalExpenses), '\x3cspan class="kpi-chip">מול הראשי: ' + fmtSigned(eDiff) + '\x3c/span>', 'var(--c3)') +
-          kpiCard('תיק בעוד ' + years + ' שנים', fmt(portfolio), '\x3cspan class="kpi-chip">רווח: ' + fmtSigned(portfolio - principal) + '\x3c/span>', 'var(--success)', true);
-
-        renderSimCompareChart(mainRes.rows, simRes.rows);
-        renderSimPortfolioChart(points, years, portfolio);
-        renderLoansSection('simulator');
-        renderSimTable(simRes);
-      }
-
-      function renderSimCompareChart(mainRows, simRows) {
-        var c = document.getElementById('simCompareChart');
-        var count = Math.max(mainRows.length, simRows.length);
-        if (!count) { c.innerHTML = ''; return; }
-        var cw = 480, ch = 210, pad = { t: 18, r: 18, b: 30, l: 50 };
-        var maxV = 5000, minV = 0;
-        mainRows.concat(simRows).forEach(function (r) { maxV = Math.max(maxV, r.endBalance); minV = Math.min(minV, r.endBalance); });
-        var xScale = function (i) { return pad.l + 12 + ((cw - pad.l - pad.r - 20) * i) / Math.max(1, count - 1); };
-        var yScale = function (v) { return pad.t + (ch - pad.t - pad.b) * (1 - (v - minV) / (maxV - minV || 1)); };
-
-        var svg = '';
-        for (var i = 0; i <= 3; i++) {
-          var v = minV + ((maxV - minV) * i) / 3;
-          var y = yScale(v);
-          svg += '\x3cline x1="' + pad.l + '" y1="' + y + '" x2="' + (cw - pad.r) + '" y2="' + y + '" stroke="var(--border)" stroke-dasharray="3 3"/>';
-          svg += '\x3ctext x="' + (pad.l - 8) + '" y="' + (y + 4) + '" text-anchor="end" fill="var(--muted)" font-size="12">' + Math.round(v / 1000) + 'k\x3c/text>';
-        }
-        svg += '\x3cpolyline fill="none" stroke="var(--c4)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4" points="' + mainRows.map(function (r, i) { return xScale(i) + ',' + yScale(r.endBalance); }).join(' ') + '"/>';
-        svg += '\x3cpolyline fill="none" stroke="var(--primary)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' + simRows.map(function (r, i) { return xScale(i) + ',' + yScale(r.endBalance); }).join(' ') + '"/>';
-        simRows.forEach(function (r, i) {
-          svg += '\x3ccircle cx="' + xScale(i) + '" cy="' + yScale(r.endBalance) + '" r="4" fill="var(--card)" stroke="var(--primary)" stroke-width="2.5"/>';
-          svg += '\x3ctext x="' + xScale(i) + '" y="' + (ch - 10) + '" text-anchor="middle" fill="var(--muted)" font-size="12">' + esc(r.month) + '\x3c/text>';
-        });
-        c.innerHTML = '\x3csvg viewBox="0 0 ' + cw + ' ' + ch + '" style="width:100%;height:auto;">' + svg + '\x3c/svg>';
-      }
-
-      function renderSimPortfolioChart(points, years, finalVal) {
-        document.getElementById('simPortfolioSubtitle').textContent = 'תחזית ל-' + years + ' שנים: ' + fmt(finalVal);
-        var c = document.getElementById('simPortfolioChart');
-        var cw = 480, ch = 210, pad = { t: 18, r: 18, b: 30, l: 54 };
-        var maxP = 10000;
-        points.forEach(function (p) { maxP = Math.max(maxP, p.val); });
-        var xs = pad.l + 14, xe = cw - pad.r - 8;
-        var xScale = function (i) { return xs + ((xe - xs) * i) / Math.max(1, points.length - 1); };
-        var yScale = function (v) { return pad.t + (ch - pad.t - pad.b) * (1 - v / maxP); };
-
-        var svg = '';
-        for (var i = 0; i <= 3; i++) {
-          var v = (maxP * i) / 3, y = yScale(v);
-          svg += '\x3cline x1="' + pad.l + '" y1="' + y + '" x2="' + (cw - pad.r) + '" y2="' + y + '" stroke="var(--border)" stroke-dasharray="3 3"/>';
-          svg += '\x3ctext x="' + (pad.l - 8) + '" y="' + (y + 4) + '" text-anchor="end" fill="var(--muted)" font-size="12">' + Math.round(v / 1000) + 'k\x3c/text>';
-        }
-        svg += '\x3cpolyline fill="none" stroke="var(--c2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3" points="' + points.map(function (p, i) { return xScale(i) + ',' + yScale(p.prin); }).join(' ') + '"/>';
-        svg += '\x3cpolyline fill="none" stroke="var(--success)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' + points.map(function (p, i) { return xScale(i) + ',' + yScale(p.val); }).join(' ') + '"/>';
-        points.forEach(function (p, i) {
-          svg += '\x3ccircle cx="' + xScale(i) + '" cy="' + yScale(p.val) + '" r="4" fill="var(--success)"/>';
-          svg += '\x3ctext x="' + xScale(i) + '" y="' + (ch - 10) + '" text-anchor="middle" fill="var(--muted)" font-size="12">' + esc(p.lbl) + '\x3c/text>';
-        });
-        c.innerHTML = '\x3csvg viewBox="0 0 ' + cw + ' ' + ch + '" style="width:100%;height:auto;">' + svg + '\x3c/svg>';
-      }
-
-      function renderSimTable(simRes) {
-        updateToggleAllNotesBtn('simulator', simRes.rows);
-        document.getElementById('simTableBody').innerHTML = simRes.rows.map(function (r, idx) {
-          var isOpen = isRowNotesExpanded('simulator', r, idx);
-          var endTitle = r.isManualEndBalance
-            ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
-            : 'חישוב אוטומטי — ניתן לערוך ידנית';
-          var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : '';
-          var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : '';
-          var rowHtml;
-          if (r.locked) {
-            rowHtml = '\x3ctr class="row-locked">' +
-              '\x3ctd class="nowrap" style="font-weight:700;">' + esc(r.month) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val">' + fmt(r.income) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);' : '') + '">' + (r.loanReturn > 0 ? '+' + fmt(r.loanReturn) : fmt(0)) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val">' + fmt(r.invest) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val">' + fmt(r.special) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val">' + fmt(r.ongoing) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);' : '') + '">' + fmt(r.loanGiven) + '\x3c/td>' +
-              '\x3ctd class="locked-cell-val" style="font-weight:700;color:var(--primary);">' + fmt(r.endBalance) + (r.isManualEndBalance ? ' \x3cspan class="muted" style="font-size:10px;">(ידני)\x3c/span>' : '') + '\x3c/td>' +
-              '\x3ctd>' + renderNotesPreviewCell('simulator', r, idx, isOpen) + '\x3c/td>' +
-              '\x3ctd style="text-align:center;">\x3cbutton type="button" class="btn row-lock-btn is-locked" data-sim-lock="' + idx + '" title="חודש נעול — לחץ לביטול נעילה" aria-label="בטל נעילת חודש">🔒\x3c/button>\x3c/td>' +
-              '\x3c/tr>';
-          } else {
-            rowHtml = '\x3ctr>' +
-              '\x3ctd>\x3cinput class="cell-input" style="text-align:right;font-weight:600;" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/>\x3c/td>' +
-              '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/td>' +
-              '\x3ctd>\x3cdiv>\x3cinput class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '" title="' + esc(retTitle) + '"/>' +
-                (r.linkedLoanReturn > 0 ? '\x3cspan class="loan-sub-pill" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '\x3c/span>' : '') +
-              '\x3c/div>\x3c/td>' +
-              '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/td>' +
-              '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/td>' +
-              '\x3ctd>\x3cinput class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/td>' +
-              '\x3ctd>\x3cdiv>\x3cinput class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '" title="' + esc(giveTitle) + '"/>' +
-                (r.linkedLoanGiven > 0 ? '\x3cspan class="loan-sub-pill" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '\x3c/span>' : '') +
-              '\x3c/div>\x3c/td>' +
-              '\x3ctd>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;color:var(--primary);min-width:70px;" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
-                (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-sim-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺\x3c/button>' : '') +
-              '\x3c/div>\x3c/td>' +
-              '\x3ctd>' + renderNotesPreviewCell('simulator', r, idx, isOpen) + '\x3c/td>' +
-              '\x3ctd style="text-align:center;">\x3cdiv class="row" style="flex-wrap:nowrap;justify-content:center;gap:4px;">' +
-                '\x3cbutton type="button" class="btn btn-outlined row-lock-btn" data-sim-lock="' + idx + '" title="נעל עריכת חודש" aria-label="נעל חודש">🔓\x3c/button>' +
-                '\x3cbutton type="button" class="btn" style="padding:3px 8px;" data-sim-del="' + idx + '" aria-label="מחק חודש">✕\x3c/button>' +
-              '\x3c/div>\x3c/td>' +
-              '\x3c/tr>';
-          }
-          if (isOpen) {
-            rowHtml += '\x3ctr class="notes-drawer-row' + (r.locked ? ' row-locked' : '') + '">\x3ctd colspan="10">\x3cdiv class="notes-drawer-grid">' + renderNotesEditors('simulator', r, idx) + '\x3c/div>\x3c/td>\x3c/tr>';
-          }
-          return rowHtml;
-        }).join('');
-
-        document.getElementById('simTableFoot').innerHTML =
-          '\x3ctr>\x3ctd>סה״כ סימולטור\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalIncome) + '\x3c/td>' +
-          '\x3ctd class="num nowrap" style="color:var(--c-loan-in);">' + fmt(simRes.totalLoanReturn) + '\x3c/td>' +
-          '\x3ctd class="num nowrap">' + fmt(simRes.totalInvest) +
-          '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalSpecial) + '\x3c/td>\x3ctd class="num nowrap">' + fmt(simRes.totalOngoing) + '\x3c/td>' +
-          '\x3ctd class="num nowrap" style="color:var(--c-loan-out);">' + fmt(simRes.totalLoanGiven) + '\x3c/td>' +
-          '\x3ctd class="num nowrap" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/td>\x3ctd colspan="2">\x3c/td>\x3c/tr>';
-
-        var simMobileList = document.getElementById('simMobileList');
-        if (simMobileList) {
-          simMobileList.innerHTML = simRes.rows.map(function (r, idx) {
-            var isOpen = isRowNotesExpanded('simulator', r, idx);
-            if (r.locked) {
-              var hasLoanVals = r.loanReturn > 0 || r.loanGiven > 0;
-              return '\x3cdiv class="m-row-card row-locked">' +
-                '\x3cdiv class="between">' +
-                  '\x3cdiv class="row" style="gap:6px;">\x3cstrong style="font-size:15px;">' + esc(r.month) + '\x3c/strong>\x3cspan class="note-tag">🔒 נעול\x3c/span>\x3c/div>' +
-                  '\x3cbutton type="button" class="btn row-lock-btn is-locked" data-sim-lock="' + idx + '" aria-label="בטל נעילת חודש">🔓 בטל נעילה\x3c/button>' +
-                '\x3c/div>' +
-                '\x3cdiv class="m-summary-strip" style="grid-template-columns:1fr;">' +
-                  '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה משוערת בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '\x3c/span>\x3cstrong class="num" style="color:var(--primary)">' + fmt(r.endBalance) + '\x3c/strong>\x3c/div>' +
-                '\x3c/div>' +
-                '\x3cdiv class="m-locked-grid">' +
-                  '\x3cdiv class="m-locked-stat">\x3cspan>הכנסות\x3c/span>\x3cstrong>' + fmt(r.income) + '\x3c/strong>\x3c/div>' +
-                  '\x3cdiv class="m-locked-stat">\x3cspan>השקעה\x3c/span>\x3cstrong>' + fmt(r.invest) + '\x3c/strong>\x3c/div>' +
-                  '\x3cdiv class="m-locked-stat">\x3cspan>מיוחדות\x3c/span>\x3cstrong>' + fmt(r.special) + '\x3c/strong>\x3c/div>' +
-                  '\x3cdiv class="m-locked-stat">\x3cspan>שוטפות\x3c/span>\x3cstrong>' + fmt(r.ongoing) + '\x3c/strong>\x3c/div>' +
-                  (hasLoanVals ? '\x3cdiv class="m-locked-stat">\x3cspan>החזר הלוואה\x3c/span>\x3cstrong style="color:var(--c-loan-in)">' + (r.loanReturn > 0 ? '+' : '') + fmt(r.loanReturn) + '\x3c/strong>\x3c/div>' +
-                    '\x3cdiv class="m-locked-stat">\x3cspan>מתן הלוואה\x3c/span>\x3cstrong style="color:var(--c-loan-out)">' + fmt(r.loanGiven) + '\x3c/strong>\x3c/div>' : '') +
-                '\x3c/div>' +
-                renderLockedNotesChips(r) +
-              '\x3c/div>';
-            }
-            return '\x3cdiv class="m-row-card">' +
-              '\x3cdiv class="m-row-head">' +
-                '\x3cinput class="m-month-input" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/>' +
-                '\x3cbutton type="button" class="btn btn-outlined row-lock-btn" style="padding:6px 10px;" data-sim-lock="' + idx + '" aria-label="נעל חודש">🔓\x3c/button>' +
-                '\x3cbutton type="button" class="btn" style="padding:6px 10px;" data-sim-del="' + idx + '" aria-label="מחק חודש">✕\x3c/button>' +
-              '\x3c/div>' +
-              '\x3cdiv class="m-summary-strip" style="grid-template-columns:1fr;">' +
-                '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">יתרה משוערת בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '\x3c/span>\x3cdiv class="row" style="flex-wrap:nowrap;gap:4px;">\x3cinput class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;color:var(--primary);" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '\x3cbutton type="button" class="btn btn-outlined end-balance-reset-btn" data-sim-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺\x3c/button>' : '') + '\x3c/div>\x3c/div>' +
-              '\x3c/div>' +
-              '\x3cdiv class="m-fields-grid">' +
-                '\x3cdiv class="m-field">\x3clabel class="m-field-label">הכנסות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה\x3c/label>' + (r.linkedLoanReturn > 0 ? '\x3cspan class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '\x3c/span>' : '') + '\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3clabel class="m-field-label">השקעה\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3clabel class="m-field-label">מיוחדות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3clabel class="m-field-label">שוטפות\x3c/label>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/>\x3c/div>' +
-                '\x3cdiv class="m-field">\x3cdiv class="between" style="gap:4px;">\x3clabel class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה\x3c/label>' + (r.linkedLoanGiven > 0 ? '\x3cspan class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '\x3c/span>' : '') + '\x3c/div>\x3cinput class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '"/>\x3c/div>' +
-              '\x3c/div>' +
-              renderMobileNotesBox('simulator', r, idx, isOpen) +
-            '\x3c/div>';
-          }).join('') +
-          '\x3cdiv class="m-totals-card">' +
-            '\x3cstrong>סה״כ סימולטור\x3c/strong>' +
-            '\x3cdiv class="m-totals-grid">' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">הכנסות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalIncome) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">החזר הלוואה\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalLoanReturn) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">השקעה\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalInvest) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מיוחדות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalSpecial) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">שוטפות\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalOngoing) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell">\x3cspan class="m-field-label">מתן הלוואה\x3c/span>\x3cstrong class="num">' + fmt(simRes.totalLoanGiven) + '\x3c/strong>\x3c/div>' +
-              '\x3cdiv class="m-summary-cell" style="grid-column:1 / -1;">\x3cspan class="m-field-label">יתרה סופית\x3c/span>\x3cstrong class="num" style="color:var(--primary)">' + fmt(simRes.endBalance) + '\x3c/strong>\x3c/div>' +
-            '\x3c/div>' +
-          '\x3c/div>';
-        }
-      }
-
-      function switchTab(name) {
-        activeTab = name;
-        document.getElementById('tabMainBtn').setAttribute('aria-selected', name === 'main' ? 'true' : 'false');
-        document.getElementById('tabSimBtn').setAttribute('aria-selected', name === 'simulator' ? 'true' : 'false');
-        document.getElementById('panel-main').classList.toggle('hidden', name !== 'main');
-        document.getElementById('panel-simulator').classList.toggle('hidden', name !== 'simulator');
-        updateUndoButton();
-        renderAll();
-      }
-      function getGeneralNoteDot(kind) {
-        if (kind === 'income') return 'var(--c1)';
-        if (kind === 'expense') return 'var(--c3)';
-        return 'var(--primary)';
-      }
-
-      function renderGeneralNotesSummary() {
-        ensureGeneralNotes(appPayload);
-        var gn = appPayload.generalNotes;
-        var summaryEl = document.getElementById('generalNotesSummary');
-        if (!summaryEl) return;
-        var pendingInc = 0, pendingExp = 0;
-        gn.items.forEach(function (it) {
-          var amt = Number(it.amount) || 0;
-          if (amt > 0) {
-            if (it.kind === 'income') pendingInc += amt;
-            else if (it.kind === 'expense') pendingExp += amt;
-          }
-        });
-        var pills = [];
-        if (pendingInc > 0) {
-          pills.push('\x3cspan class="note-tag">\x3cspan class="dot" style="width:7px;height:7px;background:var(--c1);">\x3c/span>הכנסות אפשריות: ~' + fmt(pendingInc) + '\x3c/span>');
-        }
-        if (pendingExp > 0) {
-          pills.push('\x3cspan class="note-tag">\x3cspan class="dot" style="width:7px;height:7px;background:var(--c3);">\x3c/span>הוצאות אפשריות: ~' + fmt(pendingExp) + '\x3c/span>');
-        }
-        if (gn.items.length > 0) {
-          pills.push('\x3cspan class="note-tag">' + gn.items.length + ' פריטים\x3c/span>');
-        } else if (gn.freeText && gn.freeText.trim()) {
-          pills.push('\x3cspan class="note-tag">יש הערה חופשית\x3c/span>');
-        }
-        summaryEl.innerHTML = pills.join('');
-      }
-
-      function renderGeneralNotes() {
-        ensureGeneralNotes(appPayload);
-        var gn = appPayload.generalNotes;
-        var body = document.getElementById('generalNotesBody');
-        var toggleBtn = document.getElementById('toggleGeneralNotesBtn');
-        var freeEl = document.getElementById('generalNotesFreeText');
-        var listEl = document.getElementById('generalNotesList');
-        if (!body || !toggleBtn || !freeEl || !listEl) return;
-
-        body.classList.toggle('hidden', !!gn.collapsed);
-        toggleBtn.textContent = gn.collapsed ? 'הצג ▾' : 'הסתר ▴';
-        if (document.activeElement !== freeEl) {
-          freeEl.value = gn.freeText || '';
-        }
-
-        renderGeneralNotesSummary();
-
-        if (!gn.items.length) {
-          listEl.innerHTML = '\x3cdiv class="gn-empty">אין עדיין פריטים ברשימה. אפשר להוסיף למעלה הכנסות או הוצאות שעדיין לא ידוע מתי יקרו (או אם בכלל), או לכתוב בהערות החופשיות למטה.\x3c/div>';
-          return;
-        }
-
-        listEl.innerHTML = gn.items.map(function (it, idx) {
-          var kind = it.kind || 'note';
-          var amt = (it.amount !== '' && it.amount != null) ? it.amount : '';
-          return '\x3cdiv class="gn-item" data-gn-idx="' + idx + '">' +
-            '\x3cspan class="dot gn-item-dot" style="background:' + getGeneralNoteDot(kind) + ';">\x3c/span>' +
-            '\x3cselect class="input gn-item-kind" data-gn-idx="' + idx + '" data-gn-field="kind" aria-label="סוג">' +
-              '\x3coption value="note"' + (kind === 'note' ? ' selected' : '') + '>הערה כללית\x3c/option>' +
-              '\x3coption value="income"' + (kind === 'income' ? ' selected' : '') + '>הכנסה אפשרית\x3c/option>' +
-              '\x3coption value="expense"' + (kind === 'expense' ? ' selected' : '') + '>הוצאה אפשרית\x3c/option>' +
-            '\x3c/select>' +
-            '\x3cinput class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..."/>' +
-            '\x3cinput class="input num gn-item-amount" type="number" inputmode="numeric" step="50" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + esc(amt) + '" placeholder="₪ אופציונלי"/>' +
-            '\x3cbutton type="button" class="btn gn-item-del" style="padding:6px 10px;" data-gn-del="' + idx + '" aria-label="מחק הערה">✕\x3c/button>' +
-          '\x3c/div>';
-        }).join('');
-      }
-
-      function renderAll() {
-        if (activeTab === 'main') renderMain();
-        else renderSimulator();
-        renderGeneralNotes();
-      }
-
-      document.getElementById('undoBtn').addEventListener('click', performUndo);
-      document.getElementById('refreshCloudBtn').addEventListener('click', refreshFromCloudBackground);
-      document.getElementById('tabMainBtn').addEventListener('click', function () { switchTab('main'); });
-      document.getElementById('tabSimBtn').addEventListener('click', function () { switchTab('simulator'); });
-
-      document.getElementById('addMainRowBtn').addEventListener('click', function () {
-        ensureMainInvestSettings(appPayload.mainData);
-        pushUndo('main', 'הוספת חודש');
-        appPayload.mainData.v2Rows.push({ id: 'r-' + Date.now(), month: 'חודש חדש', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' });
-        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-        renderMain();
-        persistState();
-      });
-      document.getElementById('toggleAllMainNotesBtn').addEventListener('click', function () {
-        toggleAllNotesForScope('main', appPayload.mainData.v2Rows);
-        renderMain();
-      });
-
-      function isCommentField(field) {
-        return field === 'incomeComment' || field === 'ongoingComment' || field === 'specialComment';
-      }
-
-      function refreshNotesPreviewInPlace(scope, row, idx) {
-        var key = getRowKey(row, idx);
-        var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
-        var linesHtml = NOTE_CATEGORIES.map(function (cat) {
-          var val = row[cat.field];
-          if (!val) return '';
-          return '\x3cdiv class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
-            '\x3cspan class="note-tag">\x3cspan class="dot" style="width:6px;height:6px;background:' + cat.dot + ';">\x3c/span>' + cat.short + '\x3c/span>' +
-            '\x3cspan class="note-text-preview">' + esc(val) + '\x3c/span>' +
-            '\x3c/div>';
-        }).filter(Boolean).join('');
-
-        var tbodyId = scope === 'main' ? 'mainTableBody' : 'simTableBody';
-        var tbody = document.getElementById(tbodyId);
-        if (tbody) {
-          var toggleBtn = tbody.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
-          if (toggleBtn && toggleBtn.parentElement) {
-            var wrap = toggleBtn.parentElement;
-            var existingList = wrap.querySelector('.notes-preview-list');
-            if (linesHtml) {
-              if (!existingList) {
-                existingList = document.createElement('div');
-                existingList.className = 'notes-preview-list';
-                wrap.insertBefore(existingList, toggleBtn);
-              }
-              existingList.innerHTML = linesHtml;
-            } else if (existingList) {
-              existingList.remove();
-            }
-          }
-        }
-
-        var mobileId = scope === 'main' ? 'mainMobileList' : 'simMobileList';
-        var mobile = document.getElementById(mobileId);
-        if (mobile) {
-          var mBtn = mobile.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
-          var box = mBtn && mBtn.closest ? mBtn.closest('.m-notes-box') : null;
-          if (box) {
-            var filledCount = NOTE_CATEGORIES.filter(function (cat) { return !!row[cat.field]; }).length;
-            var badge = box.querySelector('.note-tag');
-            if (badge) badge.textContent = filledCount > 0 ? (filledCount + ' הערות') : 'ללא הערות';
-          }
-        }
-      }
-
-      function updateMainInvestRowInPlace(idx, pct, activeSliderEl) {
-        var m = ensureMainInvestSettings(appPayload.mainData);
-        var data = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60, m.v2Loans);
-        renderMainSummaryVisuals(data);
-
-        var row = data.rows[idx];
-        var containers = [document.getElementById('mainTableBody'), document.getElementById('mainMobileList')];
-        containers.forEach(function (c) {
-          if (!c) return;
-          if (row) {
-            var invInp = c.querySelector('[data-idx="' + idx + '"][data-field="invest"]');
-            if (invInp) invInp.value = row.invest;
-            var pctLbl = c.querySelector('[data-invest-pct-label="' + idx + '"]');
-            if (pctLbl) pctLbl.textContent = pct + '%';
-            var otherSlider = c.querySelector('[data-main-invest-slider="' + idx + '"]');
-            if (otherSlider && otherSlider !== activeSliderEl) otherSlider.value = pct;
-          }
-          data.rows.forEach(function (r, rIdx) {
-            var netCell = c.querySelector('[data-net-cell="' + rIdx + '"]');
-            if (netCell) {
-              netCell.textContent = (r.net >= 0 ? '+' : '') + fmt(r.net);
-              netCell.style.color = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
-            }
-            var endInp = c.querySelector('[data-idx="' + rIdx + '"][data-field="endBalance"]');
-            if (endInp) endInp.value = r.endBalance;
-          });
-        });
-
-        var totalNet = data.totalIncome + data.totalLoanReturn - data.totalOutflows;
-        var totalNetCol = totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
-        document.querySelectorAll('[data-main-foot-invest]').forEach(function (el) { el.textContent = fmt(data.totalInvest); });
-        document.querySelectorAll('[data-main-foot-net]').forEach(function (el) {
-          el.textContent = (totalNet >= 0 ? '+' : '') + fmt(totalNet);
-          el.style.color = totalNetCol;
-        });
-        document.querySelectorAll('[data-main-foot-end]').forEach(function (el) { el.textContent = fmt(data.endBalance); });
-      }
-
-      function handleMainInput(e) {
-        var el = e.target;
-        if (!el || el.dataset.mainInvestSlider == null) return;
-        var idx = Number(el.dataset.mainInvestSlider);
-        var row = appPayload.mainData.v2Rows[idx];
-        if (!row || row.locked) return;
-        if (!mainSliderUndoSnapshot) {
-          mainSliderUndoSnapshot = {
-            snapshot: clone(appPayload.mainData),
-            generalNotes: clone(appPayload.generalNotes),
-            label: 'אחוז הפרשה להשקעה'
-          };
-        }
-        var pct = Math.min(100, Math.max(0, Number(el.value) || 0));
-        row.investPct = pct;
-        row.invest = Math.round((Number(row.income) || 0) * (pct / 100));
-        updateMainInvestRowInPlace(idx, pct, el);
-      }
-
-      function handleMainChange(e) {
-        var el = e.target;
-        if (!el) return;
-        if (el.dataset.mainInvestSlider != null) {
-          var sIdx = Number(el.dataset.mainInvestSlider);
-          var sRow = appPayload.mainData.v2Rows[sIdx];
-          if (!sRow || sRow.locked) return;
-          var pct = Math.min(100, Math.max(0, Number(el.value) || 0));
-          if (mainSliderUndoSnapshot) {
-            undoStacks.main.push(mainSliderUndoSnapshot);
-            if (undoStacks.main.length > 50) undoStacks.main.shift();
-            mainSliderUndoSnapshot = null;
-            updateUndoButton();
-          } else {
-            pushUndo('main', 'אחוז הפרשה להשקעה');
-            sRow.investPct = pct;
-            sRow.invest = Math.round((Number(sRow.income) || 0) * (pct / 100));
-          }
-          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-          renderMain();
-          persistState();
-          return;
-        }
-        if (el.dataset.field == null) return;
-        var idx = Number(el.dataset.idx);
-        var field = el.dataset.field;
-        var row = appPayload.mainData.v2Rows[idx];
-        if (!row || row.locked) return;
-        ensureMainInvestSettings(appPayload.mainData);
-        pushUndo('main', 'עריכה');
-        if (field === 'month') row.month = el.value;
-        else if (isCommentField(field)) {
-          row[field] = el.value;
-          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-          refreshNotesPreviewInPlace('main', row, idx);
-          persistState();
-          return;
-        } else if (field === 'endBalance') {
-          var rawEnd = String(el.value).trim();
-          if (rawEnd === '') delete row.manualEndBalance;
-          else row.manualEndBalance = Number(rawEnd) || 0;
-        } else if (field === 'loanReturn' || field === 'loanGiven') {
-          var loanMaps = buildLoanMaps(appPayload.mainData.v2Loans);
-          var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
-          row[field] = (Number(el.value) || 0) - linkedVal;
-        } else {
-          var numVal = Number(el.value) || 0;
-          row[field] = numVal;
-          if (field === 'income') {
-            row.investPct = getRowInvestPct(row);
-            row.invest = Math.round(numVal * (row.investPct / 100));
-          } else if (field === 'invest') {
-            var inc = Number(row.income) || 0;
-            row.investPct = inc > 0 ? Math.min(100, Math.max(0, Math.round((numVal / inc) * 100))) : 0;
-          }
-        }
-        var refocus = captureFocusedField();
-        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-        renderMain();
-        restoreFocusedField(refocus);
-        persistState();
-      }
-      function handleMainClick(e) {
-        var toggleEl = e.target.closest ? e.target.closest('[data-toggle-notes="main"]') : null;
-        if (toggleEl) {
-          var key = toggleEl.dataset.rowKey;
-          var focusField = toggleEl.dataset.focusField;
-          var rowIdx = toggleEl.dataset.rowIdx;
-          if (focusField) expandedNotes.main[key] = true;
-          else expandedNotes.main[key] = !expandedNotes.main[key];
-          renderMain();
-          if (focusField && rowIdx != null) {
-            var container = toggleEl.closest('#mainTableBody, #mainMobileList') || document.getElementById('mainTableBody');
-            var target = container && container.querySelector('[data-idx="' + rowIdx + '"][data-field="' + focusField + '"]');
-            if (target && typeof target.focus === 'function') target.focus();
-          }
-          return;
-        }
-        var btn = e.target.closest ? e.target.closest('button') : e.target;
-        if (!btn) return;
-        if (btn.dataset.mainLock != null) {
-          var lIdx = Number(btn.dataset.mainLock);
-          var lRow = appPayload.mainData.v2Rows[lIdx];
-          if (!lRow) return;
-          pushUndo('main', lRow.locked ? 'ביטול נעילת חודש' : 'נעילת חודש');
-          lRow.locked = !lRow.locked;
-          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-          renderMain();
-          persistState();
-        } else if (btn.dataset.mainMode != null) {
-          var i = Number(btn.dataset.mainMode);
-          if (!appPayload.mainData.v2Rows[i] || appPayload.mainData.v2Rows[i].locked) return;
-          pushUndo('main', 'שינוי מצב');
-          appPayload.mainData.v2Rows[i].ongoing = Number(appPayload.mainData.v2Rows[i].ongoing) === 3200 ? 1600 : 3200;
-          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-          renderMain();
-          persistState();
-        } else if (btn.dataset.mainResetEnd != null) {
-          var rIdx = Number(btn.dataset.mainResetEnd);
-          if (!appPayload.mainData.v2Rows[rIdx] || appPayload.mainData.v2Rows[rIdx].locked) return;
-          pushUndo('main', 'איפוס יתרת סוף חודש לאוטומטי');
-          delete appPayload.mainData.v2Rows[rIdx].manualEndBalance;
-          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-          renderMain();
-          persistState();
-        } else if (btn.dataset.mainDel != null) {
-          var d = Number(btn.dataset.mainDel);
-          if (!appPayload.mainData.v2Rows[d] || appPayload.mainData.v2Rows[d].locked) return;
-          pushUndo('main', 'מחיקה');
-          var removed = appPayload.mainData.v2Rows.splice(d, 1)[0];
-          if (removed) {
-            delete expandedNotes.main[getRowKey(removed, d)];
-            (appPayload.mainData.v2Loans || []).forEach(function (loan) {
-              if (loan.giveMonthId === removed.id) loan.giveMonthId = '';
-              if (loan.returnMonthId === removed.id) loan.returnMonthId = '';
-            });
-          }
-          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-          renderMain();
-          persistState();
-        }
-      }
-      // Delegated table events for Main (desktop + mobile)
-      document.getElementById('mainTableBody').addEventListener('input', handleMainInput);
-      document.getElementById('mainTableBody').addEventListener('change', handleMainChange);
-      document.getElementById('mainTableBody').addEventListener('click', handleMainClick);
-      document.getElementById('mainMobileList').addEventListener('input', handleMainInput);
-      document.getElementById('mainMobileList').addEventListener('change', handleMainChange);
-      document.getElementById('mainMobileList').addEventListener('click', handleMainClick);
-
-      // Simulator controls (strictly isolated)
-      document.getElementById('syncSimFromMainBtn').addEventListener('click', function () {
-        pushUndo('simulator', 'איפוס לדף הראשי');
-        appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-        expandedNotes.simulator = {};
-        renderSimulator();
-        persistState();
-      });
-      document.getElementById('simStartBalance').addEventListener('change', function (e) {
-        pushUndo('simulator', 'יתרת פתיחה בסימולטור');
-        appPayload.simulatorData.startBalance = Number(e.target.value) || 0;
-        renderSimulator();
-        persistState();
-      });
-      document.getElementById('simInvestPct').addEventListener('input', function (e) {
-        var pct = Number(e.target.value);
-        appPayload.simulatorData.investPct = pct;
-        document.getElementById('simInvestPctLabel').textContent = pct + '%';
-        if (appPayload.simulatorData.autoSyncInvest) {
-          appPayload.simulatorData.rows.forEach(function (r, idx) {
-            if (idx >= 4 && !r.locked) r.invest = Math.round((Number(r.income) || 0) * (pct / 100));
-          });
-          renderSimulator();
-        }
-      });
-      document.getElementById('simInvestPct').addEventListener('change', persistState);
-      document.getElementById('simAutoSyncInvest').addEventListener('change', function (e) {
-        pushUndo('simulator', 'סנכרון השקעה');
-        appPayload.simulatorData.autoSyncInvest = e.target.checked;
-        if (e.target.checked) {
-          var pct = appPayload.simulatorData.investPct / 100;
-          appPayload.simulatorData.rows.forEach(function (r, idx) {
-            if (idx >= 4 && !r.locked) r.invest = Math.round((Number(r.income) || 0) * pct);
-          });
-        }
-        renderSimulator();
-        persistState();
-      });
-      document.getElementById('simSoloBtn').addEventListener('click', function () {
-        pushUndo('simulator', 'מצב לבד');
-        appPayload.simulatorData.rows.forEach(function (r, idx) { if (idx >= 4 && !r.locked) r.ongoing = 1600; });
-        renderSimulator();
-        persistState();
-      });
-      document.getElementById('simLironBtn').addEventListener('click', function () {
-        pushUndo('simulator', 'מצב עם לירון');
-        appPayload.simulatorData.rows.forEach(function (r, idx) { if (idx >= 4 && !r.locked) r.ongoing = 3200; });
-        renderSimulator();
-        persistState();
-      });
-      document.getElementById('simAnnualReturn').addEventListener('input', function (e) {
-        appPayload.simulatorData.annualReturn = Number(e.target.value);
-        renderSimulator();
-      });
-      document.getElementById('simAnnualReturn').addEventListener('change', persistState);
-      document.getElementById('simHorizonYears').addEventListener('input', function (e) {
-        appPayload.simulatorData.horizonYears = Number(e.target.value);
-        renderSimulator();
-      });
-      document.getElementById('simHorizonYears').addEventListener('change', persistState);
-      document.getElementById('simPostJulyInvest').addEventListener('change', function (e) {
-        pushUndo('simulator', 'הפקדה אחרי יולי');
-        appPayload.simulatorData.postJulyInvest = Number(e.target.value) || 0;
-        renderSimulator();
-        persistState();
-      });
-      document.getElementById('addSimRowBtn').addEventListener('click', function () {
-        pushUndo('simulator', 'הוספה לסימולטור');
-        appPayload.simulatorData.rows.push({ id: 'sim-' + Date.now(), month: 'חודש מדומה', income: 8000, invest: Math.round(8000 * (appPayload.simulatorData.investPct / 100)), special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' });
-        renderSimulator();
-        persistState();
-      });
-      document.getElementById('toggleAllSimNotesBtn').addEventListener('click', function () {
-        toggleAllNotesForScope('simulator', appPayload.simulatorData.rows);
-        renderSimulator();
-      });
-
-      function handleSimChange(e) {
-        var el = e.target;
-        if (!el || el.dataset.simField == null) return;
-        var idx = Number(el.dataset.simIdx);
-        var field = el.dataset.simField;
-        var row = appPayload.simulatorData.rows[idx];
-        if (!row || row.locked) return;
-        pushUndo('simulator', 'עריכה בסימולטור');
-        if (field === 'month') row.month = el.value;
-        else if (isCommentField(field)) {
-          row[field] = el.value;
-          refreshNotesPreviewInPlace('simulator', row, idx);
-          persistState();
-          return;
-        } else if (field === 'endBalance') {
-          var rawEnd = String(el.value).trim();
-          if (rawEnd === '') delete row.manualEndBalance;
-          else row.manualEndBalance = Number(rawEnd) || 0;
-        } else if (field === 'loanReturn' || field === 'loanGiven') {
-          var loanMaps = buildLoanMaps(appPayload.simulatorData.loans);
-          var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
-          row[field] = (Number(el.value) || 0) - linkedVal;
-        } else {
-          var v = Number(el.value) || 0;
-          row[field] = v;
-          if (field === 'income' && appPayload.simulatorData.autoSyncInvest && idx >= 4) {
-            row.invest = Math.round(v * (appPayload.simulatorData.investPct / 100));
-          }
-        }
-        var refocus = captureFocusedField();
-        renderSimulator();
-        restoreFocusedField(refocus);
-        persistState();
-      }
-      function handleSimClick(e) {
-        var toggleEl = e.target.closest ? e.target.closest('[data-toggle-notes="simulator"]') : null;
-        if (toggleEl) {
-          var key = toggleEl.dataset.rowKey;
-          var focusField = toggleEl.dataset.focusField;
-          var rowIdx = toggleEl.dataset.rowIdx;
-          if (focusField) expandedNotes.simulator[key] = true;
-          else expandedNotes.simulator[key] = !expandedNotes.simulator[key];
-          renderSimulator();
-          if (focusField && rowIdx != null) {
-            var container = toggleEl.closest('#simTableBody, #simMobileList') || document.getElementById('simTableBody');
-            var target = container && container.querySelector('[data-sim-idx="' + rowIdx + '"][data-sim-field="' + focusField + '"]');
-            if (target && typeof target.focus === 'function') target.focus();
-          }
-          return;
-        }
-        var btn = e.target.closest ? e.target.closest('button') : e.target;
-        if (!btn) return;
-        if (btn.dataset.simLock != null) {
-          var lIdx = Number(btn.dataset.simLock);
-          var lRow = appPayload.simulatorData.rows[lIdx];
-          if (!lRow) return;
-          pushUndo('simulator', lRow.locked ? 'ביטול נעילת חודש בסימולטור' : 'נעילת חודש בסימולטור');
-          lRow.locked = !lRow.locked;
-          renderSimulator();
-          persistState();
-          return;
-        }
-        if (btn.dataset.simResetEnd != null) {
-          var rIdx = Number(btn.dataset.simResetEnd);
-          if (!appPayload.simulatorData.rows[rIdx] || appPayload.simulatorData.rows[rIdx].locked) return;
-          pushUndo('simulator', 'איפוס יתרה משוערת לאוטומטי');
-          delete appPayload.simulatorData.rows[rIdx].manualEndBalance;
-          renderSimulator();
-          persistState();
-          return;
-        }
-        if (btn.dataset.simDel == null) return;
-        var idx = Number(btn.dataset.simDel);
-        if (!appPayload.simulatorData.rows[idx] || appPayload.simulatorData.rows[idx].locked) return;
-        pushUndo('simulator', 'מחיקה בסימולטור');
-        var removed = appPayload.simulatorData.rows.splice(idx, 1)[0];
-        if (removed) {
-          delete expandedNotes.simulator[getRowKey(removed, idx)];
-          (appPayload.simulatorData.loans || []).forEach(function (loan) {
-            if (loan.giveMonthId === removed.id) loan.giveMonthId = '';
-            if (loan.returnMonthId === removed.id) loan.returnMonthId = '';
-          });
-        }
-        renderSimulator();
-        persistState();
-      }
-      document.getElementById('simTableBody').addEventListener('change', handleSimChange);
-      document.getElementById('simTableBody').addEventListener('click', handleSimClick);
-      document.getElementById('simMobileList').addEventListener('change', handleSimChange);
-      document.getElementById('simMobileList').addEventListener('click', handleSimClick);
-
-      // ==================== LOANS MANAGER (MAIN & SIMULATOR) ====================
-      function getLoanCtx(scope) {
-        ensureMainInvestSettings(appPayload.mainData);
-        ensureGeneralNotes(appPayload);
-        if (scope === 'main') {
-          return {
-            scope: 'main',
-            prefix: 'main',
-            rows: appPayload.mainData.v2Rows,
-            loans: appPayload.mainData.v2Loans,
-            isCollapsed: function () { return !!appPayload.mainData.v2LoansCollapsed; },
-            setCollapsed: function (val) { appPayload.mainData.v2LoansCollapsed = !!val; }
-          };
-        }
-        return {
-          scope: 'simulator',
-          prefix: 'sim',
-          rows: appPayload.simulatorData.rows,
-          loans: appPayload.simulatorData.loans,
-          isCollapsed: function () { return !!appPayload.simulatorData.loansCollapsed; },
-          setCollapsed: function (val) { appPayload.simulatorData.loansCollapsed = !!val; }
-        };
-      }
-
-      function buildMonthOptionsHtml(rows, selectedId, includeNone, noneLabel, allowSelectedEvenIfLocked) {
-        var html = '';
-        if (includeNone) {
-          html += '\x3coption value=""' + (!selectedId ? ' selected' : '') + '>' + esc(noneLabel || 'ללא ניכוי מחודש') + '\x3c/option>';
-        }
-        rows.forEach(function (r) {
-          var isSel = selectedId && r.id === selectedId;
-          var dis = (r.locked && !(allowSelectedEvenIfLocked && isSel)) ? ' disabled' : '';
-          html += '\x3coption value="' + esc(r.id) + '"' + (isSel ? ' selected' : '') + dis + '>' + esc(r.month) + (r.locked ? ' (נעול)' : '') + '\x3c/option>';
-        });
-        return html;
-      }
-
-      function renderLoansSection(scope) {
-        var ctx = getLoanCtx(scope);
-        var p = ctx.prefix;
-        var body = document.getElementById(p + 'LoansBody');
-        var toggleBtn = document.getElementById(p === 'main' ? 'toggleMainLoansBtn' : 'toggleSimLoansBtn');
-        var summaryEl = document.getElementById(p + 'LoansSummary');
-        var listEl = document.getElementById(p + 'LoansList');
-        var giveSel = document.getElementById(p + 'LoanNewGiveMonth');
-        var retSel = document.getElementById(p + 'LoanNewReturnMonth');
-        if (!body || !toggleBtn || !summaryEl || !listEl || !giveSel || !retSel) return;
-
-        var collapsed = ctx.isCollapsed();
-        body.classList.toggle('hidden', collapsed);
-        toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
-
-        var totalAmt = 0;
-        ctx.loans.forEach(function (it) { totalAmt += Math.max(0, Number(it.amount) || 0); });
-        var pills = [];
-        if (ctx.loans.length > 0) {
-          pills.push('\x3cspan class="note-tag" style="color:var(--c-loan-in);">סה״כ החזרים צפויים: ' + fmt(totalAmt) + '\x3c/span>');
-          pills.push('\x3cspan class="note-tag">' + ctx.loans.length + ' הלוואות\x3c/span>');
-        }
-        summaryEl.innerHTML = pills.join('');
-
-        var rowMap = {};
-        var unlockedRows = [];
-        ctx.rows.forEach(function (r) {
-          rowMap[r.id] = r;
-          if (!r.locked) unlockedRows.push(r);
-        });
-
-        var curGive = giveSel.value;
-        var giveValid = curGive === '' || (rowMap[curGive] && !rowMap[curGive].locked);
-        if (!giveValid) curGive = '';
-        giveSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curGive, true, 'ללא ניכוי מחודש (כבר ירד)', false);
-
-        var curRet = retSel.value;
-        var retValid = curRet && rowMap[curRet] && !rowMap[curRet].locked;
-        if (!retValid) {
-          curRet = unlockedRows.length ? unlockedRows[Math.min(1, unlockedRows.length - 1)].id : '';
-        }
-        retSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curRet, false, '', false);
-
-        if (!ctx.loans.length) {
-          listEl.innerHTML = '\x3cdiv class="gn-empty">אין עדיין הלוואות. הזן סכום למעלה, בחר מתי תינתן ובאיזה חודש תחזור — וקטגוריית "החזר הלוואה" (ו"מתן הלוואה") תתעדכן אוטומטית.</div>';
-          return;
-        }
-
-        listEl.innerHTML = ctx.loans.map(function (loan, idx) {
-          var gRow = loan.giveMonthId ? rowMap[loan.giveMonthId] : null;
-          var rRow = loan.returnMonthId ? rowMap[loan.returnMonthId] : null;
-          var isRefLocked = (gRow && gRow.locked) || (rRow && rRow.locked);
-          var disAttr = isRefLocked ? ' disabled' : '';
-          return '\x3cdiv class="loan-item" data-loan-item="' + idx + '">' +
-            '\x3cspan class="dot" style="background:' + (isRefLocked ? 'var(--muted)' : 'var(--c-loan-in)') + ';">\x3c/span>' +
-            '\x3cinput class="input num" type="number" inputmode="numeric" step="50" min="0" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + esc(loan.amount) + '" placeholder="סכום ₪" title="סכום הלוואה"' + disAttr + '/>' +
-            '\x3cinput class="input loan-item-note" type="text" data-loan-idx="' + idx + '" data-loan-field="note" value="' + esc(loan.note || '') + '" placeholder="תיאור (למי / על מה)"' + disAttr + '/>' +
-            '\x3cselect class="input loan-item-give" data-loan-idx="' + idx + '" data-loan-field="giveMonthId" aria-label="חודש מתן הלוואה"' + disAttr + '>' +
-              buildMonthOptionsHtml(ctx.rows, loan.giveMonthId || '', true, 'ללא ניכוי מחודש', true) +
-            '\x3c/select>' +
-            '\x3cselect class="input loan-item-return" data-loan-idx="' + idx + '" data-loan-field="returnMonthId" aria-label="חודש החזר הלוואה"' + disAttr + '>' +
-              buildMonthOptionsHtml(ctx.rows, loan.returnMonthId || '', !loan.returnMonthId || !rRow, 'בחר חודש החזרה...', true) +
-            '\x3c/select>' +
-            (isRefLocked
-              ? '\x3cspan class="note-tag" title="אחד החודשים המקושרים נעול">🔒 נעול\x3c/span>'
-              : '\x3cbutton type="button" class="btn" style="padding:6px 10px;" data-loan-del="' + idx + '" aria-label="מחק הלוואה">✕\x3c/button>') +
-          '\x3c/div>';
-        }).join('');
-      }
-
-      function addLoanFromForm(scope) {
-        var ctx = getLoanCtx(scope);
-        var p = ctx.prefix;
-        var amtEl = document.getElementById(p + 'LoanNewAmount');
-        var noteEl = document.getElementById(p + 'LoanNewNote');
-        var giveEl = document.getElementById(p + 'LoanNewGiveMonth');
-        var retEl = document.getElementById(p + 'LoanNewReturnMonth');
-        var amount = Number(amtEl.value) || 0;
-        var returnMonthId = retEl.value;
-        var giveMonthId = giveEl.value || '';
-        if (amount <= 0) { amtEl.focus(); return; }
-        if (!returnMonthId) { retEl.focus(); return; }
-        var rowMap = {};
-        ctx.rows.forEach(function (r) { rowMap[r.id] = r; });
-        if ((giveMonthId && rowMap[giveMonthId] && rowMap[giveMonthId].locked) || (rowMap[returnMonthId] && rowMap[returnMonthId].locked)) {
-          return;
-        }
-        pushUndo(scope, 'הוספת הלוואה');
-        ctx.loans.push({
-          id: 'loan-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-          amount: amount,
-          note: noteEl.value.trim(),
-          giveMonthId: giveMonthId,
-          returnMonthId: returnMonthId
-        });
-        amtEl.value = '';
-        noteEl.value = '';
-        if (scope === 'main') {
-          appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-          renderMain();
-        } else {
-          renderSimulator();
-        }
-        persistState();
-      }
-
-      function setupLoanScopeHandlers(scope) {
-        var ctx = getLoanCtx(scope);
-        var p = ctx.prefix;
-        var toggleBtnId = p === 'main' ? 'toggleMainLoansBtn' : 'toggleSimLoansBtn';
-        var addBtnId = p + 'LoanAddBtn';
-        var amtEl = document.getElementById(p + 'LoanNewAmount');
-        var noteEl = document.getElementById(p + 'LoanNewNote');
-        var giveEl = document.getElementById(p + 'LoanNewGiveMonth');
-        var retEl = document.getElementById(p + 'LoanNewReturnMonth');
-        var listEl = document.getElementById(p + 'LoansList');
-
-        document.getElementById(toggleBtnId).addEventListener('click', function () {
-          var c = getLoanCtx(scope);
-          c.setCollapsed(!c.isCollapsed());
-          renderLoansSection(scope);
-          persistState();
-        });
-
-        giveEl.addEventListener('change', function () {
-          if (!giveEl.value) return;
-          if (retEl.value === giveEl.value) {
-            var c = getLoanCtx(scope);
-            var gIdx = -1;
-            for (var i = 0; i < c.rows.length; i++) {
-              if (c.rows[i].id === giveEl.value) { gIdx = i; break; }
-            }
-            if (gIdx >= 0) {
-              for (var j = gIdx + 1; j < c.rows.length; j++) {
-                if (!c.rows[j].locked) { retEl.value = c.rows[j].id; break; }
-              }
-            }
-          }
-        });
-
-        document.getElementById(addBtnId).addEventListener('click', function () { addLoanFromForm(scope); });
-        amtEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(scope); } });
-        noteEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(scope); } });
-
-        listEl.addEventListener('change', function (e) {
-          var el = e.target;
-          if (!el || el.dataset.loanField == null) return;
-          var c = getLoanCtx(scope);
-          var idx = Number(el.dataset.loanIdx);
-          var field = el.dataset.loanField;
-          var loan = c.loans[idx];
-          if (!loan) return;
-          var rowMap = {};
-          c.rows.forEach(function (r) { rowMap[r.id] = r; });
-          if ((loan.giveMonthId && rowMap[loan.giveMonthId] && rowMap[loan.giveMonthId].locked) ||
-              (loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked)) {
-            renderLoansSection(scope);
-            return;
-          }
-          if ((field === 'giveMonthId' || field === 'returnMonthId') && el.value && rowMap[el.value] && rowMap[el.value].locked) {
-            renderLoansSection(scope);
-            return;
-          }
-          pushUndo(scope, 'עריכת הלוואה');
-          if (field === 'amount') loan.amount = Math.max(0, Number(el.value) || 0);
-          else if (field === 'note') loan.note = el.value;
-          else if (field === 'giveMonthId') loan.giveMonthId = el.value || '';
-          else if (field === 'returnMonthId') loan.returnMonthId = el.value || '';
-          if (scope === 'main') {
-            appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-            renderMain();
-          } else {
-            renderSimulator();
-          }
-          persistState();
-        });
-
-        listEl.addEventListener('click', function (e) {
-          var btn = e.target.closest ? e.target.closest('[data-loan-del]') : null;
-          if (!btn) return;
-          var c = getLoanCtx(scope);
-          var idx = Number(btn.dataset.loanDel);
-          var loan = c.loans[idx];
-          if (!loan) return;
-          var rowMap = {};
-          c.rows.forEach(function (r) { rowMap[r.id] = r; });
-          if ((loan.giveMonthId && rowMap[loan.giveMonthId] && rowMap[loan.giveMonthId].locked) ||
-              (loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked)) {
-            return;
-          }
-          pushUndo(scope, 'מחיקת הלוואה');
-          c.loans.splice(idx, 1);
-          if (scope === 'main') {
-            appPayload.simulatorData = createDefaultSimulatorFromMain(appPayload.mainData);
-            renderMain();
-          } else {
-            renderSimulator();
-          }
-          persistState();
-        });
-      }
-
-      setupLoanScopeHandlers('main');
-      setupLoanScopeHandlers('simulator');
-
-      // General Notes controls (site-wide)
-      document.getElementById('toggleGeneralNotesBtn').addEventListener('click', function () {
-        ensureGeneralNotes(appPayload);
-        appPayload.generalNotes.collapsed = !appPayload.generalNotes.collapsed;
-        renderGeneralNotes();
-        persistState();
-      });
-
-      function addGeneralNoteFromInputs() {
-        ensureGeneralNotes(appPayload);
-        var kindEl = document.getElementById('gnNewKind');
-        var textEl = document.getElementById('gnNewText');
-        var amountEl = document.getElementById('gnNewAmount');
-        var text = textEl.value.trim();
-        var rawAmt = amountEl.value.trim();
-        if (!text && !rawAmt) {
-          textEl.focus();
-          return;
-        }
-        pushUndo(activeTab, 'הוספת הערה כללית');
-        appPayload.generalNotes.items.push({
-          id: 'gn-' + Date.now(),
-          kind: kindEl.value || 'note',
-          text: text,
-          amount: rawAmt === '' ? '' : (Number(rawAmt) || 0)
-        });
-        textEl.value = '';
-        amountEl.value = '';
-        renderGeneralNotes();
-        persistState();
-        textEl.focus();
-      }
-
-      document.getElementById('gnAddBtn').addEventListener('click', addGeneralNoteFromInputs);
-      document.getElementById('gnNewText').addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); addGeneralNoteFromInputs(); }
-      });
-      document.getElementById('gnNewAmount').addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); addGeneralNoteFromInputs(); }
-      });
-
-      document.getElementById('generalNotesList').addEventListener('change', function (e) {
-        var el = e.target;
-        if (!el || el.dataset.gnField == null) return;
-        ensureGeneralNotes(appPayload);
-        var idx = Number(el.dataset.gnIdx);
-        var field = el.dataset.gnField;
-        var item = appPayload.generalNotes.items[idx];
-        if (!item) return;
-        pushUndo(activeTab, 'עריכת הערה כללית');
-        if (field === 'kind') {
-          item.kind = el.value;
-          var rowEl = el.closest ? el.closest('.gn-item') : null;
-          var dotEl = rowEl ? rowEl.querySelector('.gn-item-dot') : null;
-          if (dotEl) dotEl.style.background = getGeneralNoteDot(item.kind);
-        } else if (field === 'text') {
-          item.text = el.value;
-        } else if (field === 'amount') {
-          var trimmed = String(el.value).trim();
-          item.amount = trimmed === '' ? '' : (Number(trimmed) || 0);
-        }
-        renderGeneralNotesSummary();
-        persistState();
-      });
-
-      document.getElementById('generalNotesList').addEventListener('click', function (e) {
-        var btn = e.target.closest ? e.target.closest('[data-gn-del]') : null;
-        if (!btn) return;
-        ensureGeneralNotes(appPayload);
-        var idx = Number(btn.dataset.gnDel);
-        pushUndo(activeTab, 'מחיקת הערה כללית');
-        appPayload.generalNotes.items.splice(idx, 1);
-        renderGeneralNotes();
-        persistState();
-      });
-
-      document.getElementById('generalNotesFreeText').addEventListener('change', function (e) {
-        ensureGeneralNotes(appPayload);
-        pushUndo(activeTab, 'עריכת הערות חופשיות');
-        appPayload.generalNotes.freeText = e.target.value;
-        renderGeneralNotesSummary();
-        persistState();
-      });
-
-      // Cloud modal & export
-      document.getElementById('cloudModalBtn').addEventListener('click', function () {
-        document.getElementById('cloudSyncUrlInput').value = getCloudUrl();
-        document.getElementById('cloudModal').classList.remove('hidden');
-      });
-      document.getElementById('closeCloudModalBtn').addEventListener('click', function () {
-        document.getElementById('cloudModal').classList.add('hidden');
-      });
-      document.getElementById('saveCloudUrlBtn').addEventListener('click', function () {
-        var val = document.getElementById('cloudSyncUrlInput').value.trim();
-        if (val) safeLocSet(CLOUD_URL_KEY, val); else safeLocDel(CLOUD_URL_KEY);
-        document.getElementById('cloudModal').classList.add('hidden');
-        persistState();
-      });
-      document.getElementById('downloadBackupBtn').addEventListener('click', function () {
-        var blob = new Blob([JSON.stringify(appPayload, null, 2)], { type: 'application/json' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url; a.download = 'budget_backup.json'; a.click();
-        URL.revokeObjectURL(url);
-      });
-      document.getElementById('uploadJsonBackupInput').addEventListener('change', function (e) {
-        var file = e.target.files && e.target.files[0];
-        if (!file) return;
-        var reader = new FileReader();
-        reader.onload = function () {
-          try {
-            var parsed = JSON.parse(reader.result);
-            if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
-              pushUndo('main', 'טעינת גיבוי');
-              if (!parsed.simulatorData || !Array.isArray(parsed.simulatorData.rows)) {
-                parsed.simulatorData = createDefaultSimulatorFromMain(parsed.mainData);
-              }
-              appPayload = ensureGeneralNotes(parsed);
-              renderAll();
-              persistState();
-              document.getElementById('cloudModal').classList.add('hidden');
-            }
-          } catch (err) {}
-        };
-        reader.readAsText(file);
-      });
-      document.getElementById('exportCsvBtn').addEventListener('click', function () {
-        var m = appPayload.mainData;
-        var d = computeSeries(m.v2StartBalance, m.v2Rows, m.v2NovRoundingAdj != null ? m.v2NovRoundingAdj : -60, m.v2Loans);
-        var csv = '\uFEFFחודש,הכנסות צפויות,החזר הלוואה,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,מתן הלוואה,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
-        d.rows.forEach(function (r) {
-          var incNote = (r.incomeComment || '').replace(/"/g, '""');
-          var ongNote = (r.ongoingComment || '').replace(/"/g, '""');
-          var specNote = (r.specialComment || '').replace(/"/g, '""');
-          csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.loanReturn + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.loanGiven + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
-        });
-        var loansList = m.v2Loans || [];
-        if (loansList.length) {
-          var rowNameById = {};
-          m.v2Rows.forEach(function (r) { rowNameById[r.id] = r.month; });
-          csv += '\nהלוואות,סכום,תיאור,חודש מתן,חודש החזר\n';
-          loansList.forEach(function (loan) {
-            var giveName = loan.giveMonthId ? (rowNameById[loan.giveMonthId] || '') : 'ללא ניכוי';
-            var retName = loan.returnMonthId ? (rowNameById[loan.returnMonthId] || '') : '';
-            csv += '"הלוואה",' + (Number(loan.amount) || 0) + ',"' + String(loan.note || '').replace(/"/g, '""') + '","' + String(giveName).replace(/"/g, '""') + '","' + String(retName).replace(/"/g, '""') + '"\n';
-          });
-        }
-        ensureGeneralNotes(appPayload);
-        var gn = appPayload.generalNotes;
-        if (gn.items.length || (gn.freeText && gn.freeText.trim())) {
-          csv += '\nהערות כלליות,סוג,פירוט,סכום משוער\n';
-          var kindLabels = { note: 'הערה כללית', income: 'הכנסה אפשרית', expense: 'הוצאה אפשרית' };
-          gn.items.forEach(function (it) {
-            var lbl = kindLabels[it.kind] || 'הערה כללית';
-            var txt = String(it.text || '').replace(/"/g, '""');
-            var amt = (it.amount !== '' && it.amount != null) ? it.amount : '';
-            csv += '"פריט","' + lbl + '","' + txt + '",' + amt + '\n';
-          });
-          if (gn.freeText && gn.freeText.trim()) {
-            csv += '"הערות חופשיות","כללי","' + gn.freeText.replace(/"/g, '""') + '",\n';
-          }
-        }
-        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url; a.download = 'budget.csv'; a.click();
-        URL.revokeObjectURL(url);
-      });
-
-      document.addEventListener('keydown', function (e) {
-        if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-          var tag = document.activeElement && document.activeElement.tagName;
-          if (tag !== 'INPUT' && tag !== 'TEXTAREA') { e.preventDefault(); performUndo(); }
-        }
-      });
-
-      switchTab('main');
-      refreshFromCloudBackground();
-    })();
-  </script>
+  <!-- SYNC CONFLICT MODAL -->
+  <div id="conflictModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="conflictModalTitle">
+    <div class="card stack" style="width: 100%; max-width: 480px;">
+      <div class="between" style="border-bottom: 1px solid var(--border); padding-bottom: 10px;">
+        <strong id="conflictModalTitle" style="font-size: 16px;">⚠️ זוהה עדכון חדש יותר בענן</strong>
+      </div>
+      <div class="muted" style="font-size: 13px;">
+        נמצאו שינויים חדשים יותר ב-Google Drive (כנראה ממכשיר אחר). כדי לא לדרוס נתונים בטעות, בחר איזו גרסה לשמור:
+      </div>
+      <div id="conflictSummaryGrid" class="conflict-grid"></div>
+      <div class="row" style="justify-content: flex-end;">
+        <button id="conflictKeepLocalBtn" type="button" class="btn btn-outlined">דרוס ענן עם הגרסה המקומית</button>
+        <button id="conflictLoadCloudBtn" type="button" class="btn btn-primary">☁️ טען את גרסת הענן</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM DELETE MODAL -->
+  <div id="confirmModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="card stack" style="width: 100%; max-width: 390px;">
+      <strong id="confirmModalTitle" style="font-size: 16px;">אישור מחיקה</strong>
+      <div id="confirmModalBody" class="muted" style="font-size: 13px;"></div>
+      <div class="row" style="justify-content: flex-end;">
+        <button id="confirmCancelBtn" type="button" class="btn btn-outlined">ביטול</button>
+        <button id="confirmOkBtn" type="button" class="btn btn-danger">מחק</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- INTERACTIVE CHART TOOLTIP -->
+  <div id="chartTooltip" class="chart-tooltip hidden" role="status" aria-live="polite"></div>
+
+  <!-- FLOATING SNACKBAR / TOAST -->
+  <div id="toastBar" class="toast-bar hidden" role="status" aria-live="polite">
+    <span id="toastMessage"></span>
+    <button id="toastActionBtn" type="button" class="btn toast-action-btn hidden"></button>
+  </div>
+
+  <script src="charts.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

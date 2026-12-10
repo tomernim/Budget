@@ -1,0 +1,33 @@
+{
+  "name": "ניהול תקציב כי אני אחראי ותותח",
+  "short_name": "ניהול תקציב",
+  "description": "ניהול תזרים חודשי, השקעות, הלוואות וסימולטור מה-אם",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "dir": "rtl",
+  "lang": "he",
+  "theme_color": "#b818c9",
+  "background_color": "#fff7fc",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
