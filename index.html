@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#b818c9" />
-  <title>תקציב ותזרים V2 — ענן Google Drive</title>
+  <title>ניהול תקציב כי אני אחראי ותותח</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -227,7 +227,19 @@
       background: var(--surface-low);
       border: 1px solid var(--border);
       border-radius: 26px;
-      padding: 16px 20px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+    .app-header-top {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
     }
     .tab-bar {
       display: flex;
@@ -783,7 +795,7 @@
       .stack { gap: 12px; }
       .card { padding: 14px; border-radius: 22px; }
       h1 { font-size: 20px; }
-      .app-header { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; border-radius: 22px; }
+      .app-header { flex-direction: column; align-items: center; gap: 12px; padding: 14px; border-radius: 22px; }
       .header-actions {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -852,19 +864,19 @@
 
   <!-- APP SHELL -->
   <div id="appShell" class="container stack">
-    <header class="between app-header">
-      <div>
-        <div class="row">
-          <h1>ניהול תקציב ותזרים — V2</h1>
+    <header class="app-header">
+      <div class="app-header-top">
+        <div class="row" style="justify-content: center;">
+          <h1>ניהול תקציב כי אני אחראי ותותח</h1>
           <span class="badge">
             <span id="saveStatusDot" class="dot" style="background: var(--success);"></span>
             <span id="saveStatusText">מוכן</span>
           </span>
         </div>
-        <div class="muted" style="margin-top: 4px;">שמירה אוטומטית ב-Google Drive · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
+        <div class="muted">שמירה אוטומטית ב-Google Drive · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
       </div>
 
-      <div class="header-actions">
+      <div class="header-actions" style="justify-content: center;">
         <button id="undoBtn" type="button" class="btn" disabled>
           ↶ ביטול פעולה <span id="undoCountBadge" class="hidden">0</span>
         </button>
@@ -876,7 +888,7 @@
 
     <div class="tab-bar">
       <button id="tabMainBtn" type="button" class="btn btn-tab nowrap" aria-selected="true">
-        דף ראשי — החשבון העדכני (V2)
+        דף ראשי — החשבון העדכני
       </button>
       <button id="tabSimBtn" type="button" class="btn btn-tab nowrap" aria-selected="false">
         סימולטור "מה אם?" (מבודד)
@@ -892,7 +904,7 @@
           <div class="between">
             <div>
               <h2>תזרים חודשי ויתרה בחשבון</h2>
-              <div class="muted">נתוני V2 מעודכנים בזמן אמת</div>
+              <div class="muted">נתונים מעודכנים בזמן אמת</div>
             </div>
             <div class="row muted" style="gap: 6px 10px;">
               <span><span class="dot" style="background: var(--c1);"></span> הכנסות</span>
@@ -952,7 +964,7 @@
       <div class="card" style="padding: 0; overflow: hidden;">
         <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
           <div>
-            <h2>טבלת החשבון העדכני (V2)</h2>
+            <h2>טבלת החשבון העדכני</h2>
             <div class="muted">כל שינוי נשמר אוטומטית בענן וניתן לביטול בכפתור ↶ ביטול פעולה</div>
           </div>
           <div class="row table-header-actions">
@@ -1968,7 +1980,7 @@
           var c = i < simRes.rows.length ? (Number(simRes.rows[i].invest) || 0) : postMonthly;
           principal += c;
           portfolio = (portfolio + c) * (1 + monthlyRate);
-          if (i === simRes.rows.length - 1) points.push({ lbl: 'סוף V2', val: portfolio, prin: principal });
+          if (i === simRes.rows.length - 1) points.push({ lbl: 'סוף תקופה', val: portfolio, prin: principal });
           else if (i >= simRes.rows.length && (i - simRes.rows.length + 1) % 12 === 0) {
             points.push({ lbl: '+' + Math.round((i - simRes.rows.length + 1) / 12) + 'ש׳', val: portfolio, prin: principal });
           }
@@ -3015,7 +3027,7 @@
         var blob = new Blob([JSON.stringify(appPayload, null, 2)], { type: 'application/json' });
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
-        a.href = url; a.download = 'budget_v2_backup.json'; a.click();
+        a.href = url; a.download = 'budget_backup.json'; a.click();
         URL.revokeObjectURL(url);
       });
       document.getElementById('uploadJsonBackupInput').addEventListener('change', function (e) {
@@ -3078,7 +3090,7 @@
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
-        a.href = url; a.download = 'budget_v2.csv'; a.click();
+        a.href = url; a.download = 'budget.csv'; a.click();
         URL.revokeObjectURL(url);
       });
 
