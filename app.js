@@ -34,9 +34,9 @@
   };
 
   var NOTE_CATEGORIES = [
-    { field: 'incomeComment', label: 'הכנסות', short: 'הכנסות', dot: 'var(--c1)', placeholder: 'פירוט והערות להכנסות...' },
-    { field: 'ongoingComment', label: 'הוצאות שוטפות', short: 'שוטפות', dot: 'var(--c4)', placeholder: 'פירוט והערות להוצאות שוטפות...' },
-    { field: 'specialComment', label: 'הוצאות מיוחדות', short: 'מיוחדות', dot: 'var(--c3)', placeholder: 'פירוט והערות להוצאות מיוחדות...' }
+    { field: 'incomeComment', itemsField: 'incomeItems', valueField: 'income', label: 'הכנסות', short: 'הכנסות', dot: 'var(--c1)', placeholder: 'הערה חופשית להכנסות...', itemPlaceholder: 'לדוגמה: משכורת / אבטחה' },
+    { field: 'ongoingComment', itemsField: 'ongoingItems', valueField: 'ongoing', label: 'הוצאות שוטפות', short: 'שוטפות', dot: 'var(--c4)', placeholder: 'הערה חופשית לשוטפות...', itemPlaceholder: 'לדוגמה: אוכל / בילויים' },
+    { field: 'specialComment', itemsField: 'specialItems', valueField: 'special', label: 'הוצאות מיוחדות', short: 'מיוחדות', dot: 'var(--c3)', placeholder: 'הערה חופשית למיוחדות...', itemPlaceholder: 'לדוגמה: טיסה / סקי' }
   ];
 
   // Safe storage helpers
@@ -811,6 +811,150 @@
   }
 
   // ==================== CALCULATIONS ====================
+  // ==================== INLINE MATH EVALUATOR & SUB-ITEMS ====================
+  function parseMathAmount(raw) {
+    var str = String(raw == null ? '' : raw).trim();
+    if (!str) return null;
+    var cleaned = str
+      .replace(/₪/g, '')
+      .replace(/,/g, '')
+      .replace(/×/g, '*')
+      .replace(/÷/g, '/')
+      .replace(/\s+/g, '');
+    if (!cleaned) return null;
+    if (!/^[0-9+\-*/().]+$/.test(cleaned)) {
+      var fallback = Number(cleaned);
+      return isNaN(fallback) ? null : { value: Math.round(fallback), wasExpression: false, raw: str };
+    }
+
+    var hasOperator = /[+\-*/]/.test(cleaned.slice(1));
+    var pos = 0;
+
+    function parseExpr() {
+      var left = parseTerm();
+      while (pos < cleaned.length && (cleaned[pos] === '+' || cleaned[pos] === '-')) {
+        var op = cleaned[pos++];
+        var right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+      }
+      return left;
+    }
+
+    function parseTerm() {
+      var left = parseFactor();
+      while (pos < cleaned.length && (cleaned[pos] === '*' || cleaned[pos] === '/')) {
+        var op = cleaned[pos++];
+        var right = parseFactor();
+        if (op === '*') left *= right;
+        else left = right === 0 ? 0 : left / right;
+      }
+      return left;
+    }
+
+    function parseFactor() {
+      if (cleaned[pos] === '+') { pos++; return parseFactor(); }
+      if (cleaned[pos] === '-') { pos++; return -parseFactor(); }
+      if (cleaned[pos] === '(') {
+        pos++;
+        var val = parseExpr();
+        if (cleaned[pos] === ')') pos++;
+        return val;
+      }
+      var start = pos;
+      while (pos < cleaned.length && ((cleaned[pos] >= '0' && cleaned[pos] <= '9') || cleaned[pos] === '.')) {
+        pos++;
+      }
+      if (start === pos) return NaN;
+      return parseFloat(cleaned.slice(start, pos));
+    }
+
+    var result = parseExpr();
+    if (pos !== cleaned.length || !isFinite(result) || isNaN(result)) return null;
+    return { value: Math.round(result), wasExpression: hasOperator, raw: str };
+  }
+
+  function getCategoryByValueField(valueField) {
+    for (var i = 0; i < NOTE_CATEGORIES.length; i++) {
+      if (NOTE_CATEGORIES[i].valueField === valueField) return NOTE_CATEGORIES[i];
+    }
+    return null;
+  }
+
+  function getRowSubItems(row, itemsField) {
+    if (!row || !Array.isArray(row[itemsField])) return [];
+    return row[itemsField];
+  }
+
+  function sumSubItems(items) {
+    var total = 0;
+    (items || []).forEach(function (it) {
+      total += Number(it && it.amount) || 0;
+    });
+    return Math.round(total);
+  }
+
+  function formatSubItemsSummary(items) {
+    return (items || []).map(function (it) {
+      var lbl = String(it && it.label || '').trim();
+      var amt = Math.round(Number(it && it.amount) || 0);
+      if (lbl) return lbl + ' (' + amt.toLocaleString('he-IL') + '\u00A0₪)';
+      return amt.toLocaleString('he-IL') + '\u00A0₪';
+    }).join(' · ');
+  }
+
+  function parseNoteIntoSubItems(text) {
+    var raw = String(text || '').trim();
+    if (!raw) return [];
+    // Split on ·, +, newlines, semicolons, or commas not inside thousands numbers (e.g. 1,360)
+    var parts = raw.split(/\s*[·+\n;]\s*|,(?!\d{3}\b)/).map(function (p) { return p.trim(); }).filter(Boolean);
+    var parsed = [];
+    parts.forEach(function (seg, i) {
+      // Prefer a number explicitly tagged with ₪/ש"ח (handles labels like "כביש 90 250₪")
+      var numMatch = seg.match(/~?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:₪|ש["״']?ח)/);
+      if (!numMatch) {
+        numMatch = seg.match(/~?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)/);
+      }
+      if (!numMatch) return;
+      var amt = Math.round(parseFloat(numMatch[1].replace(/,/g, '')) || 0);
+      if (amt <= 0) return;
+      var label = seg.replace(numMatch[0], ' ')
+        .replace(/[~₪:–—\-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      parsed.push({
+        id: 'it-' + Date.now() + '-' + i + '-' + Math.random().toString(36).slice(2, 5),
+        label: label || 'פריט',
+        amount: amt
+      });
+    });
+    return parsed;
+  }
+
+  function canParseNoteToSubItems(text) {
+    return parseNoteIntoSubItems(text).length > 0;
+  }
+
+  function syncRowCategoryFromSubItems(row, cat, scope, rowIdx) {
+    var items = getRowSubItems(row, cat.itemsField);
+    var total = sumSubItems(items);
+    row[cat.valueField] = total;
+    if (cat.valueField === 'income') {
+      if (scope === 'simulator') {
+        var startIdx = getSimApplyStartIndex(appPayload.simulatorData);
+        if (appPayload.simulatorData.autoSyncInvest && rowIdx >= startIdx) {
+          row.investPct = appPayload.simulatorData.investPct;
+          row.invest = Math.round(total * (appPayload.simulatorData.investPct / 100));
+        } else {
+          row.investPct = getRowInvestPct(row);
+          row.invest = Math.round(total * (row.investPct / 100));
+        }
+      } else {
+        row.investPct = getRowInvestPct(row);
+        row.invest = Math.round(total * (row.investPct / 100));
+      }
+    }
+  }
+
   function buildLoanMaps(loans) {
     var returnById = {}, givenById = {};
     var returnNotesById = {}, givenNotesById = {};
@@ -843,13 +987,17 @@
     var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
 
     var computedRows = rows.map(function (row, idx) {
-      var inc = Number(row.income) || 0;
+      var incomeItems = getRowSubItems(row, 'incomeItems');
+      var ongoingItems = getRowSubItems(row, 'ongoingItems');
+      var specialItems = getRowSubItems(row, 'specialItems');
+
+      var inc = incomeItems.length > 0 ? sumSubItems(incomeItems) : (Number(row.income) || 0);
       var linkedRet = row.id ? (loanMaps.returnById[row.id] || 0) : 0;
       var linkedGive = row.id ? (loanMaps.givenById[row.id] || 0) : 0;
       var lRet = (Number(row.loanReturn) || 0) + linkedRet;
       var inv = Number(row.invest) || 0;
-      var spec = Number(row.special) || 0;
-      var ong = Number(row.ongoing) || 0;
+      var spec = specialItems.length > 0 ? sumSubItems(specialItems) : (Number(row.special) || 0);
+      var ong = ongoingItems.length > 0 ? sumSubItems(ongoingItems) : (Number(row.ongoing) || 0);
       var lGive = (Number(row.loanGiven) || 0) + linkedGive;
       var net = inc + lRet - inv - spec - ong - lGive;
 
@@ -870,13 +1018,16 @@
         id: row.id,
         month: row.month,
         income: inc,
+        incomeItems: incomeItems,
         loanReturn: lRet,
         linkedLoanReturn: linkedRet,
         loanReturnNotes: row.id ? (loanMaps.returnNotesById[row.id] || []) : [],
         invest: inv,
         investPct: getRowInvestPct(row),
         special: spec,
+        specialItems: specialItems,
         ongoing: ong,
+        ongoingItems: ongoingItems,
         loanGiven: lGive,
         linkedLoanGiven: linkedGive,
         loanGivenNotes: row.id ? (loanMaps.givenNotesById[row.id] || []) : [],
@@ -956,11 +1107,18 @@
   function rowMatchesSearch(r, query) {
     var q = String(query || '').trim().toLowerCase();
     if (!q) return true;
+    var subLabels = [];
+    NOTE_CATEGORIES.forEach(function (cat) {
+      getRowSubItems(r, cat.itemsField).forEach(function (it) {
+        if (it && it.label) subLabels.push(it.label);
+      });
+    });
     var haystack = [
       r.month,
       r.incomeComment,
       r.ongoingComment,
       r.specialComment,
+      subLabels.join(' '),
       (r.loanReturnNotes || []).join(' '),
       (r.loanGivenNotes || []).join(' ')
     ].join(' ').toLowerCase();
@@ -975,13 +1133,16 @@
       (Number(r.ongoing) || 0) > 0 ||
       (Number(r.loanReturn) || 0) > 0 ||
       (Number(r.loanGiven) || 0) > 0 ||
+      getRowSubItems(r, 'incomeItems').length > 0 ||
+      getRowSubItems(r, 'ongoingItems').length > 0 ||
+      getRowSubItems(r, 'specialItems').length > 0 ||
       !!(r.incomeComment && r.incomeComment.trim()) ||
       !!(r.ongoingComment && r.ongoingComment.trim()) ||
       !!(r.specialComment && r.specialComment.trim())
     );
   }
 
-  // ==================== NOTES HELPERS ====================
+  // ==================== NOTES & SUB-ITEMS RENDERING ====================
   function getRowKey(r, idx) {
     return r && r.id ? String(r.id) : ('idx-' + idx);
   }
@@ -1012,14 +1173,32 @@
     return field === 'incomeComment' || field === 'ongoingComment' || field === 'specialComment';
   }
 
+  function getCategoryPreviewText(r, cat) {
+    var items = getRowSubItems(r, cat.itemsField);
+    var itemsText = items.length ? formatSubItemsSummary(items) : '';
+    var commentText = String(r[cat.field] || '').trim();
+    if (itemsText && commentText) return itemsText + ' · ' + commentText;
+    return itemsText || commentText;
+  }
+
+  function countRowDetails(r) {
+    var count = 0;
+    NOTE_CATEGORIES.forEach(function (cat) {
+      var items = getRowSubItems(r, cat.itemsField);
+      if (items.length) count += items.length;
+      else if (r[cat.field] && String(r[cat.field]).trim()) count += 1;
+    });
+    return count;
+  }
+
   function renderNotesPreviewCell(scope, r, idx, isOpen) {
     var key = getRowKey(r, idx);
     var query = searchQueries[scope];
     var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
     var lines = NOTE_CATEGORIES.map(function (cat) {
-      var val = r[cat.field];
+      var val = getCategoryPreviewText(r, cat);
       if (!val) return '';
-      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
+      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
         '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
         '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
       '</div>';
@@ -1032,7 +1211,7 @@
       '</div>';
     }
 
-    var btnLabel = isOpen ? 'סגור פירוט ▴' : (lines ? 'עריכת פירוט ▾' : '+ הוסף פירוט');
+    var btnLabel = isOpen ? 'סגור פירוט ▴' : (lines ? 'עריכת פירוט ▾' : '+ פירוט / שורות');
     return '<div class="notes-cell-wrap">' +
       (lines ? '<div class="notes-preview-list">' + lines + '</div>' : '') +
       '<button type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + btnLabel + '</button>' +
@@ -1042,7 +1221,7 @@
   function renderLockedNotesChips(r, scope) {
     var query = scope ? searchQueries[scope] : '';
     var lines = NOTE_CATEGORIES.map(function (cat) {
-      var val = r[cat.field];
+      var val = getCategoryPreviewText(r, cat);
       if (!val) return '';
       return '<div class="note-chip-line">' +
         '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
@@ -1056,14 +1235,46 @@
     var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
     var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
     var disAttr = r.locked ? ' disabled' : '';
+
     return NOTE_CATEGORIES.map(function (cat) {
       var val = r[cat.field] || '';
+      var items = getRowSubItems(r, cat.itemsField);
+      var subTotal = sumSubItems(items);
+      var canParse = !r.locked && items.length === 0 && canParseNoteToSubItems(val);
+
+      var itemsHtml = items.length
+        ? '<div class="subitems-list">' + items.map(function (it, itIdx) {
+            return '<div class="subitem-row">' +
+              '<input class="subitem-input" type="text" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="label" value="' + esc(it.label || '') + '" placeholder="תיאור"' + disAttr + '/>' +
+              '<input class="subitem-input num" type="text" inputmode="decimal" data-math-cell="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="amount" value="' + (Number(it.amount) || 0) + '" placeholder="₪"' + disAttr + '/>' +
+              (r.locked ? '' : '<button type="button" class="btn subitem-btn" data-subitem-del="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" aria-label="מחק פריט">✕</button>') +
+            '</div>';
+          }).join('') + '</div>'
+        : '';
+
+      var addRowHtml = r.locked ? '' :
+        '<div class="subitem-add-row">' +
+          '<input class="subitem-input" type="text" data-subadd-label="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="' + esc(cat.itemPlaceholder) + '"/>' +
+          '<input class="subitem-input num" type="text" inputmode="decimal" data-math-cell="1" data-subadd-amount="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="₪ / חישוב"/>' +
+          '<button type="button" class="btn btn-primary subitem-btn" data-subadd-btn="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" title="הוסף שורה לחישוב אוטומטי">+</button>' +
+        '</div>';
+
+      var parseBtnHtml = canParse
+        ? '<button type="button" class="btn btn-outlined parse-note-btn" data-parse-note="1" data-parse-scope="' + scope + '" data-parse-row="' + idx + '" data-parse-cat="' + cat.valueField + '">✨ פצל הערה לפריטים אוטומטיים</button>'
+        : '';
+
       return '<div class="note-editor-card">' +
         '<div class="note-editor-head">' +
-          '<span class="dot" style="background:' + cat.dot + ';"></span>' +
-          '<span>פירוט והערות — ' + cat.label + '</span>' +
+          '<span class="note-editor-head-title">' +
+            '<span class="dot" style="background:' + cat.dot + ';"></span>' +
+            '<span>' + cat.label + '</span>' +
+          '</span>' +
+          (items.length > 0 ? '<span class="note-tag num" style="color:var(--primary);">∑ ' + fmt(subTotal) + '</span>' : '') +
         '</div>' +
-        '<textarea class="note-textarea" rows="2" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + cat.field + '" placeholder="' + cat.placeholder + '"' + disAttr + '>' + esc(val) + '</textarea>' +
+        itemsHtml +
+        addRowHtml +
+        parseBtnHtml +
+        '<textarea class="note-textarea" rows="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + cat.field + '" placeholder="' + cat.placeholder + '"' + disAttr + '>' + esc(val) + '</textarea>' +
       '</div>';
     }).join('');
   }
@@ -1072,12 +1283,12 @@
     var key = getRowKey(r, idx);
     var query = searchQueries[scope];
     var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
-    var filledCount = NOTE_CATEGORIES.filter(function (cat) { return !!r[cat.field]; }).length;
-    var badgeText = filledCount > 0 ? (filledCount + ' הערות') : 'ללא הערות';
+    var detailCount = countRowDetails(r);
+    var badgeText = detailCount > 0 ? (detailCount + ' פריטים/הערות') : 'ללא פירוט';
     var previewLines = !isOpen ? NOTE_CATEGORIES.map(function (cat) {
-      var val = r[cat.field];
+      var val = getCategoryPreviewText(r, cat);
       if (!val) return '';
-      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
+      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
         '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
         '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
       '</div>';
@@ -1086,7 +1297,7 @@
     return '<div class="m-notes-box">' +
       '<div class="between">' +
         '<div class="row" style="gap:6px;">' +
-          '<span class="m-field-label" style="font-size:12px;">פירוט והערות</span>' +
+          '<span class="m-field-label" style="font-size:12px;">פירוט שורות והערות</span>' +
           '<span class="note-tag">' + badgeText + '</span>' +
         '</div>' +
         '<button type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + (isOpen ? 'סגור ▴' : 'פירוט נפרד ▾') + '</button>' +
@@ -1101,9 +1312,9 @@
     var query = searchQueries[scope];
     var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
     var linesHtml = NOTE_CATEGORIES.map(function (cat) {
-      var val = row[cat.field];
+      var val = getCategoryPreviewText(row, cat);
       if (!val) return '';
-      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-field="' + cat.field + '" data-row-idx="' + idx + '">' +
+      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
         '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
         '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
       '</div>';
@@ -1133,9 +1344,9 @@
       var mBtn = mobile.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
       var box = mBtn && mBtn.closest ? mBtn.closest('.m-notes-box') : null;
       if (box) {
-        var filledCount = NOTE_CATEGORIES.filter(function (cat) { return !!row[cat.field]; }).length;
+        var detailCount = countRowDetails(row);
         var badge = box.querySelector('.note-tag');
-        if (badge) badge.textContent = filledCount > 0 ? (filledCount + ' הערות') : 'ללא הערות';
+        if (badge) badge.textContent = detailCount > 0 ? (detailCount + ' פריטים/הערות') : 'ללא פירוט';
       }
     }
   }
@@ -1290,6 +1501,43 @@
     updateSimulatorOutdatedIndicators();
   }
 
+  function renderDesktopCatCell(scope, r, idx, valueField, itemsField, extraRightHtml) {
+    var items = getRowSubItems(r, itemsField);
+    var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
+    var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
+    var key = getRowKey(r, idx);
+    if (items.length > 0) {
+      var title = 'מחושב אוטומטית מ-' + items.length + ' פריטים — לחץ לעריכת הפירוט';
+      return '<div>' +
+        '<input class="cell-input cell-input-auto" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '" title="' + esc(title) + '"/>' +
+        '<button type="button" class="subitems-pill-btn" data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '">∑ ' + items.length + ' פריטים</button>' +
+      '</div>';
+    }
+    var inp = '<input class="cell-input" type="text" inputmode="decimal" data-math-cell="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '" title="ניתן להקליד גם חישוב (למשל 1200+500)"/>';
+    if (extraRightHtml) {
+      return '<div class="row" style="flex-wrap:nowrap;">' + inp + extraRightHtml + '</div>';
+    }
+    return inp;
+  }
+
+  function renderMobileCatField(scope, r, idx, label, valueField, itemsField) {
+    var items = getRowSubItems(r, itemsField);
+    var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
+    var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
+    var key = getRowKey(r, idx);
+    if (items.length > 0) {
+      return '<div class="m-field">' +
+        '<div class="between" style="gap:4px;"><label class="m-field-label">' + label + '</label>' +
+          '<button type="button" class="subitems-pill-btn" style="margin-top:0;" data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '">∑ ' + items.length + ' פריטים</button>' +
+        '</div>' +
+        '<input class="m-field-input m-field-input-auto" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
+      '</div>';
+    }
+    return '<div class="m-field"><label class="m-field-label">' + label + '</label>' +
+      '<input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
+    '</div>';
+  }
+
   function renderMainTable(data) {
     updateToggleAllNotesBtn('main', data.rows);
     var q = searchQueries.main;
@@ -1316,9 +1564,9 @@
         var canMoveDown = idx < data.rows.length - 1 && !data.rows[idx + 1].locked;
         var endTitle = r.isManualEndBalance
           ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
-          : 'חישוב אוטומטי — ניתן לערוך ידנית';
-        var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : '';
-        var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : '';
+          : 'חישוב אוטומטי — ניתן לערוך ידנית (או חישוב כמו 5000+200)';
+        var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
+        var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
 
         var rowHtml;
         if (r.locked) {
@@ -1336,26 +1584,27 @@
             '<td style="text-align:center;"><button type="button" class="btn row-lock-btn is-locked" data-main-lock="' + idx + '" title="חודש נעול — לחץ לביטול נעילה" aria-label="בטל נעילת חודש">🔒</button></td>' +
           '</tr>';
         } else {
+          var modeBtnHtml = '<button type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + esc(modeLbl) + '</button>';
           rowHtml = '<tr>' +
             '<td><input class="cell-input" style="text-align:right;font-weight:600;" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/></td>' +
-            '<td><input class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/></td>' +
-            '<td><div><input class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" title="' + esc(retTitle) + '"/>' +
+            '<td>' + renderDesktopCatCell('main', r, idx, 'income', 'incomeItems') + '</td>' +
+            '<td><div><input class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" title="' + esc(retTitle) + '"/>' +
               (r.linkedLoanReturn > 0 ? '<span class="loan-sub-pill" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') +
             '</div></td>' +
             '<td><div class="invest-cell-wrap">' +
-              '<input class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/>' +
+              '<input class="cell-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '" title="ניתן להקליד גם חישוב"/>' +
               '<div class="invest-slider-row">' +
                 '<input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/>' +
                 '<span class="muted num invest-pct-pill" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span>' +
               '</div>' +
             '</div></td>' +
-            '<td><input class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/></td>' +
-            '<td><div class="row" style="flex-wrap:nowrap;"><input class="cell-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/><button type="button" class="btn" style="padding:3px 7px;" data-main-mode="' + idx + '">' + esc(modeLbl) + '</button></div></td>' +
-            '<td><div><input class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" title="' + esc(giveTitle) + '"/>' +
+            '<td>' + renderDesktopCatCell('main', r, idx, 'special', 'specialItems') + '</td>' +
+            '<td>' + renderDesktopCatCell('main', r, idx, 'ongoing', 'ongoingItems', modeBtnHtml) + '</td>' +
+            '<td><div><input class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" title="' + esc(giveTitle) + '"/>' +
               (r.linkedLoanGiven > 0 ? '<span class="loan-sub-pill" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') +
             '</div></td>' +
             '<td class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '</td>' +
-            '<td><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;min-width:70px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
+            '<td><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;min-width:70px;" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
               (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺</button>' : '') +
             '</div></td>' +
             '<td>' + renderNotesPreviewCell('main', r, idx, isOpen) + '</td>' +
@@ -1396,6 +1645,7 @@
           var isOpen = isRowNotesExpanded('main', r, idx);
           var canMoveUp = idx > 0 && !data.rows[idx - 1].locked;
           var canMoveDown = idx < data.rows.length - 1 && !data.rows[idx + 1].locked;
+          var hasOngoingItems = getRowSubItems(r, 'ongoingItems').length > 0;
 
           if (r.locked) {
             var hasLoanVals = r.loanReturn > 0 || r.loanGiven > 0;
@@ -1425,21 +1675,21 @@
               '<input class="m-month-input" type="text" data-idx="' + idx + '" data-field="month" value="' + esc(r.month) + '"/>' +
               '<button type="button" class="btn btn-outlined" style="padding:6px 8px;" data-main-move="' + idx + '" data-dir="-1" aria-label="הזז למעלה"' + (canMoveUp ? '' : ' disabled') + '>↑</button>' +
               '<button type="button" class="btn btn-outlined" style="padding:6px 8px;" data-main-move="' + idx + '" data-dir="1" aria-label="הזז למטה"' + (canMoveDown ? '' : ' disabled') + '>↓</button>' +
-              '<button type="button" class="btn" style="padding:6px 10px;" data-main-mode="' + idx + '">' + esc(modeLbl) + '</button>' +
+              (hasOngoingItems ? '' : '<button type="button" class="btn" style="padding:6px 10px;" data-main-mode="' + idx + '">' + esc(modeLbl) + '</button>') +
               '<button type="button" class="btn btn-outlined row-lock-btn" style="padding:6px 9px;" data-main-lock="' + idx + '" aria-label="נעל חודש">🔓</button>' +
               '<button type="button" class="btn" style="padding:6px 9px;" data-main-del="' + idx + '" aria-label="מחק חודש">✕</button>' +
             '</div>' +
             '<div class="m-summary-strip">' +
               '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-net-cell="' + idx + '" style="color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '</strong></div>' +
-              '<div class="m-summary-cell"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺</button>' : '') + '</div></div>' +
+              '<div class="m-summary-cell"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺</button>' : '') + '</div></div>' +
             '</div>' +
             '<div class="m-fields-grid">' +
-              '<div class="m-field"><label class="m-field-label">הכנסות צפויות</label><input class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="income" value="' + r.income + '"/></div>' +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">הפרשה להשקעה</label><span class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/></div>' +
-              '<div class="m-field"><label class="m-field-label">הוצאות מיוחדות</label><input class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="special" value="' + r.special + '"/></div>' +
-              '<div class="m-field"><label class="m-field-label">הוצאות שוטפות</label><input class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="ongoing" value="' + r.ongoing + '"/></div>' +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="number" inputmode="numeric" step="50" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
+              renderMobileCatField('main', r, idx, 'הכנסות צפויות', 'income', 'incomeItems') +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">הפרשה להשקעה</label><span class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/></div>' +
+              renderMobileCatField('main', r, idx, 'הוצאות מיוחדות', 'special', 'specialItems') +
+              renderMobileCatField('main', r, idx, 'הוצאות שוטפות', 'ongoing', 'ongoingItems') +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
             '</div>' +
             renderMobileNotesBox('main', r, idx, isOpen) +
           '</div>';
@@ -1566,9 +1816,9 @@
         var canMoveDown = idx < simRes.rows.length - 1 && !simRes.rows[idx + 1].locked;
         var endTitle = r.isManualEndBalance
           ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
-          : 'חישוב אוטומטי — ניתן לערוך ידנית';
-        var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : '';
-        var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : '';
+          : 'חישוב אוטומטי — ניתן לערוך ידנית (או חישוב)';
+        var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
+        var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
 
         var rowHtml;
         if (r.locked) {
@@ -1588,24 +1838,24 @@
         } else {
           rowHtml = '<tr>' +
             '<td><input class="cell-input" style="text-align:right;font-weight:600;" type="text" data-sim-idx="' + idx + '" data-sim-field="month" value="' + esc(r.month) + '"/></td>' +
-            '<td><input class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/></td>' +
-            '<td><div><input class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '" title="' + esc(retTitle) + '"/>' +
+            '<td>' + renderDesktopCatCell('simulator', r, idx, 'income', 'incomeItems') + '</td>' +
+            '<td><div><input class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '" title="' + esc(retTitle) + '"/>' +
               (r.linkedLoanReturn > 0 ? '<span class="loan-sub-pill" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') +
             '</div></td>' +
             '<td><div class="invest-cell-wrap">' +
-              '<input class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/>' +
+              '<input class="cell-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '" title="ניתן להקליד גם חישוב"/>' +
               '<div class="invest-slider-row">' +
                 '<input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-sim-invest-slider="' + idx + '" aria-label="אחוז השקעה בסימולטור לחודש ' + esc(r.month) + '"/>' +
                 '<span class="muted num invest-pct-pill" data-sim-invest-pct-label="' + idx + '">' + r.investPct + '%</span>' +
               '</div>' +
             '</div></td>' +
-            '<td><input class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/></td>' +
-            '<td><input class="cell-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/></td>' +
-            '<td><div><input class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '" title="' + esc(giveTitle) + '"/>' +
+            '<td>' + renderDesktopCatCell('simulator', r, idx, 'special', 'specialItems') + '</td>' +
+            '<td>' + renderDesktopCatCell('simulator', r, idx, 'ongoing', 'ongoingItems') + '</td>' +
+            '<td><div><input class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '" title="' + esc(giveTitle) + '"/>' +
               (r.linkedLoanGiven > 0 ? '<span class="loan-sub-pill" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') +
             '</div></td>' +
             '<td class="num nowrap" data-sim-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '</td>' +
-            '<td><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;color:var(--primary);min-width:70px;" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
+            '<td><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="font-weight:700;color:var(--primary);min-width:70px;" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '" title="' + esc(endTitle) + '"/>' +
               (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-sim-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + esc(fmt(r.calcEndBalance)) + ')">↺</button>' : '') +
             '</div></td>' +
             '<td>' + renderNotesPreviewCell('simulator', r, idx, isOpen) + '</td>' +
@@ -1679,15 +1929,15 @@
             '</div>' +
             '<div class="m-summary-strip">' +
               '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-sim-net-cell="' + idx + '" style="color:' + netCol + '">' + (r.net >= 0 ? '+' : '') + fmt(r.net) + '</strong></div>' +
-              '<div class="m-summary-cell"><span class="m-field-label">יתרה משוערת' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;color:var(--primary);" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-sim-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺</button>' : '') + '</div></div>' +
+              '<div class="m-summary-cell"><span class="m-field-label">יתרה משוערת' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + '" style="padding:6px 8px;font-size:15px;color:var(--primary);" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-sim-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺</button>' : '') + '</div></div>' +
             '</div>' +
             '<div class="m-fields-grid">' +
-              '<div class="m-field"><label class="m-field-label">הכנסות</label><input class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="income" value="' + r.income + '"/></div>' +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">השקעה</label><span class="note-tag num" data-sim-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-sim-invest-slider="' + idx + '" aria-label="אחוז השקעה בסימולטור לחודש ' + esc(r.month) + '"/></div>' +
-              '<div class="m-field"><label class="m-field-label">מיוחדות</label><input class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="special" value="' + r.special + '"/></div>' +
-              '<div class="m-field"><label class="m-field-label">שוטפות</label><input class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="ongoing" value="' + r.ongoing + '"/></div>' +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="number" inputmode="numeric" step="100" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
+              renderMobileCatField('simulator', r, idx, 'הכנסות', 'income', 'incomeItems') +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">השקעה</label><span class="note-tag num" data-sim-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-sim-invest-slider="' + idx + '" aria-label="אחוז השקעה בסימולטור לחודש ' + esc(r.month) + '"/></div>' +
+              renderMobileCatField('simulator', r, idx, 'מיוחדות', 'special', 'specialItems') +
+              renderMobileCatField('simulator', r, idx, 'שוטפות', 'ongoing', 'ongoingItems') +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
             '</div>' +
             renderMobileNotesBox('simulator', r, idx, isOpen) +
           '</div>';
@@ -2110,7 +2360,194 @@
     updateMainInvestRowInPlace(idx, pct, el);
   }
 
+  // ==================== SUB-ITEMS & MATH INTERACTION HELPERS ====================
+  function getScopeRows(scope) {
+    return scope === 'main' ? appPayload.mainData.v2Rows : appPayload.simulatorData.rows;
+  }
+
+  function commitScopeMutation(scope) {
+    if (scope === 'main') {
+      onMainDataChanged();
+      renderMain();
+    } else {
+      appPayload.simulatorData.isCustomized = true;
+      renderSimulator();
+    }
+    persistState();
+  }
+
+  function openSubItemsDrawerFor(scope, rowKey, rowIdx, catValueField, sourceEl) {
+    expandedNotes[scope][rowKey] = true;
+    if (scope === 'main') renderMain();
+    else renderSimulator();
+    var containerId = (sourceEl && sourceEl.closest && sourceEl.closest('#mainMobileList, #simMobileList'))
+      ? (scope === 'main' ? 'mainMobileList' : 'simMobileList')
+      : (scope === 'main' ? 'mainTableBody' : 'simTableBody');
+    var container = document.getElementById(containerId);
+    if (!container) return;
+    var target = container.querySelector('[data-subadd-label="1"][data-subadd-scope="' + scope + '"][data-subadd-row="' + rowIdx + '"][data-subadd-cat="' + catValueField + '"]');
+    if (target && typeof target.focus === 'function') target.focus();
+  }
+
+  function addSubItemFromDrawer(scope, rowIdx, catValueField, triggerEl) {
+    var rows = getScopeRows(scope);
+    var row = rows[rowIdx];
+    var cat = getCategoryByValueField(catValueField);
+    if (!row || row.locked || !cat) return;
+
+    var addRowEl = triggerEl && triggerEl.closest ? triggerEl.closest('.subitem-add-row') : null;
+    if (!addRowEl) return;
+    var labelEl = addRowEl.querySelector('[data-subadd-label="1"]');
+    var amtEl = addRowEl.querySelector('[data-subadd-amount="1"]');
+    var label = labelEl ? labelEl.value.trim() : '';
+    var parsedAmt = amtEl ? parseMathAmount(amtEl.value) : null;
+    var amount = parsedAmt ? Math.max(0, parsedAmt.value) : 0;
+
+    if (!label && amount <= 0) {
+      if (labelEl) labelEl.focus();
+      return;
+    }
+
+    pushUndo(scope, 'הוספת פריט ל' + cat.label);
+    if (!Array.isArray(row[cat.itemsField])) row[cat.itemsField] = [];
+    row[cat.itemsField].push({
+      id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+      label: label || 'פריט',
+      amount: amount
+    });
+    syncRowCategoryFromSubItems(row, cat, scope, rowIdx);
+
+    var container = addRowEl.closest('#mainTableBody, #mainMobileList, #simTableBody, #simMobileList');
+    var containerId = container ? container.id : (scope === 'main' ? 'mainTableBody' : 'simTableBody');
+    commitScopeMutation(scope);
+
+    var afterContainer = document.getElementById(containerId);
+    var nextLabelEl = afterContainer && afterContainer.querySelector('[data-subadd-label="1"][data-subadd-scope="' + scope + '"][data-subadd-row="' + rowIdx + '"][data-subadd-cat="' + catValueField + '"]');
+    if (nextLabelEl && typeof nextLabelEl.focus === 'function') nextLabelEl.focus();
+
+    if (parsedAmt && parsedAmt.wasExpression) {
+      showToast(parsedAmt.raw + ' = ' + fmt(parsedAmt.value));
+    }
+  }
+
+  function handleSharedSubItemChange(e) {
+    var el = e.target;
+    if (!el || !el.dataset || el.dataset.subitemProp == null) return false;
+    var scope = el.dataset.subitemScope;
+    var rowIdx = Number(el.dataset.subitemRow);
+    var catValueField = el.dataset.subitemCat;
+    var itemIdx = Number(el.dataset.subitemIdx);
+    var prop = el.dataset.subitemProp;
+    var rows = getScopeRows(scope);
+    var row = rows[rowIdx];
+    var cat = getCategoryByValueField(catValueField);
+    if (!row || row.locked || !cat) return true;
+    var items = getRowSubItems(row, cat.itemsField);
+    var item = items[itemIdx];
+    if (!item) return true;
+
+    pushUndo(scope, 'עריכת פריט ב' + cat.label);
+    if (prop === 'label') {
+      item.label = el.value;
+    } else if (prop === 'amount') {
+      var parsed = parseMathAmount(el.value);
+      var amt = parsed ? Math.max(0, parsed.value) : 0;
+      item.amount = amt;
+      if (parsed && parsed.wasExpression) {
+        showToast(parsed.raw + ' = ' + fmt(amt));
+      }
+    }
+    syncRowCategoryFromSubItems(row, cat, scope, rowIdx);
+    commitScopeMutation(scope);
+    return true;
+  }
+
+  function handleSharedSubItemClick(e) {
+    var openEl = e.target.closest ? e.target.closest('[data-open-subitems]') : null;
+    if (openEl) {
+      openSubItemsDrawerFor(
+        openEl.dataset.openSubitems,
+        openEl.dataset.rowKey,
+        Number(openEl.dataset.rowIdx),
+        openEl.dataset.subcat,
+        openEl
+      );
+      return true;
+    }
+
+    var addBtn = e.target.closest ? e.target.closest('[data-subadd-btn="1"]') : null;
+    if (addBtn) {
+      addSubItemFromDrawer(
+        addBtn.dataset.subaddScope,
+        Number(addBtn.dataset.subaddRow),
+        addBtn.dataset.subaddCat,
+        addBtn
+      );
+      return true;
+    }
+
+    var delBtn = e.target.closest ? e.target.closest('[data-subitem-del="1"]') : null;
+    if (delBtn) {
+      var scope = delBtn.dataset.subitemScope;
+      var rowIdx = Number(delBtn.dataset.subitemRow);
+      var catValueField = delBtn.dataset.subitemCat;
+      var itemIdx = Number(delBtn.dataset.subitemIdx);
+      var rows = getScopeRows(scope);
+      var row = rows[rowIdx];
+      var cat = getCategoryByValueField(catValueField);
+      if (!row || row.locked || !cat) return true;
+      var items = getRowSubItems(row, cat.itemsField);
+      if (!items[itemIdx]) return true;
+      pushUndo(scope, 'מחיקת פריט מ' + cat.label);
+      items.splice(itemIdx, 1);
+      syncRowCategoryFromSubItems(row, cat, scope, rowIdx);
+      commitScopeMutation(scope);
+      showToast('הפריט נמחק', '↶ בטל', performUndo);
+      return true;
+    }
+
+    var parseBtn = e.target.closest ? e.target.closest('[data-parse-note="1"]') : null;
+    if (parseBtn) {
+      var pScope = parseBtn.dataset.parseScope;
+      var pRowIdx = Number(parseBtn.dataset.parseRow);
+      var pCatField = parseBtn.dataset.parseCat;
+      var pRows = getScopeRows(pScope);
+      var pRow = pRows[pRowIdx];
+      var pCat = getCategoryByValueField(pCatField);
+      if (!pRow || pRow.locked || !pCat) return true;
+      var extracted = parseNoteIntoSubItems(pRow[pCat.field]);
+      if (!extracted.length) return true;
+      pushUndo(pScope, 'פיצול הערה לפריטים');
+      pRow[pCat.itemsField] = extracted;
+      pRow[pCat.field] = '';
+      syncRowCategoryFromSubItems(pRow, pCat, pScope, pRowIdx);
+      commitScopeMutation(pScope);
+      showToast('נוצרו ' + extracted.length + ' פריטים (' + fmt(sumSubItems(extracted)) + ')', '↶ בטל', performUndo);
+      return true;
+    }
+
+    return false;
+  }
+
+  function handleTableKeydown(e) {
+    if (e.key !== 'Enter') return;
+    var el = e.target;
+    if (!el || !el.dataset) return;
+
+    if (el.dataset.subaddLabel === '1' || el.dataset.subaddAmount === '1') {
+      e.preventDefault();
+      addSubItemFromDrawer(el.dataset.subaddScope, Number(el.dataset.subaddRow), el.dataset.subaddCat, el);
+      return;
+    }
+
+    if (el.dataset.mathCell === '1') {
+      e.preventDefault();
+      el.blur();
+    }
+  }
+
   function handleMainChange(e) {
+    if (handleSharedSubItemChange(e)) return;
     var el = e.target;
     if (!el) return;
     if (el.dataset.mainInvestSlider != null) {
@@ -2140,25 +2577,38 @@
     ensureMainSettings(appPayload.mainData);
     pushUndo('main', 'עריכת ' + (row.month || 'חודש'));
 
+    var mathToast = null;
     if (field === 'month') {
       row.month = el.value;
     } else if (isCommentField(field)) {
       row[field] = el.value;
       onMainDataChanged();
       refreshNotesPreviewInPlace('main', row, idx);
+      // Re-render notes drawer quietly if parse-note button visibility changed
+      renderMain();
       persistState();
       return;
     } else if (field === 'endBalance') {
       var rawEnd = String(el.value).trim();
-      if (rawEnd === '') delete row.manualEndBalance;
-      else row.manualEndBalance = Number(rawEnd) || 0;
+      if (rawEnd === '') {
+        delete row.manualEndBalance;
+      } else {
+        var parsedEnd = parseMathAmount(rawEnd);
+        row.manualEndBalance = parsedEnd ? parsedEnd.value : 0;
+        if (parsedEnd && parsedEnd.wasExpression) mathToast = parsedEnd.raw + ' = ' + fmt(parsedEnd.value);
+      }
     } else if (field === 'loanReturn' || field === 'loanGiven') {
       var loanMaps = buildLoanMaps(appPayload.mainData.v2Loans);
       var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
-      row[field] = (Number(el.value) || 0) - linkedVal;
+      var parsedLoan = parseMathAmount(el.value);
+      var loanVal = parsedLoan ? parsedLoan.value : 0;
+      row[field] = loanVal - linkedVal;
+      if (parsedLoan && parsedLoan.wasExpression) mathToast = parsedLoan.raw + ' = ' + fmt(loanVal);
     } else {
-      var numVal = Number(el.value) || 0;
+      var parsedNum = parseMathAmount(el.value);
+      var numVal = parsedNum ? parsedNum.value : 0;
       row[field] = numVal;
+      if (parsedNum && parsedNum.wasExpression) mathToast = parsedNum.raw + ' = ' + fmt(numVal);
       if (field === 'income') {
         row.investPct = getRowInvestPct(row);
         row.invest = Math.round(numVal * (row.investPct / 100));
@@ -2173,6 +2623,7 @@
     renderMain();
     restoreFocusedField(refocus);
     persistState();
+    if (mathToast) showToast(mathToast);
   }
 
   function deleteMainRowAt(idx) {
@@ -2195,17 +2646,19 @@
   }
 
   function handleMainClick(e) {
+    if (handleSharedSubItemClick(e)) return;
+
     var toggleEl = e.target.closest ? e.target.closest('[data-toggle-notes="main"]') : null;
     if (toggleEl) {
       var key = toggleEl.dataset.rowKey;
-      var focusField = toggleEl.dataset.focusField;
+      var focusSubcat = toggleEl.dataset.focusSubcat;
       var rowIdx = toggleEl.dataset.rowIdx;
-      if (focusField) expandedNotes.main[key] = true;
+      if (focusSubcat) expandedNotes.main[key] = true;
       else expandedNotes.main[key] = !expandedNotes.main[key];
       renderMain();
-      if (focusField && rowIdx != null) {
+      if (focusSubcat && rowIdx != null) {
         var container = toggleEl.closest('#mainTableBody, #mainMobileList') || document.getElementById('mainTableBody');
-        var target = container && container.querySelector('[data-idx="' + rowIdx + '"][data-field="' + focusField + '"]');
+        var target = container && container.querySelector('[data-subadd-label="1"][data-subadd-scope="main"][data-subadd-row="' + rowIdx + '"][data-subadd-cat="' + focusSubcat + '"]');
         if (target && typeof target.focus === 'function') target.focus();
       }
       return;
@@ -2239,7 +2692,7 @@
     } else if (btn.dataset.mainMode != null) {
       var i = Number(btn.dataset.mainMode);
       var r = appPayload.mainData.v2Rows[i];
-      if (!r || r.locked) return;
+      if (!r || r.locked || getRowSubItems(r, 'ongoingItems').length > 0) return;
       var presets = getOngoingPresets();
       pushUndo('main', 'שינוי מפתח שוטפות');
       r.ongoing = Number(r.ongoing) === presets[1].amount ? presets[0].amount : presets[1].amount;
@@ -2326,6 +2779,7 @@
   }
 
   function handleSimChange(e) {
+    if (handleSharedSubItemChange(e)) return;
     var el = e.target;
     if (!el) return;
     if (el.dataset.simInvestSlider != null) {
@@ -2356,24 +2810,36 @@
     pushUndo('simulator', 'עריכה בסימולטור');
     appPayload.simulatorData.isCustomized = true;
 
+    var mathToast = null;
     if (field === 'month') {
       row.month = el.value;
     } else if (isCommentField(field)) {
       row[field] = el.value;
       refreshNotesPreviewInPlace('simulator', row, idx);
+      renderSimulator();
       persistState();
       return;
     } else if (field === 'endBalance') {
       var rawEnd = String(el.value).trim();
-      if (rawEnd === '') delete row.manualEndBalance;
-      else row.manualEndBalance = Number(rawEnd) || 0;
+      if (rawEnd === '') {
+        delete row.manualEndBalance;
+      } else {
+        var parsedEnd = parseMathAmount(rawEnd);
+        row.manualEndBalance = parsedEnd ? parsedEnd.value : 0;
+        if (parsedEnd && parsedEnd.wasExpression) mathToast = parsedEnd.raw + ' = ' + fmt(parsedEnd.value);
+      }
     } else if (field === 'loanReturn' || field === 'loanGiven') {
       var loanMaps = buildLoanMaps(appPayload.simulatorData.loans);
       var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
-      row[field] = (Number(el.value) || 0) - linkedVal;
+      var parsedLoan = parseMathAmount(el.value);
+      var loanVal = parsedLoan ? parsedLoan.value : 0;
+      row[field] = loanVal - linkedVal;
+      if (parsedLoan && parsedLoan.wasExpression) mathToast = parsedLoan.raw + ' = ' + fmt(loanVal);
     } else {
-      var v = Number(el.value) || 0;
+      var parsedNum = parseMathAmount(el.value);
+      var v = parsedNum ? parsedNum.value : 0;
       row[field] = v;
+      if (parsedNum && parsedNum.wasExpression) mathToast = parsedNum.raw + ' = ' + fmt(v);
       if (field === 'income') {
         var startIdx = getSimApplyStartIndex(appPayload.simulatorData);
         if (appPayload.simulatorData.autoSyncInvest && idx >= startIdx) {
@@ -2393,6 +2859,7 @@
     renderSimulator();
     restoreFocusedField(refocus);
     persistState();
+    if (mathToast) showToast(mathToast);
   }
 
   function deleteSimRowAt(idx) {
@@ -2415,17 +2882,19 @@
   }
 
   function handleSimClick(e) {
+    if (handleSharedSubItemClick(e)) return;
+
     var toggleEl = e.target.closest ? e.target.closest('[data-toggle-notes="simulator"]') : null;
     if (toggleEl) {
       var key = toggleEl.dataset.rowKey;
-      var focusField = toggleEl.dataset.focusField;
+      var focusSubcat = toggleEl.dataset.focusSubcat;
       var rowIdx = toggleEl.dataset.rowIdx;
-      if (focusField) expandedNotes.simulator[key] = true;
+      if (focusSubcat) expandedNotes.simulator[key] = true;
       else expandedNotes.simulator[key] = !expandedNotes.simulator[key];
       renderSimulator();
-      if (focusField && rowIdx != null) {
+      if (focusSubcat && rowIdx != null) {
         var container = toggleEl.closest('#simTableBody, #simMobileList') || document.getElementById('simTableBody');
-        var target = container && container.querySelector('[data-sim-idx="' + rowIdx + '"][data-sim-field="' + focusField + '"]');
+        var target = container && container.querySelector('[data-subadd-label="1"][data-subadd-scope="simulator"][data-subadd-row="' + rowIdx + '"][data-subadd-cat="' + focusSubcat + '"]');
         if (target && typeof target.focus === 'function') target.focus();
       }
       return;
@@ -2709,9 +3178,11 @@
     document.getElementById('mainTableBody').addEventListener('input', handleMainInput);
     document.getElementById('mainTableBody').addEventListener('change', handleMainChange);
     document.getElementById('mainTableBody').addEventListener('click', handleMainClick);
+    document.getElementById('mainTableBody').addEventListener('keydown', handleTableKeydown);
     document.getElementById('mainMobileList').addEventListener('input', handleMainInput);
     document.getElementById('mainMobileList').addEventListener('change', handleMainChange);
     document.getElementById('mainMobileList').addEventListener('click', handleMainClick);
+    document.getElementById('mainMobileList').addEventListener('keydown', handleTableKeydown);
 
     // Simulator Controls (isolated + undo connected)
     document.getElementById('syncSimFromMainBtn').addEventListener('click', function () {
@@ -2866,9 +3337,11 @@
     document.getElementById('simTableBody').addEventListener('input', handleSimInput);
     document.getElementById('simTableBody').addEventListener('change', handleSimChange);
     document.getElementById('simTableBody').addEventListener('click', handleSimClick);
+    document.getElementById('simTableBody').addEventListener('keydown', handleTableKeydown);
     document.getElementById('simMobileList').addEventListener('input', handleSimInput);
     document.getElementById('simMobileList').addEventListener('change', handleSimChange);
     document.getElementById('simMobileList').addEventListener('click', handleSimClick);
+    document.getElementById('simMobileList').addEventListener('keydown', handleTableKeydown);
 
     // Loans handlers
     setupLoanScopeHandlers('main');
@@ -3103,9 +3576,9 @@
       var d = computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
       var csv = '\uFEFFחודש,הכנסות צפויות,החזר הלוואה,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,מתן הלוואה,תזרים נטו,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
       d.rows.forEach(function (r) {
-        var incNote = (r.incomeComment || '').replace(/"/g, '""');
-        var ongNote = (r.ongoingComment || '').replace(/"/g, '""');
-        var specNote = (r.specialComment || '').replace(/"/g, '""');
+        var incNote = getCategoryPreviewText(r, NOTE_CATEGORIES[0]).replace(/"/g, '""');
+        var ongNote = getCategoryPreviewText(r, NOTE_CATEGORIES[1]).replace(/"/g, '""');
+        var specNote = getCategoryPreviewText(r, NOTE_CATEGORIES[2]).replace(/"/g, '""');
         csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.loanReturn + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.loanGiven + ',' + r.net + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
       });
       var loansList = m.v2Loans || [];

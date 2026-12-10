@@ -1018,22 +1018,106 @@ tfoot td {
 .note-editor-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
   font-size: 12px;
   font-weight: 700;
   color: var(--text);
 }
+.note-editor-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.subitems-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.subitem-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 82px auto;
+  gap: 5px;
+  align-items: center;
+}
+.subitem-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 82px auto;
+  gap: 5px;
+  align-items: center;
+}
+.subitem-input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1.5px solid transparent;
+  background: var(--content);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: right;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.subitem-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: var(--card);
+}
+.subitem-input:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+.subitem-btn {
+  padding: 5px 9px;
+  min-height: 0;
+  font-size: 12px;
+  border-radius: 10px;
+}
+.cell-input-auto,
+.m-field-input-auto {
+  border: 1.5px dashed var(--primary) !important;
+  background: var(--surface-low) !important;
+  cursor: pointer;
+  font-weight: 700;
+}
+.subitems-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--primary-container);
+  border: 1px solid transparent;
+  color: var(--on-primary-container);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 150ms ease;
+}
+.subitems-pill-btn:hover { filter: brightness(0.95); }
+.parse-note-btn {
+  align-self: flex-start;
+  padding: 3px 9px;
+  font-size: 11px;
+  min-height: 0;
+}
 .note-textarea {
   width: 100%;
-  min-height: 54px;
+  min-height: 44px;
   resize: vertical;
   border: 1.5px solid transparent;
   border-radius: 12px;
   background: var(--content);
   color: var(--text);
-  padding: 8px 10px;
+  padding: 7px 10px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.45;
   text-align: right;
