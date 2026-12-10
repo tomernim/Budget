@@ -139,7 +139,7 @@
         <div class="between">
           <div>
             <h2>🤝 הלוואות והחזרים</h2>
-            <div class="muted">הכנסת סכום הלוואה ובחירת חודש ההחזרה — מעדכן אוטומטית את קטגוריית "החזר הלוואה" וניתן גם לנכות מחודש מתן ההלוואה</div>
+            <div class="muted">ניהול הלוואות שנתת או לקחת, פריסה לתשלומים וסימון סטטוס "הוחזר" — מתעדכן אוטומטית בעמודות ההלוואה בטבלה</div>
           </div>
           <div class="row">
             <div id="mainLoansSummary" class="row" style="gap: 6px;"></div>
@@ -148,21 +148,44 @@
         </div>
         <div id="mainLoansBody" class="stack" style="gap: 12px;">
           <div class="loan-add-row">
+            <div class="loan-field loan-add-dir">
+              <label for="mainLoanNewDirection" class="loan-field-label">סוג הלוואה</label>
+              <select id="mainLoanNewDirection" class="input" aria-label="סוג הלוואה">
+                <option value="lent">📤 נתתי</option>
+                <option value="borrowed">📥 לקחתי</option>
+              </select>
+            </div>
             <div class="loan-field">
-              <label for="mainLoanNewAmount" class="loan-field-label">סכום הלוואה (₪)</label>
-              <input id="mainLoanNewAmount" type="number" inputmode="numeric" step="50" min="1" class="input num" placeholder="לדוגמה: 1500" />
+              <label for="mainLoanNewAmount" class="loan-field-label">סכום (₪)</label>
+              <input id="mainLoanNewAmount" type="text" inputmode="decimal" class="input num" placeholder="לדוגמה: 1500" title="ניתן להקליד גם חישוב (למשל 500*3)" />
             </div>
             <div class="loan-field loan-add-note">
               <label for="mainLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
-              <input id="mainLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר" />
+              <input id="mainLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר / הלוואה מהמשפחה" />
             </div>
-            <div class="loan-field">
-              <label for="mainLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
-              <select id="mainLoanNewGiveMonth" class="input" aria-label="חודש מתן ההלוואה"></select>
+            <div class="loan-field loan-add-give">
+              <label id="mainLoanNewGiveLabel" for="mainLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
+              <select id="mainLoanNewGiveMonth" class="input" aria-label="חודש מתן או קבלת ההלוואה"></select>
             </div>
-            <div class="loan-field">
-              <label for="mainLoanNewReturnMonth" class="loan-field-label">חודש שבו הכסף יחזור</label>
-              <select id="mainLoanNewReturnMonth" class="input" aria-label="חודש החזר ההלוואה"></select>
+            <div class="loan-field loan-add-return">
+              <label id="mainLoanNewReturnLabel" for="mainLoanNewReturnMonth" class="loan-field-label">חודש התחלת ההחזר אליי</label>
+              <select id="mainLoanNewReturnMonth" class="input" aria-label="חודש התחלת ההחזר"></select>
+            </div>
+            <div class="loan-field loan-add-inst">
+              <label for="mainLoanNewInstallments" class="loan-field-label">תשלומים</label>
+              <select id="mainLoanNewInstallments" class="input" aria-label="פריסה לתשלומים">
+                <option value="1">תשלום 1 (מלא)</option>
+                <option value="2">2 תשלומים</option>
+                <option value="3">3 תשלומים</option>
+                <option value="4">4 תשלומים</option>
+                <option value="5">5 תשלומים</option>
+                <option value="6">6 תשלומים</option>
+                <option value="8">8 תשלומים</option>
+                <option value="10">10 תשלומים</option>
+                <option value="12">12 תשלומים</option>
+                <option value="18">18 תשלומים</option>
+                <option value="24">24 תשלומים</option>
+              </select>
             </div>
             <button id="mainLoanAddBtn" type="button" class="btn btn-primary loan-add-btn">+ הוסף הלוואה</button>
           </div>
@@ -192,11 +215,11 @@
               <tr>
                 <th>חודש</th>
                 <th>הכנסות צפויות</th>
-                <th>החזר הלוואה</th>
+                <th title="החזר הלוואה שנתת או קבלת הלוואה שלקחת (+)">הלוואה נכנסת</th>
                 <th>הפרשה להשקעה</th>
                 <th>הוצאות מיוחדות</th>
                 <th>הוצאות שוטפות</th>
-                <th>מתן הלוואה</th>
+                <th title="מתן הלוואה לאחרים או החזר הלוואה שלקחת (-)">הלוואה יוצאת</th>
                 <th>תזרים נטו</th>
                 <th>כסף בסוף חודש</th>
                 <th>פירוט והערות</th>
@@ -301,7 +324,7 @@
         <div class="between">
           <div>
             <h2>🤝 הלוואות והחזרים בסימולטור</h2>
-            <div class="muted">שינויים בהלוואות כאן מבודדים לסימולטור בלבד ואינם משנים את הדף הראשי</div>
+            <div class="muted">שינויים בהלוואות כאן (כולל תשלומים והלוואות שנלקחו) מבודדים לסימולטור בלבד ואינם משנים את הדף הראשי</div>
           </div>
           <div class="row">
             <div id="simLoansSummary" class="row" style="gap: 6px;"></div>
@@ -310,21 +333,44 @@
         </div>
         <div id="simLoansBody" class="stack" style="gap: 12px;">
           <div class="loan-add-row">
+            <div class="loan-field loan-add-dir">
+              <label for="simLoanNewDirection" class="loan-field-label">סוג הלוואה</label>
+              <select id="simLoanNewDirection" class="input" aria-label="סוג הלוואה בסימולטור">
+                <option value="lent">📤 נתתי</option>
+                <option value="borrowed">📥 לקחתי</option>
+              </select>
+            </div>
             <div class="loan-field">
-              <label for="simLoanNewAmount" class="loan-field-label">סכום הלוואה (₪)</label>
-              <input id="simLoanNewAmount" type="number" inputmode="numeric" step="50" min="1" class="input num" placeholder="לדוגמה: 1500" />
+              <label for="simLoanNewAmount" class="loan-field-label">סכום (₪)</label>
+              <input id="simLoanNewAmount" type="text" inputmode="decimal" class="input num" placeholder="לדוגמה: 1500" title="ניתן להקליד גם חישוב (למשל 500*3)" />
             </div>
             <div class="loan-field loan-add-note">
               <label for="simLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
-              <input id="simLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר" />
+              <input id="simLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר / הלוואה מהמשפחה" />
             </div>
-            <div class="loan-field">
-              <label for="simLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
-              <select id="simLoanNewGiveMonth" class="input" aria-label="חודש מתן ההלוואה בסימולטור"></select>
+            <div class="loan-field loan-add-give">
+              <label id="simLoanNewGiveLabel" for="simLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
+              <select id="simLoanNewGiveMonth" class="input" aria-label="חודש מתן או קבלת ההלוואה בסימולטור"></select>
             </div>
-            <div class="loan-field">
-              <label for="simLoanNewReturnMonth" class="loan-field-label">חודש שבו הכסף יחזור</label>
-              <select id="simLoanNewReturnMonth" class="input" aria-label="חודש החזר ההלוואה בסימולטור"></select>
+            <div class="loan-field loan-add-return">
+              <label id="simLoanNewReturnLabel" for="simLoanNewReturnMonth" class="loan-field-label">חודש התחלת ההחזר אליי</label>
+              <select id="simLoanNewReturnMonth" class="input" aria-label="חודש התחלת ההחזר בסימולטור"></select>
+            </div>
+            <div class="loan-field loan-add-inst">
+              <label for="simLoanNewInstallments" class="loan-field-label">תשלומים</label>
+              <select id="simLoanNewInstallments" class="input" aria-label="פריסה לתשלומים בסימולטור">
+                <option value="1">תשלום 1 (מלא)</option>
+                <option value="2">2 תשלומים</option>
+                <option value="3">3 תשלומים</option>
+                <option value="4">4 תשלומים</option>
+                <option value="5">5 תשלומים</option>
+                <option value="6">6 תשלומים</option>
+                <option value="8">8 תשלומים</option>
+                <option value="10">10 תשלומים</option>
+                <option value="12">12 תשלומים</option>
+                <option value="18">18 תשלומים</option>
+                <option value="24">24 תשלומים</option>
+              </select>
             </div>
             <button id="simLoanAddBtn" type="button" class="btn btn-primary loan-add-btn">+ הוסף הלוואה</button>
           </div>
@@ -354,11 +400,11 @@
               <tr>
                 <th>חודש</th>
                 <th>הכנסות</th>
-                <th>החזר הלוואה</th>
+                <th title="החזר הלוואה שנתת או קבלת הלוואה שלקחת (+)">הלוואה נכנסת</th>
                 <th>השקעה</th>
                 <th>מיוחדות</th>
                 <th>שוטפות</th>
-                <th>מתן הלוואה</th>
+                <th title="מתן הלוואה לאחרים או החזר הלוואה שלקחת (-)">הלוואה יוצאת</th>
                 <th>תזרים נטו</th>
                 <th>יתרה משוערת</th>
                 <th>פירוט והערות</th>

@@ -145,13 +145,13 @@
     var items = [
       { label: 'הכנסות', col: 'var(--c1)' }
     ];
-    if (hasLoans) items.push({ label: 'החזר הלוואה', col: 'var(--c-loan-in)' });
+    if (hasLoans) items.push({ label: 'הלוואה נכנסת', col: 'var(--c-loan-in)' });
     items.push(
       { label: 'השקעה', col: 'var(--c2)' },
       { label: 'מיוחדות', col: 'var(--c3)' },
       { label: 'שוטפות', col: 'var(--c4)' }
     );
-    if (hasLoans) items.push({ label: 'מתן הלוואה', col: 'var(--c-loan-out)' });
+    if (hasLoans) items.push({ label: 'הלוואה יוצאת', col: 'var(--c-loan-out)' });
     items.push({ label: 'יתרה', col: 'var(--success)' });
 
     var html = items.map(function (it) {
@@ -283,11 +283,11 @@
       var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
       var tipHtml = '<div class="chart-tooltip-title">' + esc(r.month) + (r.locked ? ' 🔒' : '') + '</div>' +
         tooltipRow('הכנסות', fmt(r.income), 'var(--c1)') +
-        (r.loanReturn > 0 ? tooltipRow('החזר הלוואה', '+' + fmt(r.loanReturn), 'var(--c-loan-in)', 'var(--c-loan-in)') : '') +
+        (r.loanReturn > 0 ? tooltipRow('הלוואה נכנסת', '+' + fmt(r.loanReturn), 'var(--c-loan-in)', 'var(--c-loan-in)') : '') +
         tooltipRow('השקעה' + (r.investPct > 0 ? ' (' + r.investPct + '%)' : ''), fmt(r.invest), 'var(--c2)') +
         tooltipRow('מיוחדות', fmt(r.special), 'var(--c3)') +
         tooltipRow('שוטפות', fmt(r.ongoing), 'var(--c4)') +
-        (r.loanGiven > 0 ? tooltipRow('מתן הלוואה', fmt(r.loanGiven), 'var(--c-loan-out)', 'var(--c-loan-out)') : '') +
+        (r.loanGiven > 0 ? tooltipRow('הלוואה יוצאת', fmt(r.loanGiven), 'var(--c-loan-out)', 'var(--c-loan-out)') : '') +
         '<div style="border-top:1px solid var(--border);margin:5px 0;"></div>' +
         tooltipRow('תזרים נטו', fmtSigned(r.net), null, netCol) +
         tooltipRow('יתרה בסוף חודש', fmt(r.endBalance) + (r.isManualEndBalance ? ' (ידני)' : ''), 'var(--success)');

@@ -270,13 +270,28 @@
     ];
   }
 
+  function normalizeLoansList(loans) {
+    if (!Array.isArray(loans)) return [];
+    return loans.filter(function (l) { return l && typeof l === 'object'; }).map(function (l, idx) {
+      if (!l.id) l.id = 'loan-' + idx + '-' + Date.now();
+      l.direction = l.direction === 'borrowed' ? 'borrowed' : 'lent';
+      l.installments = Math.min(24, Math.max(1, Math.round(Number(l.installments) || 1)));
+      l.repaid = !!l.repaid;
+      l.amount = Math.max(0, Math.round(Number(l.amount) || 0));
+      if (typeof l.note !== 'string') l.note = '';
+      if (typeof l.giveMonthId !== 'string') l.giveMonthId = '';
+      if (typeof l.returnMonthId !== 'string') l.returnMonthId = '';
+      return l;
+    });
+  }
+
   function ensureMainSettings(mainData) {
     if (!mainData || typeof mainData !== 'object') return mainData;
     (mainData.v2Rows || []).forEach(function (r, idx) {
       if (!r.id) r.id = 'r-' + idx + '-' + Date.now();
       r.investPct = getRowInvestPct(r);
     });
-    if (!Array.isArray(mainData.v2Loans)) mainData.v2Loans = [];
+    mainData.v2Loans = normalizeLoansList(mainData.v2Loans);
     if (typeof mainData.v2LoansCollapsed !== 'boolean') mainData.v2LoansCollapsed = false;
     if (!Array.isArray(mainData.ongoingPresets) || mainData.ongoingPresets.length < 2) {
       mainData.ongoingPresets = clone(DEFAULT_ONGOING_PRESETS);
@@ -345,6 +360,8 @@
       });
       if (!Array.isArray(payload.simulatorData.loans)) {
         payload.simulatorData.loans = clone(payload.mainData.v2Loans || []);
+      } else {
+        payload.simulatorData.loans = normalizeLoansList(payload.simulatorData.loans);
       }
       if (typeof payload.simulatorData.loansCollapsed !== 'boolean') {
         payload.simulatorData.loansCollapsed = false;
@@ -960,22 +977,82 @@
     }
   }
 
-  function buildLoanMaps(loans) {
+  function getLoanInstallmentSchedule(loan, rows) {
+    var amt = Math.max(0, Math.round(Number(loan && loan.amount) || 0));
+    var n = Math.min(24, Math.max(1, Math.round(Number(loan && loan.installments) || 1)));
+    var list = Array.isArray(rows) ? rows : [];
+    if (!loan || !loan.returnMonthId) {
+      return { parts: [], totalCount: n, scheduledCount: 0, startIdx: -1 };
+    }
+    var startIdx = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === loan.returnMonthId) { startIdx = i; break; }
+    }
+    if (startIdx < 0) {
+      if (!list.length) {
+        return {
+          parts: [{ rowId: loan.returnMonthId, month: '', amount: amt, index: 1, total: 1, locked: false }],
+          totalCount: 1,
+          scheduledCount: 1,
+          startIdx: 0
+        };
+      }
+      return { parts: [], totalCount: n, scheduledCount: 0, startIdx: -1 };
+    }
+    var base = Math.floor(amt / n);
+    var rem = amt - base * n;
+    var parts = [];
+    for (var k = 0; k < n; k++) {
+      if (startIdx + k >= list.length) break;
+      var r = list[startIdx + k];
+      parts.push({
+        rowId: r.id,
+        month: r.month || '',
+        amount: base + (k < rem ? 1 : 0),
+        index: k + 1,
+        total: n,
+        locked: !!r.locked
+      });
+    }
+    return { parts: parts, totalCount: n, scheduledCount: parts.length, startIdx: startIdx };
+  }
+
+  function buildLoanMaps(loans, rows) {
     var returnById = {}, givenById = {};
     var returnNotesById = {}, givenNotesById = {};
     (loans || []).forEach(function (loan) {
-      var amt = Number(loan && loan.amount) || 0;
+      var amt = Math.max(0, Math.round(Number(loan && loan.amount) || 0));
       if (amt <= 0) return;
-      var label = (loan.note && loan.note.trim()) ? (loan.note.trim() + ': ' + fmt(amt)) : fmt(amt);
-      if (loan.returnMonthId) {
-        returnById[loan.returnMonthId] = (returnById[loan.returnMonthId] || 0) + amt;
-        if (!returnNotesById[loan.returnMonthId]) returnNotesById[loan.returnMonthId] = [];
-        returnNotesById[loan.returnMonthId].push(label);
-      }
+      var isBorrowed = loan.direction === 'borrowed';
+      var baseName = (loan.note && loan.note.trim()) ? loan.note.trim() : (isBorrowed ? 'הלוואה שלקחתי' : 'הלוואה שנתתי');
+
       if (loan.giveMonthId) {
-        givenById[loan.giveMonthId] = (givenById[loan.giveMonthId] || 0) + amt;
-        if (!givenNotesById[loan.giveMonthId]) givenNotesById[loan.giveMonthId] = [];
-        givenNotesById[loan.giveMonthId].push(label);
+        if (isBorrowed) {
+          returnById[loan.giveMonthId] = (returnById[loan.giveMonthId] || 0) + amt;
+          if (!returnNotesById[loan.giveMonthId]) returnNotesById[loan.giveMonthId] = [];
+          returnNotesById[loan.giveMonthId].push('קבלה (' + baseName + '): +' + fmt(amt));
+        } else {
+          givenById[loan.giveMonthId] = (givenById[loan.giveMonthId] || 0) + amt;
+          if (!givenNotesById[loan.giveMonthId]) givenNotesById[loan.giveMonthId] = [];
+          givenNotesById[loan.giveMonthId].push('מתן (' + baseName + '): ' + fmt(amt));
+        }
+      }
+
+      if (loan.returnMonthId) {
+        var sched = getLoanInstallmentSchedule(loan, rows);
+        sched.parts.forEach(function (part) {
+          if (part.amount <= 0) return;
+          var instSuffix = part.total > 1 ? ' (' + part.index + '/' + part.total + ')' : '';
+          if (isBorrowed) {
+            givenById[part.rowId] = (givenById[part.rowId] || 0) + part.amount;
+            if (!givenNotesById[part.rowId]) givenNotesById[part.rowId] = [];
+            givenNotesById[part.rowId].push('החזר שלי (' + baseName + instSuffix + '): ' + fmt(part.amount));
+          } else {
+            returnById[part.rowId] = (returnById[part.rowId] || 0) + part.amount;
+            if (!returnNotesById[part.rowId]) returnNotesById[part.rowId] = [];
+            returnNotesById[part.rowId].push('החזר אליי (' + baseName + instSuffix + '): +' + fmt(part.amount));
+          }
+        });
       }
     });
     return {
@@ -988,7 +1065,7 @@
 
   function computeSeries(startBalance, rows, novAdj, loans) {
     var balance = Number(startBalance) || 0;
-    var loanMaps = buildLoanMaps(loans);
+    var loanMaps = buildLoanMaps(loans, rows);
     var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
 
     var computedRows = rows.map(function (row, idx) {
@@ -1409,7 +1486,7 @@
     var avgExp = Math.round(data.totalExpenses / count);
 
     var incSub = '<span class="kpi-chip">ממוצע ' + fmt(avgInc) + '/ח׳</span>' +
-      (data.totalLoanReturn > 0 ? '<span class="kpi-chip" style="color:var(--c-loan-in);">החזר הלוואה ' + fmt(data.totalLoanReturn) + '</span>' : '');
+      (data.totalLoanReturn > 0 ? '<span class="kpi-chip" style="color:var(--c-loan-in);">הלוואה נכנסת ' + fmt(data.totalLoanReturn) + '</span>' : '');
     var invSub = '<span class="kpi-chip">ממוצע ' + fmt(avgInv) + '/ח׳</span>' +
       '<span class="kpi-chip">מתוך הכנסות צפויות</span>';
     var expSub = '<span class="kpi-chip">שוטפות ' + fmt(data.totalOngoing) + '</span>' +
@@ -1466,7 +1543,7 @@
       { label: 'הוצאות מיוחדות', val: data.totalSpecial, col: 'var(--c3)' }
     ];
     if (data.totalLoanGiven > 0) {
-      items.push({ label: 'מתן הלוואה', val: data.totalLoanGiven, col: 'var(--c-loan-out)' });
+      items.push({ label: 'הלוואה יוצאת', val: data.totalLoanGiven, col: 'var(--c-loan-out)' });
     }
     items.push({ label: 'עודף שנשאר בעו״ש', val: Math.max(0, data.netGrowth), col: 'var(--success)' });
 
@@ -1477,7 +1554,7 @@
     }).join('');
 
     if (data.totalLoanReturn > 0) {
-      html += '<div class="between" style="padding-top:6px;border-top:1px solid var(--border);font-size:12px;"><span style="color:var(--c-loan-in);font-weight:700;">החזר הלוואות בתקופה</span><strong class="num" style="color:var(--c-loan-in);">+' + fmt(data.totalLoanReturn) + '</strong></div>';
+      html += '<div class="between" style="padding-top:6px;border-top:1px solid var(--border);font-size:12px;"><span style="color:var(--c-loan-in);font-weight:700;">הלוואות נכנסות בתקופה</span><strong class="num" style="color:var(--c-loan-in);">+' + fmt(data.totalLoanReturn) + '</strong></div>';
     }
     document.getElementById('mainAllocationBreakdown').innerHTML = html;
   }
@@ -1580,8 +1657,8 @@
         var endTitle = r.isManualEndBalance
           ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
           : 'חישוב אוטומטי — ניתן לערוך ידנית (או חישוב כמו 5000+200)';
-        var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
-        var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
+        var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('הלוואה נכנסת: ' + r.loanReturnNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
+        var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('הלוואה יוצאת: ' + r.loanGivenNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
 
         var rowHtml;
         if (r.locked) {
@@ -1678,8 +1755,8 @@
                 '<div class="m-locked-stat"><span>השקעה</span><strong>' + fmt(r.invest) + (r.investPct > 0 ? ' (' + r.investPct + '%)' : '') + '</strong></div>' +
                 '<div class="m-locked-stat"><span>מיוחדות</span><strong>' + fmt(r.special) + '</strong></div>' +
                 '<div class="m-locked-stat"><span>שוטפות</span><strong>' + fmt(r.ongoing) + '</strong></div>' +
-                (hasLoanVals ? '<div class="m-locked-stat"><span>החזר הלוואה</span><strong style="color:var(--c-loan-in)">' + (r.loanReturn > 0 ? '+' : '') + fmt(r.loanReturn) + '</strong></div>' +
-                  '<div class="m-locked-stat"><span>מתן הלוואה</span><strong style="color:var(--c-loan-out)">' + fmt(r.loanGiven) + '</strong></div>' : '') +
+                (hasLoanVals ? '<div class="m-locked-stat"><span>הלוואה נכנסת</span><strong style="color:var(--c-loan-in)">' + (r.loanReturn > 0 ? '+' : '') + fmt(r.loanReturn) + '</strong></div>' +
+                  '<div class="m-locked-stat"><span>הלוואה יוצאת</span><strong style="color:var(--c-loan-out)">' + fmt(r.loanGiven) + '</strong></div>' : '') +
               '</div>' +
               renderLockedNotesChips(r, 'main') +
             '</div>';
@@ -1700,11 +1777,11 @@
             '</div>' +
             '<div class="m-fields-grid">' +
               renderMobileCatField('main', r, idx, 'הכנסות צפויות', 'income', 'incomeItems') +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">הלוואה נכנסת</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
               '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">הפרשה להשקעה</label><span class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + esc(r.month) + '"/></div>' +
               renderMobileCatField('main', r, idx, 'הוצאות מיוחדות', 'special', 'specialItems') +
               renderMobileCatField('main', r, idx, 'הוצאות שוטפות', 'ongoing', 'ongoingItems') +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">הלוואה יוצאת</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
             '</div>' +
             renderMobileNotesBox('main', r, idx, isOpen) +
           '</div>';
@@ -1713,11 +1790,11 @@
           '<strong>סה״כ</strong>' +
           '<div class="m-totals-grid">' +
             '<div class="m-summary-cell"><span class="m-field-label">הכנסות</span><strong class="num">' + fmt(data.totalIncome) + '</strong></div>' +
-            '<div class="m-summary-cell"><span class="m-field-label">החזר הלוואה</span><strong class="num">' + fmt(data.totalLoanReturn) + '</strong></div>' +
+            '<div class="m-summary-cell"><span class="m-field-label">הלוואה נכנסת</span><strong class="num">' + fmt(data.totalLoanReturn) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">השקעה</span><strong class="num" data-main-foot-invest>' + fmt(data.totalInvest) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">מיוחדות</span><strong class="num">' + fmt(data.totalSpecial) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">שוטפות</span><strong class="num">' + fmt(data.totalOngoing) + '</strong></div>' +
-            '<div class="m-summary-cell"><span class="m-field-label">מתן הלוואה</span><strong class="num">' + fmt(data.totalLoanGiven) + '</strong></div>' +
+            '<div class="m-summary-cell"><span class="m-field-label">הלוואה יוצאת</span><strong class="num">' + fmt(data.totalLoanGiven) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-main-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">יתרה סופית</span><strong class="num" data-main-foot-end style="color:var(--success)">' + fmt(data.endBalance) + '</strong></div>' +
           '</div>' +
@@ -1844,8 +1921,8 @@
         var endTitle = r.isManualEndBalance
           ? ('יתרה ידנית (חישוב אוטומטי: ' + fmt(r.calcEndBalance) + ')')
           : 'חישוב אוטומטי — ניתן לערוך ידנית (או חישוב)';
-        var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('החזר הלוואה: ' + r.loanReturnNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
-        var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('מתן הלוואה: ' + r.loanGivenNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
+        var retTitle = r.loanReturnNotes && r.loanReturnNotes.length ? ('הלוואה נכנסת: ' + r.loanReturnNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
+        var giveTitle = r.loanGivenNotes && r.loanGivenNotes.length ? ('הלוואה יוצאת: ' + r.loanGivenNotes.join(' · ')) : 'ניתן להקליד גם חישוב';
 
         var rowHtml;
         if (r.locked) {
@@ -1939,8 +2016,8 @@
                 '<div class="m-locked-stat"><span>השקעה</span><strong>' + fmt(r.invest) + (r.investPct > 0 ? ' (' + r.investPct + '%)' : '') + '</strong></div>' +
                 '<div class="m-locked-stat"><span>מיוחדות</span><strong>' + fmt(r.special) + '</strong></div>' +
                 '<div class="m-locked-stat"><span>שוטפות</span><strong>' + fmt(r.ongoing) + '</strong></div>' +
-                (hasLoanVals ? '<div class="m-locked-stat"><span>החזר הלוואה</span><strong style="color:var(--c-loan-in)">' + (r.loanReturn > 0 ? '+' : '') + fmt(r.loanReturn) + '</strong></div>' +
-                  '<div class="m-locked-stat"><span>מתן הלוואה</span><strong style="color:var(--c-loan-out)">' + fmt(r.loanGiven) + '</strong></div>' : '') +
+                (hasLoanVals ? '<div class="m-locked-stat"><span>הלוואה נכנסת</span><strong style="color:var(--c-loan-in)">' + (r.loanReturn > 0 ? '+' : '') + fmt(r.loanReturn) + '</strong></div>' +
+                  '<div class="m-locked-stat"><span>הלוואה יוצאת</span><strong style="color:var(--c-loan-out)">' + fmt(r.loanGiven) + '</strong></div>' : '') +
               '</div>' +
               renderLockedNotesChips(r, 'simulator') +
             '</div>';
@@ -1960,11 +2037,11 @@
             '</div>' +
             '<div class="m-fields-grid">' +
               renderMobileCatField('simulator', r, idx, 'הכנסות', 'income', 'incomeItems') +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">החזר הלוואה</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">הלוואה נכנסת</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
               '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">השקעה</label><span class="note-tag num" data-sim-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-sim-invest-slider="' + idx + '" aria-label="אחוז השקעה בסימולטור לחודש ' + esc(r.month) + '"/></div>' +
               renderMobileCatField('simulator', r, idx, 'מיוחדות', 'special', 'specialItems') +
               renderMobileCatField('simulator', r, idx, 'שוטפות', 'ongoing', 'ongoingItems') +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">מתן הלוואה</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">הלוואה יוצאת</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-sim-idx="' + idx + '" data-sim-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
             '</div>' +
             renderMobileNotesBox('simulator', r, idx, isOpen) +
           '</div>';
@@ -1973,11 +2050,11 @@
           '<strong>סה״כ סימולטור</strong>' +
           '<div class="m-totals-grid">' +
             '<div class="m-summary-cell"><span class="m-field-label">הכנסות</span><strong class="num">' + fmt(simRes.totalIncome) + '</strong></div>' +
-            '<div class="m-summary-cell"><span class="m-field-label">החזר הלוואה</span><strong class="num">' + fmt(simRes.totalLoanReturn) + '</strong></div>' +
+            '<div class="m-summary-cell"><span class="m-field-label">הלוואה נכנסת</span><strong class="num">' + fmt(simRes.totalLoanReturn) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">השקעה</span><strong class="num" data-sim-foot-invest>' + fmt(simRes.totalInvest) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">מיוחדות</span><strong class="num">' + fmt(simRes.totalSpecial) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">שוטפות</span><strong class="num">' + fmt(simRes.totalOngoing) + '</strong></div>' +
-            '<div class="m-summary-cell"><span class="m-field-label">מתן הלוואה</span><strong class="num">' + fmt(simRes.totalLoanGiven) + '</strong></div>' +
+            '<div class="m-summary-cell"><span class="m-field-label">הלוואה יוצאת</span><strong class="num">' + fmt(simRes.totalLoanGiven) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-sim-foot-net style="color:' + totalNetCol + '">' + (totalNet >= 0 ? '+' : '') + fmt(totalNet) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">יתרה סופית</span><strong class="num" data-sim-foot-end style="color:var(--primary)">' + fmt(simRes.endBalance) + '</strong></div>' +
           '</div>' +
@@ -2022,6 +2099,40 @@
     return html;
   }
 
+  var LOAN_INSTALLMENT_OPTIONS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 18, 24];
+
+  function buildInstallmentsOptionsHtml(selectedCount) {
+    var val = Math.min(24, Math.max(1, Math.round(Number(selectedCount) || 1)));
+    var opts = LOAN_INSTALLMENT_OPTIONS.slice();
+    if (opts.indexOf(val) === -1) {
+      opts.push(val);
+      opts.sort(function (a, b) { return a - b; });
+    }
+    return opts.map(function (n) {
+      var lbl = n === 1 ? 'תשלום 1 (מלא)' : (n + ' תשלומים');
+      return '<option value="' + n + '"' + (n === val ? ' selected' : '') + '>' + lbl + '</option>';
+    }).join('');
+  }
+
+  function updateLoanFormDirectionLabels(scope) {
+    var ctx = getLoanCtx(scope);
+    var p = ctx.prefix;
+    var dirEl = document.getElementById(p + 'LoanNewDirection');
+    var giveLbl = document.getElementById(p + 'LoanNewGiveLabel');
+    var retLbl = document.getElementById(p + 'LoanNewReturnLabel');
+    var giveSel = document.getElementById(p + 'LoanNewGiveMonth');
+    var isBorrowed = dirEl && dirEl.value === 'borrowed';
+    if (giveLbl) {
+      giveLbl.textContent = isBorrowed ? 'חודש קבלת ההלוואה (מתווסף)' : 'חודש מתן ההלוואה (מנוכה)';
+    }
+    if (retLbl) {
+      retLbl.textContent = isBorrowed ? 'חודש התחלת ההחזר שלי' : 'חודש התחלת ההחזר אליי';
+    }
+    if (giveSel && giveSel.options.length > 0 && giveSel.options[0].value === '') {
+      giveSel.options[0].textContent = isBorrowed ? 'ללא הוספה לחודש (כבר נכנס)' : 'ללא ניכוי מחודש (כבר ירד)';
+    }
+  }
+
   function renderLoansSection(scope) {
     var ctx = getLoanCtx(scope);
     var p = ctx.prefix;
@@ -2029,6 +2140,7 @@
     var toggleBtn = document.getElementById(p === 'main' ? 'toggleMainLoansBtn' : 'toggleSimLoansBtn');
     var summaryEl = document.getElementById(p + 'LoansSummary');
     var listEl = document.getElementById(p + 'LoansList');
+    var dirSel = document.getElementById(p + 'LoanNewDirection');
     var giveSel = document.getElementById(p + 'LoanNewGiveMonth');
     var retSel = document.getElementById(p + 'LoanNewReturnMonth');
     if (!body || !toggleBtn || !summaryEl || !listEl || !giveSel || !retSel) return;
@@ -2037,12 +2149,31 @@
     body.classList.toggle('hidden', collapsed);
     toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
 
-    var totalAmt = 0;
-    ctx.loans.forEach(function (it) { totalAmt += Math.max(0, Number(it.amount) || 0); });
+    var openLent = 0, openBorrowed = 0, openCount = 0, repaidCount = 0;
+    ctx.loans.forEach(function (it) {
+      var amt = Math.max(0, Number(it.amount) || 0);
+      if (it.repaid) {
+        repaidCount++;
+      } else {
+        openCount++;
+        if (it.direction === 'borrowed') openBorrowed += amt;
+        else openLent += amt;
+      }
+    });
     var pills = [];
     if (ctx.loans.length > 0) {
-      pills.push('<span class="note-tag" style="color:var(--c-loan-in);">סה״כ החזרים צפויים: ' + fmt(totalAmt) + '</span>');
-      pills.push('<span class="note-tag">' + ctx.loans.length + ' הלוואות</span>');
+      if (openLent > 0) {
+        pills.push('<span class="note-tag num" style="color:var(--c-loan-in);">ממתין להחזר אליי: ' + fmt(openLent) + '</span>');
+      }
+      if (openBorrowed > 0) {
+        pills.push('<span class="note-tag num" style="color:var(--c-loan-out);">נותר לי להחזיר: ' + fmt(openBorrowed) + '</span>');
+      }
+      if (openCount === 0 && repaidCount > 0) {
+        pills.push('<span class="note-tag" style="color:var(--net-pos);">✓ הכל הוחזר (' + repaidCount + ')</span>');
+      } else {
+        var cntText = openCount + ' פתוחות' + (repaidCount > 0 ? ' · ' + repaidCount + ' הוחזרו' : '');
+        pills.push('<span class="note-tag">' + cntText + '</span>');
+      }
     }
     summaryEl.innerHTML = pills.join('');
 
@@ -2053,10 +2184,12 @@
       if (!r.locked) unlockedRows.push(r);
     });
 
+    var isNewBorrowed = dirSel && dirSel.value === 'borrowed';
     var curGive = giveSel.value;
     var giveValid = curGive === '' || (rowMap[curGive] && !rowMap[curGive].locked);
     if (!giveValid) curGive = '';
-    giveSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curGive, true, 'ללא ניכוי מחודש (כבר ירד)', false);
+    var noneGiveLbl = isNewBorrowed ? 'ללא הוספה לחודש (כבר נכנס)' : 'ללא ניכוי מחודש (כבר ירד)';
+    giveSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curGive, true, noneGiveLbl, false);
 
     var curRet = retSel.value;
     var retValid = curRet && rowMap[curRet] && !rowMap[curRet].locked;
@@ -2064,37 +2197,84 @@
       curRet = unlockedRows.length ? unlockedRows[Math.min(1, unlockedRows.length - 1)].id : '';
     }
     retSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curRet, false, '', false);
+    updateLoanFormDirectionLabels(scope);
 
     if (!ctx.loans.length) {
-      listEl.innerHTML = '<div class="gn-empty">אין עדיין הלוואות. הזן סכום למעלה, בחר מתי תינתן ובאיזה חודש תחזור — וקטגוריית "החזר הלוואה" (ו"מתן הלוואה") תתעדכן אוטומטית.</div>';
+      listEl.innerHTML = '<div class="gn-empty">אין עדיין הלוואות. ניתן להוסיף הלוואה שנתת או הלוואה שלקחת, לפרוס החזר למספר תשלומים ולסמן כשהוחזרה.</div>';
       return;
     }
 
     listEl.innerHTML = ctx.loans.map(function (loan, idx) {
+      var isBorrowed = loan.direction === 'borrowed';
+      var isRepaid = !!loan.repaid;
+      var instCount = Math.min(24, Math.max(1, Math.round(Number(loan.installments) || 1)));
+      var sched = getLoanInstallmentSchedule(loan, ctx.rows);
       var gRow = loan.giveMonthId ? rowMap[loan.giveMonthId] : null;
       var rRow = loan.returnMonthId ? rowMap[loan.returnMonthId] : null;
       var giveLocked = !!(gRow && gRow.locked);
-      var retLocked = !!(rRow && rRow.locked);
+      var retLocked = sched.parts.some(function (part) { return part.locked; }) || !!(rRow && rRow.locked);
       var anyLocked = giveLocked || retLocked;
       var allLocked = (loan.giveMonthId ? giveLocked : true) && (loan.returnMonthId ? retLocked : true) && anyLocked;
 
-      var amtTitle = anyLocked ? 'לא ניתן לשנות סכום כשחודש מקושר נעול (בטל נעילת החודש כדי לערוך סכום)' : 'סכום הלוואה';
-      var giveTitle = giveLocked ? 'חודש מתן ההלוואה נעול' : 'חודש מתן הלוואה';
-      var retTitle = retLocked ? 'חודש החזר ההלוואה נעול' : 'חודש החזר הלוואה — ניתן לעדכן גם אם חודש המתן נעול';
+      var amtTitle = anyLocked ? 'לא ניתן לשנות סכום כשחודש מקושר נעול (בטל נעילת החודש כדי לערוך)' : 'סכום הלוואה (ניתן להקליד גם חישוב)';
+      var giveLabelText = isBorrowed ? 'חודש קבלה (+)' : 'חודש מתן (-)';
+      var giveNoneText = isBorrowed ? 'ללא הוספה (כבר נכנס)' : 'ללא ניכוי (כבר ירד)';
+      var retLabelText = isBorrowed ? (instCount > 1 ? 'החזר שלי החל מ-' : 'חודש החזר שלי (-)') : (instCount > 1 ? 'החזר אליי החל מ-' : 'חודש החזר אליי (+)');
 
-      return '<div class="loan-item" data-loan-item="' + idx + '">' +
-        '<span class="dot" style="background:' + (allLocked ? 'var(--muted)' : 'var(--c-loan-in)') + ';"></span>' +
-        '<input class="input num" type="number" inputmode="numeric" step="50" min="0" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + esc(loan.amount) + '" placeholder="סכום ₪" title="' + esc(amtTitle) + '"' + (anyLocked ? ' disabled' : '') + '/>' +
-        '<input class="input loan-item-note" type="text" data-loan-idx="' + idx + '" data-loan-field="note" value="' + esc(loan.note || '') + '" placeholder="תיאור (למי / על מה)"' + (allLocked ? ' disabled' : '') + '/>' +
-        '<select class="input loan-item-give" data-loan-idx="' + idx + '" data-loan-field="giveMonthId" aria-label="חודש מתן הלוואה" title="' + esc(giveTitle) + '"' + (giveLocked ? ' disabled' : '') + '>' +
-          buildMonthOptionsHtml(ctx.rows, loan.giveMonthId || '', true, 'ללא ניכוי מחודש', true) +
-        '</select>' +
-        '<select class="input loan-item-return" data-loan-idx="' + idx + '" data-loan-field="returnMonthId" aria-label="חודש החזר הלוואה" title="' + esc(retTitle) + '"' + (retLocked ? ' disabled' : '') + '>' +
-          buildMonthOptionsHtml(ctx.rows, loan.returnMonthId || '', !loan.returnMonthId || !rRow, 'בחר חודש החזרה...', true) +
-        '</select>' +
-        (anyLocked
-          ? '<span class="note-tag" title="' + esc(giveLocked && !retLocked ? 'חודש המתן נעול — עדיין ניתן לעדכן תיאור וחודש החזרה' : 'אחד החודשים המקושרים נעול') + '">🔒 ' + (allLocked ? 'נעול' : 'חלקי') + '</span>'
-          : '<button type="button" class="btn" style="padding:6px 10px;" data-loan-del="' + idx + '" aria-label="מחק הלוואה">✕</button>') +
+      var repaidText = isRepaid
+        ? (isBorrowed ? '✓ שולם' : '✓ הוחזר')
+        : (isBorrowed ? 'סמן כשולם' : 'סמן כהוחזר');
+
+      var metaPills = [];
+      if (instCount > 1 && sched.parts.length > 0) {
+        var firstM = sched.parts[0].month;
+        var lastM = sched.parts[sched.parts.length - 1].month;
+        var perMonthApprox = Math.round((Number(loan.amount) || 0) / instCount);
+        var rangeTxt = sched.parts.length > 1 ? (firstM + ' ← ' + lastM) : firstM;
+        metaPills.push('<span class="loan-schedule-pill num">📅 ' + instCount + ' תשלומים (~' + fmt(perMonthApprox) + '/ח׳) · ' + esc(rangeTxt) + '</span>');
+        if (sched.scheduledCount < sched.totalCount) {
+          var missing = sched.totalCount - sched.scheduledCount;
+          var addMoreTxt = missing === 1 ? 'הוסף עוד חודש אחד בטבלה' : ('הוסף עוד ' + missing + ' חודשים בטבלה');
+          metaPills.push('<span class="loan-schedule-pill is-warn">⚠️ נפרס על ' + sched.scheduledCount + ' מתוך ' + sched.totalCount + ' חודשים קיימים (' + addMoreTxt + ')</span>');
+        }
+      }
+
+      var cardCls = 'loan-card' + (isBorrowed ? ' is-borrowed' : '') + (isRepaid ? ' is-repaid' : '');
+
+      return '<div class="' + cardCls + '" data-loan-item="' + idx + '">' +
+        '<div class="loan-card-top">' +
+          '<select class="input loan-item-dir" data-loan-idx="' + idx + '" data-loan-field="direction" aria-label="סוג הלוואה" title="' + (anyLocked ? 'לא ניתן לשנות סוג הלוואה כשחודש מקושר נעול' : 'סוג הלוואה') + '"' + (anyLocked ? ' disabled' : '') + '>' +
+            '<option value="lent"' + (!isBorrowed ? ' selected' : '') + '>📤 נתתי</option>' +
+            '<option value="borrowed"' + (isBorrowed ? ' selected' : '') + '>📥 לקחתי</option>' +
+          '</select>' +
+          '<input class="input num loan-item-amount" type="text" inputmode="decimal" data-loan-math="1" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + esc(loan.amount) + '" placeholder="סכום ₪" title="' + esc(amtTitle) + '"' + (anyLocked ? ' disabled' : '') + '/>' +
+          '<input class="input loan-item-note" type="text" data-loan-idx="' + idx + '" data-loan-field="note" value="' + esc(loan.note || '') + '" placeholder="תיאור (למי / ממי / על מה)"' + (allLocked ? ' disabled' : '') + '/>' +
+          '<button type="button" class="btn btn-outlined loan-repaid-btn' + (isRepaid ? ' is-repaid' : '') + '" data-loan-toggle-repaid="' + idx + '" aria-pressed="' + (isRepaid ? 'true' : 'false') + '" title="' + (isRepaid ? 'לחץ להחזרה לסטטוס פתוח' : 'סמן כהלוואה שהוחזרה (שומר על היסטוריית התזרים בטבלה)') + '">' + repaidText + '</button>' +
+          (anyLocked
+            ? '<span class="note-tag loan-item-end" title="' + esc(giveLocked && !retLocked ? 'חודש המתן/קבלה נעול — עדיין ניתן לעדכן תיאור, חודש החזר, תשלומים וסטטוס' : 'אחד החודשים המקושרים נעול') + '">🔒 ' + (allLocked ? 'נעול' : 'חלקי') + '</span>'
+            : '<button type="button" class="btn loan-item-end" style="padding:6px 10px;" data-loan-del="' + idx + '" aria-label="מחק הלוואה" title="מחק הלוואה">✕</button>') +
+        '</div>' +
+        '<div class="loan-card-schedule">' +
+          '<div class="loan-field loan-sched-give">' +
+            '<label class="loan-field-label">' + giveLabelText + '</label>' +
+            '<select class="input" data-loan-idx="' + idx + '" data-loan-field="giveMonthId" aria-label="' + giveLabelText + '"' + (giveLocked ? ' disabled' : '') + '>' +
+              buildMonthOptionsHtml(ctx.rows, loan.giveMonthId || '', true, giveNoneText, true) +
+            '</select>' +
+          '</div>' +
+          '<div class="loan-field">' +
+            '<label class="loan-field-label">' + retLabelText + '</label>' +
+            '<select class="input" data-loan-idx="' + idx + '" data-loan-field="returnMonthId" aria-label="' + retLabelText + '"' + (retLocked ? ' disabled' : '') + '>' +
+              buildMonthOptionsHtml(ctx.rows, loan.returnMonthId || '', !loan.returnMonthId || !rRow, 'בחר חודש...', true) +
+            '</select>' +
+          '</div>' +
+          '<div class="loan-field">' +
+            '<label class="loan-field-label">פריסה לתשלומים</label>' +
+            '<select class="input" data-loan-idx="' + idx + '" data-loan-field="installments" aria-label="מספר תשלומים"' + (retLocked ? ' disabled' : '') + '>' +
+              buildInstallmentsOptionsHtml(instCount) +
+            '</select>' +
+          '</div>' +
+        '</div>' +
+        (metaPills.length ? '<div class="loan-card-meta">' + metaPills.join('') + '</div>' : '') +
       '</div>';
     }).join('');
   }
@@ -2102,32 +2282,54 @@
   function addLoanFromForm(scope) {
     var ctx = getLoanCtx(scope);
     var p = ctx.prefix;
+    var dirEl = document.getElementById(p + 'LoanNewDirection');
     var amtEl = document.getElementById(p + 'LoanNewAmount');
     var noteEl = document.getElementById(p + 'LoanNewNote');
     var giveEl = document.getElementById(p + 'LoanNewGiveMonth');
     var retEl = document.getElementById(p + 'LoanNewReturnMonth');
-    var amount = Number(amtEl.value) || 0;
+    var instEl = document.getElementById(p + 'LoanNewInstallments');
+
+    var direction = (dirEl && dirEl.value === 'borrowed') ? 'borrowed' : 'lent';
+    var parsedAmt = parseMathAmount(amtEl.value);
+    var amount = parsedAmt ? parsedAmt.value : 0;
     var returnMonthId = retEl.value;
     var giveMonthId = giveEl.value || '';
-    if (amount <= 0) { amtEl.focus(); return; }
+    var installments = Math.min(24, Math.max(1, Math.round(Number(instEl && instEl.value) || 1)));
+
+    if (amount <= 0) {
+      amtEl.focus();
+      showToast('נא להזין סכום הלוואה תקין');
+      return;
+    }
     if (!returnMonthId) { retEl.focus(); return; }
 
     var rowMap = {};
     ctx.rows.forEach(function (r) { rowMap[r.id] = r; });
-    if ((giveMonthId && rowMap[giveMonthId] && rowMap[giveMonthId].locked) || (rowMap[returnMonthId] && rowMap[returnMonthId].locked)) {
+    if (giveMonthId && rowMap[giveMonthId] && rowMap[giveMonthId].locked) {
+      showToast('החודש שנבחר נעול — בטל נעילה או בחר חודש אחר');
+      return;
+    }
+    var candidate = { amount: amount, returnMonthId: returnMonthId, installments: installments };
+    var candSched = getLoanInstallmentSchedule(candidate, ctx.rows);
+    if ((rowMap[returnMonthId] && rowMap[returnMonthId].locked) || candSched.parts.some(function (pt) { return pt.locked; })) {
+      showToast('אחד החודשים בפריסת התשלומים נעול — בחר חודש התחלה אחר');
       return;
     }
 
-    pushUndo(scope, 'הוספת הלוואה');
+    pushUndo(scope, direction === 'borrowed' ? 'הוספת הלוואה שנלקחה' : 'הוספת הלוואה');
     ctx.loans.push({
       id: 'loan-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      direction: direction,
       amount: amount,
       note: noteEl.value.trim(),
       giveMonthId: giveMonthId,
-      returnMonthId: returnMonthId
+      returnMonthId: returnMonthId,
+      installments: installments,
+      repaid: false
     });
     amtEl.value = '';
     noteEl.value = '';
+    if (instEl) instEl.value = '1';
     if (scope === 'main') {
       onMainDataChanged();
       renderMain();
@@ -2136,7 +2338,9 @@
       renderSimulator();
     }
     persistState();
-    showToast('הלוואה נוספה ✓');
+    var msg = direction === 'borrowed' ? 'הלוואה שנלקחה נוספה ✓' : 'הלוואה נוספה ✓';
+    if (installments > 1) msg += ' (' + installments + ' תשלומים)';
+    showToast(msg);
   }
 
   function setupLoanScopeHandlers(scope) {
@@ -2144,6 +2348,7 @@
     var p = ctx.prefix;
     var toggleBtnId = p === 'main' ? 'toggleMainLoansBtn' : 'toggleSimLoansBtn';
     var addBtnId = p + 'LoanAddBtn';
+    var dirEl = document.getElementById(p + 'LoanNewDirection');
     var amtEl = document.getElementById(p + 'LoanNewAmount');
     var noteEl = document.getElementById(p + 'LoanNewNote');
     var giveEl = document.getElementById(p + 'LoanNewGiveMonth');
@@ -2156,6 +2361,12 @@
       renderLoansSection(scope);
       persistState();
     });
+
+    if (dirEl) {
+      dirEl.addEventListener('change', function () {
+        updateLoanFormDirectionLabels(scope);
+      });
+    }
 
     giveEl.addEventListener('change', function () {
       if (!giveEl.value) return;
@@ -2177,6 +2388,13 @@
     amtEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(scope); } });
     noteEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(scope); } });
 
+    listEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.loanMath === '1') {
+        e.preventDefault();
+        e.target.blur();
+      }
+    });
+
     listEl.addEventListener('change', function (e) {
       var el = e.target;
       if (!el || el.dataset.loanField == null) return;
@@ -2188,20 +2406,45 @@
 
       var rowMap = {};
       c.rows.forEach(function (r) { rowMap[r.id] = r; });
+      var curSched = getLoanInstallmentSchedule(loan, c.rows);
       var giveLocked = !!(loan.giveMonthId && rowMap[loan.giveMonthId] && rowMap[loan.giveMonthId].locked);
-      var retLocked = !!(loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked);
+      var retLocked = curSched.parts.some(function (pt) { return pt.locked; }) || !!(loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked);
 
-      // Per-field smart lock check (e.g., allow editing returnMonthId & note even if giveMonthId is locked!)
-      if (field === 'amount' && (giveLocked || retLocked)) { renderLoansSection(scope); return; }
+      // Per-field smart lock check
+      if ((field === 'amount' || field === 'direction') && (giveLocked || retLocked)) { renderLoansSection(scope); return; }
       if (field === 'giveMonthId' && (giveLocked || (el.value && rowMap[el.value] && rowMap[el.value].locked))) { renderLoansSection(scope); return; }
-      if (field === 'returnMonthId' && (retLocked || (el.value && rowMap[el.value] && rowMap[el.value].locked))) { renderLoansSection(scope); return; }
+      if (field === 'returnMonthId' || field === 'installments') {
+        if (retLocked) { renderLoansSection(scope); return; }
+        var nextRetId = field === 'returnMonthId' ? (el.value || '') : loan.returnMonthId;
+        var nextInst = field === 'installments' ? Math.min(24, Math.max(1, Math.round(Number(el.value) || 1))) : (loan.installments || 1);
+        var nextSched = getLoanInstallmentSchedule({ amount: loan.amount, returnMonthId: nextRetId, installments: nextInst }, c.rows);
+        if ((nextRetId && rowMap[nextRetId] && rowMap[nextRetId].locked) || nextSched.parts.some(function (pt) { return pt.locked; })) {
+          renderLoansSection(scope);
+          showToast('אחד החודשים בפריסת התשלומים נעול');
+          return;
+        }
+      }
       if (field === 'note' && giveLocked && retLocked) { renderLoansSection(scope); return; }
 
-      pushUndo(scope, 'עריכת הלוואה');
-      if (field === 'amount') loan.amount = Math.max(0, Number(el.value) || 0);
-      else if (field === 'note') loan.note = el.value;
-      else if (field === 'giveMonthId') loan.giveMonthId = el.value || '';
-      else if (field === 'returnMonthId') loan.returnMonthId = el.value || '';
+      var calcToast = null;
+      if (field === 'amount') {
+        var parsed = parseMathAmount(el.value);
+        if (!parsed || parsed.value < 0) {
+          renderLoansSection(scope);
+          showToast('סכום הלוואה לא תקין');
+          return;
+        }
+        pushUndo(scope, 'עריכת הלוואה');
+        loan.amount = parsed.value;
+        if (parsed.wasExpression) calcToast = 'חושב: ' + fmt(parsed.value);
+      } else {
+        pushUndo(scope, 'עריכת הלוואה');
+        if (field === 'direction') loan.direction = el.value === 'borrowed' ? 'borrowed' : 'lent';
+        else if (field === 'note') loan.note = el.value;
+        else if (field === 'giveMonthId') loan.giveMonthId = el.value || '';
+        else if (field === 'returnMonthId') loan.returnMonthId = el.value || '';
+        else if (field === 'installments') loan.installments = Math.min(24, Math.max(1, Math.round(Number(el.value) || 1)));
+      }
 
       if (scope === 'main') {
         onMainDataChanged();
@@ -2211,9 +2454,25 @@
         renderSimulator();
       }
       persistState();
+      if (calcToast) showToast(calcToast);
     });
 
     listEl.addEventListener('click', function (e) {
+      var repaidBtn = e.target.closest ? e.target.closest('[data-loan-toggle-repaid]') : null;
+      if (repaidBtn) {
+        var cRep = getLoanCtx(scope);
+        var rIdx = Number(repaidBtn.dataset.loanToggleRepaid);
+        var rLoan = cRep.loans[rIdx];
+        if (!rLoan) return;
+        pushUndo(scope, rLoan.repaid ? 'החזרת הלוואה לסטטוס פתוח' : 'סימון הלוואה כהוחזרה');
+        rLoan.repaid = !rLoan.repaid;
+        renderLoansSection(scope);
+        persistState();
+        var doneLbl = rLoan.direction === 'borrowed' ? 'סומן כשולם ✓' : 'סומן כהוחזר ✓';
+        showToast(rLoan.repaid ? doneLbl : 'הוחזר לסטטוס פתוח');
+        return;
+      }
+
       var btn = e.target.closest ? e.target.closest('[data-loan-del]') : null;
       if (!btn) return;
       var c = getLoanCtx(scope);
@@ -2222,8 +2481,10 @@
       if (!loan) return;
       var rowMap = {};
       c.rows.forEach(function (r) { rowMap[r.id] = r; });
+      var sched = getLoanInstallmentSchedule(loan, c.rows);
       if ((loan.giveMonthId && rowMap[loan.giveMonthId] && rowMap[loan.giveMonthId].locked) ||
-          (loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked)) {
+          (loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked) ||
+          sched.parts.some(function (pt) { return pt.locked; })) {
         return;
       }
       pushUndo(scope, 'מחיקת הלוואה');
@@ -2836,7 +3097,7 @@
         if (parsedEnd && parsedEnd.wasExpression) mathToast = parsedEnd.raw + ' = ' + fmt(parsedEnd.value);
       }
     } else if (field === 'loanReturn' || field === 'loanGiven') {
-      var loanMaps = buildLoanMaps(appPayload.mainData.v2Loans);
+      var loanMaps = buildLoanMaps(appPayload.mainData.v2Loans, appPayload.mainData.v2Rows);
       var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
       var parsedLoan = parseMathAmount(el.value);
       var loanVal = parsedLoan ? parsedLoan.value : 0;
@@ -3067,7 +3328,7 @@
         if (parsedEnd && parsedEnd.wasExpression) mathToast = parsedEnd.raw + ' = ' + fmt(parsedEnd.value);
       }
     } else if (field === 'loanReturn' || field === 'loanGiven') {
-      var loanMaps = buildLoanMaps(appPayload.simulatorData.loans);
+      var loanMaps = buildLoanMaps(appPayload.simulatorData.loans, appPayload.simulatorData.rows);
       var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
       var parsedLoan = parseMathAmount(el.value);
       var loanVal = parsedLoan ? parsedLoan.value : 0;
@@ -3946,7 +4207,7 @@
       var m = appPayload.mainData;
       var novAdj = m.v2NovRoundingAdj != null ? Number(m.v2NovRoundingAdj) : 0;
       var d = computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
-      var csv = '\uFEFFחודש,הכנסות צפויות,החזר הלוואה,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,מתן הלוואה,תזרים נטו,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
+      var csv = '\uFEFFחודש,הכנסות צפויות,הלוואה נכנסת,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,הלוואה יוצאת,תזרים נטו,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
       d.rows.forEach(function (r) {
         var incNote = getCategoryPreviewText(r, NOTE_CATEGORIES[0]).replace(/"/g, '""');
         var ongNote = getCategoryPreviewText(r, NOTE_CATEGORIES[1]).replace(/"/g, '""');
@@ -3957,11 +4218,15 @@
       if (loansList.length) {
         var rowNameById = {};
         m.v2Rows.forEach(function (r) { rowNameById[r.id] = r.month; });
-        csv += '\nהלוואות,סכום,תיאור,חודש מתן,חודש החזר\n';
+        csv += '\nהלוואות,סוג,סכום,תיאור,חודש מתן/קבלה,חודש תחילת החזר,תשלומים,סטטוס\n';
         loansList.forEach(function (loan) {
-          var giveName = loan.giveMonthId ? (rowNameById[loan.giveMonthId] || '') : 'ללא ניכוי';
+          var isBorrowed = loan.direction === 'borrowed';
+          var dirLbl = isBorrowed ? 'לקחתי הלוואה' : 'נתתי הלוואה';
+          var giveName = loan.giveMonthId ? (rowNameById[loan.giveMonthId] || '') : (isBorrowed ? 'כבר נכנס' : 'כבר ירד');
           var retName = loan.returnMonthId ? (rowNameById[loan.returnMonthId] || '') : '';
-          csv += '"הלוואה",' + (Number(loan.amount) || 0) + ',"' + String(loan.note || '').replace(/"/g, '""') + '","' + String(giveName).replace(/"/g, '""') + '","' + String(retName).replace(/"/g, '""') + '"\n';
+          var instCount = Math.min(24, Math.max(1, Math.round(Number(loan.installments) || 1)));
+          var statusLbl = loan.repaid ? (isBorrowed ? 'שולם' : 'הוחזר') : 'פתוחה';
+          csv += '"הלוואה","' + dirLbl + '",' + (Number(loan.amount) || 0) + ',"' + String(loan.note || '').replace(/"/g, '""') + '","' + String(giveName).replace(/"/g, '""') + '","' + String(retName).replace(/"/g, '""') + '",' + instCount + ',"' + statusLbl + '"\n';
         });
       }
       ensurePayloadIntegrity(appPayload);
