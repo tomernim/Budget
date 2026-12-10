@@ -170,52 +170,6 @@
         </div>
       </div>
 
-      <div id="mainGoalsCard" class="card stack">
-        <div class="between">
-          <div>
-            <h2>🎯 יעדים ותקציבי פרויקטים / חו״ל</h2>
-            <div class="muted">ניהול יעדי חיסכון (כמו אמריקה או כרית ביטחון) ותקציבי טיסות/פרויקטים עם פירוט סעיפים — ומעקב כמה כסף פנוי נשאר אחריהם</div>
-          </div>
-          <div class="row">
-            <div id="mainGoalsSummary" class="row" style="gap: 6px;"></div>
-            <button id="toggleMainGoalsBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
-          </div>
-        </div>
-        <div id="mainGoalsBody" class="stack" style="gap: 12px;">
-          <div class="goal-add-row">
-            <div class="loan-field goal-add-icon">
-              <label for="mainGoalNewIcon" class="loan-field-label">סוג</label>
-              <select id="mainGoalNewIcon" class="input" aria-label="סמל יעד">
-                <option value="🎯">🎯 יעד</option>
-                <option value="✈️">✈️ חו״ל</option>
-                <option value="🎿">🎿 סקי</option>
-                <option value="🏖️">🏖️ חופשה</option>
-                <option value="🛡️">🛡️ ביטחון</option>
-                <option value="🚗">🚗 רכב</option>
-                <option value="🏠">🏠 דירה</option>
-                <option value="💻">💻 ציוד</option>
-                <option value="🎓">🎓 לימודים</option>
-                <option value="🎁">🎁 אחר</option>
-              </select>
-            </div>
-            <div class="loan-field goal-add-name">
-              <label for="mainGoalNewName" class="loan-field-label">שם היעד / הפרויקט</label>
-              <input id="mainGoalNewName" type="text" class="input" placeholder="לדוגמה: אמריקה / לונדון / סקי" />
-            </div>
-            <div class="loan-field">
-              <label for="mainGoalNewTarget" class="loan-field-label">יעד / תקציב (₪)</label>
-              <input id="mainGoalNewTarget" type="text" inputmode="decimal" class="input num" placeholder="לדוגמה: 20000" title="ניתן להקליד גם חישוב (למשל 5500+2000)" />
-            </div>
-            <div class="loan-field">
-              <label for="mainGoalNewPaid" class="loan-field-label">שולם / הוקצה כבר (₪)</label>
-              <input id="mainGoalNewPaid" type="text" inputmode="decimal" class="input num" placeholder="0 (אופציונלי)" title="סכום שכבר שולם או הוקצה ליעד — ניתן גם להקליד חישוב" />
-            </div>
-            <button id="mainGoalAddBtn" type="button" class="btn btn-primary goal-add-btn">+ הוסף יעד</button>
-          </div>
-          <div id="mainGoalsList" class="goals-grid"></div>
-        </div>
-      </div>
-
       <div class="card" style="padding: 0; overflow: hidden;">
         <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
           <div>

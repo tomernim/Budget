@@ -30,12 +30,8 @@
       { id: 'r3', month: 'מרץ', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' }
     ],
     v2Loans: [],
-    v2LoansCollapsed: false,
-    v2Goals: [],
-    v2GoalsCollapsed: false
+    v2LoansCollapsed: false
   };
-
-  var GOAL_ICONS = ['🎯', '✈️', '🎿', '🏖️', '🛡️', '🚗', '🏠', '💻', '🎓', '🎁'];
 
   var NOTE_CATEGORIES = [
     { field: 'incomeComment', itemsField: 'incomeItems', valueField: 'income', label: 'הכנסות', short: 'הכנסות', dot: 'var(--c1)', placeholder: 'הערה חופשית להכנסות...', itemPlaceholder: 'לדוגמה: משכורת / אבטחה' },
@@ -85,7 +81,6 @@
   var undoStacks = { main: [], simulator: [] };
   var redoStacks = { main: [], simulator: [] };
   var expandedNotes = { main: {}, simulator: {} };
-  var expandedGoalItems = {};
   var searchQueries = { main: '', simulator: '' };
   var mainChartMode = safeLocGet(CHART_MODE_KEY) === 'stacked' ? 'stacked' : 'grouped';
   var isEditingStartBalance = false;
@@ -278,29 +273,6 @@
     });
     if (!Array.isArray(mainData.v2Loans)) mainData.v2Loans = [];
     if (typeof mainData.v2LoansCollapsed !== 'boolean') mainData.v2LoansCollapsed = false;
-    if (!Array.isArray(mainData.v2Goals)) mainData.v2Goals = [];
-    if (typeof mainData.v2GoalsCollapsed !== 'boolean') mainData.v2GoalsCollapsed = false;
-    mainData.v2Goals = mainData.v2Goals.filter(function (g) { return g && typeof g === 'object'; });
-    mainData.v2Goals.forEach(function (g, idx) {
-      if (!g.id) g.id = 'goal-' + idx + '-' + Date.now();
-      if (!g.icon || typeof g.icon !== 'string') g.icon = '🎯';
-      if (typeof g.name !== 'string') g.name = '';
-      if (typeof g.note !== 'string') g.note = '';
-      if (!Array.isArray(g.items)) g.items = [];
-      g.items = g.items.filter(function (it) { return it && typeof it === 'object'; }).map(function (it, itIdx) {
-        return {
-          id: it.id || ('gi-' + idx + '-' + itIdx + '-' + Date.now()),
-          label: typeof it.label === 'string' ? it.label : '',
-          amount: Math.max(0, Math.round(Number(it.amount) || 0))
-        };
-      });
-      g.target = Math.max(0, Math.round(Number(g.target) || 0));
-      if (g.items.length > 0) {
-        g.paid = Math.max(0, sumSubItems(g.items));
-      } else {
-        g.paid = Math.max(0, Math.round(Number(g.paid) || 0));
-      }
-    });
     if (!Array.isArray(mainData.ongoingPresets) || mainData.ongoingPresets.length < 2) {
       mainData.ongoingPresets = clone(DEFAULT_ONGOING_PRESETS);
     }
@@ -1441,12 +1413,6 @@
 
     var startBal = Number(appPayload.mainData.v2StartBalance) || 0;
     var endSub = '<span class="kpi-chip">' + (data.netGrowth >= 0 ? 'עלייה מהפתיחה: ' : 'ירידה מהפתיחה: ') + fmt(Math.abs(data.netGrowth)) + '</span>';
-    var goalsStats = computeGoalsStats(appPayload.mainData.v2Goals);
-    if (goalsStats.count > 0 && goalsStats.totalRemaining > 0) {
-      var freeAfterGoals = Math.round(data.endBalance - goalsStats.totalRemaining);
-      var freeCls = freeAfterGoals < 0 ? 'kpi-chip kpi-chip-btn kpi-chip-danger num' : 'kpi-chip kpi-chip-btn num';
-      endSub += '<button type="button" class="' + freeCls + '" data-jump-goals="1" title="יתרה בסוף התקופה פחות יתרת היעדים (' + fmt(goalsStats.totalRemaining) + ') — לחץ לקפיצה ליעדים">🎯 פנוי אחרי יעדים: ' + fmt(freeAfterGoals) + '</button>';
-    }
 
     var startTopBadge = '<button type="button" class="kpi-chip kpi-chip-btn num" data-edit-start-balance title="לחץ לעריכת יתרת הפתיחה">פתיחה ' + fmt(startBal) + ' ✎</button>';
     var startInlineEditor = isEditingStartBalance
@@ -1531,7 +1497,6 @@
     var data = computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
     renderMainSummaryVisuals(data);
     renderLoansSection('main');
-    renderMainGoals(data.endBalance);
     renderMainTable(data);
     updateSimulatorOutdatedIndicators();
   }
@@ -2245,499 +2210,6 @@
       }
       persistState();
       showToast('ההלוואה נמחקה', '↶ בטל', performUndo);
-    });
-  }
-
-  // ==================== GOALS & TRIP BUDGETS ====================
-  var lastMainEndBalance = 0;
-
-  function computeGoalMetrics(g) {
-    var items = Array.isArray(g && g.items) ? g.items : [];
-    var target = Math.max(0, Math.round(Number(g && g.target) || 0));
-    var effectivePaid = items.length > 0
-      ? Math.max(0, sumSubItems(items))
-      : Math.max(0, Math.round(Number(g && g.paid) || 0));
-    var remaining = target > 0 ? Math.max(0, target - effectivePaid) : 0;
-    var overBudget = target > 0 && effectivePaid > target ? (effectivePaid - target) : 0;
-    var rawPct = target > 0 ? Math.round((effectivePaid / target) * 100) : (effectivePaid > 0 ? 100 : 0);
-    var barPct = Math.min(100, Math.max(0, rawPct));
-    return {
-      target: target,
-      effectivePaid: effectivePaid,
-      remaining: remaining,
-      overBudget: overBudget,
-      rawPct: rawPct,
-      barPct: barPct,
-      isComplete: target > 0 && effectivePaid === target,
-      isOver: overBudget > 0,
-      hasItems: items.length > 0
-    };
-  }
-
-  function computeGoalsStats(goals) {
-    var list = Array.isArray(goals) ? goals : [];
-    var totalTarget = 0, totalPaid = 0, totalRemaining = 0, totalOver = 0;
-    list.forEach(function (g) {
-      var m = computeGoalMetrics(g);
-      totalTarget += m.target;
-      totalPaid += m.effectivePaid;
-      totalRemaining += m.remaining;
-      totalOver += m.overBudget;
-    });
-    return {
-      count: list.length,
-      totalTarget: totalTarget,
-      totalPaid: totalPaid,
-      totalRemaining: totalRemaining,
-      totalOver: totalOver
-    };
-  }
-
-  function buildGoalIconOptionsHtml(selectedIcon) {
-    var found = false;
-    var opts = GOAL_ICONS.map(function (ic) {
-      var sel = ic === selectedIcon ? ' selected' : '';
-      if (sel) found = true;
-      return '<option value="' + esc(ic) + '"' + sel + '>' + esc(ic) + '</option>';
-    });
-    if (!found && selectedIcon) {
-      opts.unshift('<option value="' + esc(selectedIcon) + '" selected>' + esc(selectedIcon) + '</option>');
-    }
-    return opts.join('');
-  }
-
-  function renderMainGoals(endBalance) {
-    if (typeof endBalance === 'number' && !isNaN(endBalance)) {
-      lastMainEndBalance = endBalance;
-    }
-    var m = ensureMainSettings(appPayload.mainData);
-    var body = document.getElementById('mainGoalsBody');
-    var toggleBtn = document.getElementById('toggleMainGoalsBtn');
-    var summaryEl = document.getElementById('mainGoalsSummary');
-    var listEl = document.getElementById('mainGoalsList');
-    if (!body || !toggleBtn || !summaryEl || !listEl) return;
-
-    var collapsed = !!m.v2GoalsCollapsed;
-    body.classList.toggle('hidden', collapsed);
-    toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
-
-    var goals = m.v2Goals || [];
-    var stats = computeGoalsStats(goals);
-    var pills = [];
-    if (stats.count > 0) {
-      if (stats.totalTarget > 0) {
-        pills.push('<span class="note-tag num">סה״כ יעדים: ' + fmt(stats.totalTarget) + '</span>');
-      }
-      if (stats.totalPaid > 0) {
-        pills.push('<span class="note-tag num">שולם/הוקצה: ' + fmt(stats.totalPaid) + '</span>');
-      }
-      if (stats.totalRemaining > 0) {
-        pills.push('<span class="note-tag num" style="color:var(--primary);">נשאר ליעדים: ' + fmt(stats.totalRemaining) + '</span>');
-        var freeBal = Math.round(lastMainEndBalance - stats.totalRemaining);
-        var freeCol = freeBal >= 0 ? 'var(--net-pos)' : 'var(--error)';
-        pills.push('<span class="note-tag num" style="color:' + freeCol + ';">פנוי בסוף התקופה: ' + fmt(freeBal) + '</span>');
-      }
-    }
-    summaryEl.innerHTML = pills.join('');
-
-    if (!goals.length) {
-      listEl.innerHTML = '<div class="gn-empty">אין עדיין יעדים או תקציבי פרויקטים. הוסף למעלה יעד חיסכון (כמו אמריקה / כרית ביטחון) או תקציב טיסה/חופשה עם פירוט סעיפים — ונראה אוטומטית כמה כסף פנוי נשאר בחשבון.</div>';
-      return;
-    }
-
-    listEl.innerHTML = goals.map(function (g, idx) {
-      var gm = computeGoalMetrics(g);
-      var isOpen = !!expandedGoalItems[g.id];
-      var cardCls = 'goal-card' + (gm.isOver ? ' is-over' : (gm.isComplete ? ' is-complete' : ''));
-      var barCls = 'goal-bar-fill' + (gm.isOver ? ' is-over' : (gm.isComplete ? ' is-complete' : ''));
-
-      var badgeCls = 'goal-status-badge num';
-      var badgeText = '';
-      if (gm.isOver) {
-        badgeCls += ' is-over';
-        badgeText = '⚠️ חריגה ב-' + fmt(gm.overBudget);
-      } else if (gm.isComplete) {
-        badgeCls += ' is-complete';
-        badgeText = '✓ הושלם';
-      } else if (gm.target > 0) {
-        badgeText = 'נשאר ' + fmt(gm.remaining);
-      } else {
-        badgeText = 'סה״כ ' + fmt(gm.effectivePaid);
-      }
-
-      var pctCol = gm.isOver ? 'var(--error)' : (gm.isComplete ? 'var(--net-pos)' : 'var(--primary)');
-      var progressMeta = gm.target > 0
-        ? '<span>שולם / הוקצה <strong class="num">' + fmt(gm.effectivePaid) + '</strong> מתוך <strong class="num">' + fmt(gm.target) + '</strong></span>' +
-          '<strong class="num" style="color:' + pctCol + ';">' + gm.rawPct + '%</strong>'
-        : '<span>שולם / הוקצה <strong class="num">' + fmt(gm.effectivePaid) + '</strong></span><span class="muted">ללא תקרת תקציב</span>';
-
-      var paidFieldHtml;
-      if (gm.hasItems) {
-        paidFieldHtml = '<div class="loan-field">' +
-          '<div class="between" style="gap:4px;"><span class="loan-field-label">שולם / הוקצה (₪)</span>' +
-            '<button type="button" class="subitems-pill-btn" style="margin-top:0;" data-goal-toggle-items="' + esc(g.id) + '" title="לחץ לפתיחת פירוט הסעיפים">∑ ' + g.items.length + ' סעיפים</button>' +
-          '</div>' +
-          '<input class="input num cell-input-auto" type="text" readonly data-goal-toggle-items="' + esc(g.id) + '" value="' + gm.effectivePaid + '" title="מחושב אוטומטית מהסעיפים — לחץ לעריכה"/>' +
-        '</div>';
-      } else {
-        paidFieldHtml = '<div class="loan-field">' +
-          '<label class="loan-field-label">שולם / הוקצה (₪)</label>' +
-          '<input class="input num" type="text" inputmode="decimal" data-goal-math="1" data-goal-idx="' + idx + '" data-goal-field="paid" value="' + gm.effectivePaid + '" title="ניתן להקליד גם חישוב (למשל 650+630)"/>' +
-        '</div>';
-      }
-
-      var toggleLabel = gm.hasItems
-        ? ('📋 פירוט סעיפים (' + g.items.length + ') ' + (isOpen ? '▴' : '▾'))
-        : ('📋 פירוט סעיפים והערה ' + (isOpen ? '▴' : '▾'));
-
-      var collapsedPreview = '';
-      if (!isOpen) {
-        var previewParts = [];
-        if (gm.hasItems) previewParts.push(formatSubItemsSummary(g.items));
-        if (g.note && g.note.trim()) previewParts.push(g.note.trim());
-        if (previewParts.length) {
-          collapsedPreview = '<div class="muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;" title="' + esc(previewParts.join(' · ')) + '">' + esc(previewParts.join(' · ')) + '</div>';
-        }
-      }
-
-      var drawerHtml = '';
-      if (isOpen) {
-        var subRowsHtml = g.items.map(function (it, itIdx) {
-          return '<div class="subitem-row">' +
-            '<input class="subitem-input" type="text" data-goal-item-idx="' + idx + '" data-goal-sub-idx="' + itIdx + '" data-goal-item-prop="label" value="' + esc(it.label || '') + '" placeholder="שם סעיף (טיסה, לינה...)"/>' +
-            '<input class="subitem-input num" type="text" inputmode="decimal" data-goal-math="1" data-goal-item-idx="' + idx + '" data-goal-sub-idx="' + itIdx + '" data-goal-item-prop="amount" value="' + (Number(it.amount) || 0) + '" placeholder="₪"/>' +
-            '<button type="button" class="btn subitem-btn" data-goal-item-del="' + idx + '" data-goal-sub-del="' + itIdx + '" aria-label="מחק סעיף">✕</button>' +
-          '</div>';
-        }).join('');
-
-        drawerHtml = '<div class="goal-items-box">' +
-          (!gm.hasItems ? '<div class="goal-items-hint">הוסיפו סעיפים (למשל טיסה, לינה, סקיפאס) — סכום ה״שולם / הוקצה״ יחושב אוטומטית.</div>' : '') +
-          (subRowsHtml ? '<div class="subitems-list">' + subRowsHtml + '</div>' : '') +
-          '<div class="subitem-add-row">' +
-            '<input class="subitem-input" type="text" data-goal-subadd-label="' + idx + '" placeholder="סעיף חדש (טיסה, מלון...)"/>' +
-            '<input class="subitem-input num" type="text" inputmode="decimal" data-goal-subadd-amount="' + idx + '" placeholder="₪ / חישוב"/>' +
-            '<button type="button" class="btn btn-primary subitem-btn" data-goal-subadd-btn="' + idx + '" aria-label="הוסף סעיף">+</button>' +
-          '</div>' +
-          '<input class="goal-note-input" type="text" data-goal-idx="' + idx + '" data-goal-field="note" value="' + esc(g.note || '') + '" placeholder="הערה קצרה (תאריכים, פרטים...)"/>' +
-        '</div>';
-      }
-
-      return '<div class="' + cardCls + '" data-goal-card="' + idx + '">' +
-        '<div class="goal-head">' +
-          '<select class="input goal-icon-edit" data-goal-idx="' + idx + '" data-goal-field="icon" aria-label="סמל יעד">' + buildGoalIconOptionsHtml(g.icon) + '</select>' +
-          '<input class="input goal-name-input" type="text" data-goal-idx="' + idx + '" data-goal-field="name" value="' + esc(g.name || '') + '" placeholder="שם היעד"/>' +
-          '<span class="' + badgeCls + '">' + badgeText + '</span>' +
-          '<button type="button" class="btn" style="padding:5px 9px;min-height:0;" data-goal-del="' + idx + '" aria-label="מחק יעד" title="מחק יעד">✕</button>' +
-        '</div>' +
-        '<div class="goal-progress-wrap">' +
-          '<div class="goal-progress-meta">' + progressMeta + '</div>' +
-          '<div class="goal-bar-bg"><div class="' + barCls + '" style="width:' + gm.barPct + '%;"></div></div>' +
-        '</div>' +
-        '<div class="goal-amounts-row">' +
-          '<div class="loan-field">' +
-            '<label class="loan-field-label">יעד / תקציב (₪)</label>' +
-            '<input class="input num" type="text" inputmode="decimal" data-goal-math="1" data-goal-idx="' + idx + '" data-goal-field="target" value="' + gm.target + '" title="ניתן להקליד גם חישוב (למשל 5500+2000)"/>' +
-          '</div>' +
-          paidFieldHtml +
-        '</div>' +
-        '<div class="goal-foot">' +
-          '<button type="button" class="btn btn-outlined notes-toggle-btn" data-goal-toggle-items="' + esc(g.id) + '">' + toggleLabel + '</button>' +
-          collapsedPreview +
-        '</div>' +
-        drawerHtml +
-      '</div>';
-    }).join('');
-  }
-
-  function addGoalFromForm() {
-    var iconEl = document.getElementById('mainGoalNewIcon');
-    var nameEl = document.getElementById('mainGoalNewName');
-    var targetEl = document.getElementById('mainGoalNewTarget');
-    var paidEl = document.getElementById('mainGoalNewPaid');
-    if (!nameEl || !targetEl || !paidEl) return;
-
-    var name = nameEl.value.trim();
-    if (!name) {
-      nameEl.focus();
-      showToast('נא להזין שם ליעד או לפרויקט');
-      return;
-    }
-
-    var targetRaw = targetEl.value.trim();
-    var target = 0;
-    if (targetRaw !== '') {
-      var pt = parseMathAmount(targetRaw);
-      if (!pt || pt.value < 0) {
-        targetEl.focus();
-        showToast('סכום יעד לא תקין');
-        return;
-      }
-      target = pt.value;
-    }
-
-    var paidRaw = paidEl.value.trim();
-    var paid = 0;
-    if (paidRaw !== '') {
-      var pp = parseMathAmount(paidRaw);
-      if (!pp || pp.value < 0) {
-        paidEl.focus();
-        showToast('סכום שכבר שולם/הוקצה לא תקין');
-        return;
-      }
-      paid = pp.value;
-    }
-
-    var m = ensureMainSettings(appPayload.mainData);
-    pushUndo('main', 'הוספת יעד: ' + name);
-    m.v2Goals.push({
-      id: 'goal-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-      icon: (iconEl && iconEl.value) || '🎯',
-      name: name,
-      target: target,
-      paid: paid,
-      items: [],
-      note: ''
-    });
-
-    nameEl.value = '';
-    targetEl.value = '';
-    paidEl.value = '';
-    if (iconEl) iconEl.value = '🎯';
-    renderMain();
-    persistState();
-    showToast('יעד "' + name + '" נוסף ✓');
-  }
-
-  function addGoalSubItem(goalIdx, triggerEl) {
-    var m = ensureMainSettings(appPayload.mainData);
-    var goal = m.v2Goals[goalIdx];
-    if (!goal) return;
-    var card = document.querySelector('[data-goal-card="' + goalIdx + '"]');
-    if (!card) return;
-    var labelEl = card.querySelector('[data-goal-subadd-label="' + goalIdx + '"]');
-    var amtEl = card.querySelector('[data-goal-subadd-amount="' + goalIdx + '"]');
-    if (!labelEl || !amtEl) return;
-
-    var label = labelEl.value.trim();
-    var amtRaw = amtEl.value.trim();
-
-    // If user hit Enter on label while amount is still empty, move focus smoothly to amount
-    if (triggerEl === labelEl && label && amtRaw === '') {
-      amtEl.focus();
-      return;
-    }
-
-    var parsed = amtRaw !== '' ? parseMathAmount(amtRaw) : null;
-    if (amtRaw !== '' && (!parsed || parsed.value < 0)) {
-      amtEl.focus();
-      showToast('סכום סעיף לא תקין');
-      return;
-    }
-    var amount = parsed ? parsed.value : 0;
-    if (!label && amount <= 0) {
-      labelEl.focus();
-      return;
-    }
-
-    pushUndo('main', 'הוספת סעיף ליעד');
-    if (!Array.isArray(goal.items)) goal.items = [];
-    goal.items.push({
-      id: 'gi-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-      label: label || 'סעיף',
-      amount: amount
-    });
-    goal.paid = Math.max(0, sumSubItems(goal.items));
-    expandedGoalItems[goal.id] = true;
-    renderMain();
-    persistState();
-    if (parsed && parsed.wasExpression) {
-      showToast('חושב ונוסף: ' + fmt(amount));
-    }
-
-    var nextLabel = document.querySelector('[data-goal-subadd-label="' + goalIdx + '"]');
-    if (nextLabel) nextLabel.focus();
-  }
-
-  function setupGoalsHandlers() {
-    var toggleBtn = document.getElementById('toggleMainGoalsBtn');
-    var addBtn = document.getElementById('mainGoalAddBtn');
-    var nameEl = document.getElementById('mainGoalNewName');
-    var targetEl = document.getElementById('mainGoalNewTarget');
-    var paidEl = document.getElementById('mainGoalNewPaid');
-    var listEl = document.getElementById('mainGoalsList');
-    if (!toggleBtn || !addBtn || !listEl) return;
-
-    toggleBtn.addEventListener('click', function () {
-      var m = ensureMainSettings(appPayload.mainData);
-      m.v2GoalsCollapsed = !m.v2GoalsCollapsed;
-      renderMainGoals();
-      persistState();
-    });
-
-    addBtn.addEventListener('click', addGoalFromForm);
-    [nameEl, targetEl, paidEl].forEach(function (inp) {
-      if (!inp) return;
-      inp.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          addGoalFromForm();
-        }
-      });
-    });
-
-    listEl.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
-      var el = e.target;
-      if (!el || !el.dataset) return;
-      if (el.dataset.goalSubaddLabel != null) {
-        e.preventDefault();
-        addGoalSubItem(Number(el.dataset.goalSubaddLabel), el);
-        return;
-      }
-      if (el.dataset.goalSubaddAmount != null) {
-        e.preventDefault();
-        addGoalSubItem(Number(el.dataset.goalSubaddAmount), el);
-        return;
-      }
-      if (el.dataset.goalMath === '1') {
-        e.preventDefault();
-        el.blur();
-      }
-    });
-
-    listEl.addEventListener('change', function (e) {
-      var el = e.target;
-      if (!el || !el.dataset) return;
-      var m = ensureMainSettings(appPayload.mainData);
-
-      // Sub-item edit
-      if (el.dataset.goalItemProp != null) {
-        var gIdx = Number(el.dataset.goalItemIdx);
-        var sIdx = Number(el.dataset.goalSubIdx);
-        var prop = el.dataset.goalItemProp;
-        var goal = m.v2Goals[gIdx];
-        if (!goal || !Array.isArray(goal.items) || !goal.items[sIdx]) return;
-
-        var mathToast = null;
-        if (prop === 'amount') {
-          var raw = el.value.trim();
-          var parsed = raw === '' ? { value: 0, wasExpression: false } : parseMathAmount(raw);
-          if (!parsed || parsed.value < 0) {
-            renderMainGoals();
-            showToast('סכום לא תקין');
-            return;
-          }
-          pushUndo('main', 'עריכת סעיף ביעד');
-          goal.items[sIdx].amount = parsed.value;
-          goal.paid = Math.max(0, sumSubItems(goal.items));
-          if (parsed.wasExpression) mathToast = 'חושב: ' + fmt(parsed.value);
-        } else if (prop === 'label') {
-          pushUndo('main', 'עריכת סעיף ביעד');
-          goal.items[sIdx].label = el.value;
-        }
-        renderMain();
-        persistState();
-        if (mathToast) showToast(mathToast);
-        return;
-      }
-
-      // Top-level goal field edit
-      if (el.dataset.goalField == null) return;
-      var idx = Number(el.dataset.goalIdx);
-      var field = el.dataset.goalField;
-      var g = m.v2Goals[idx];
-      if (!g) return;
-
-      var calcToast = null;
-      if (field === 'target' || field === 'paid') {
-        if (field === 'paid' && Array.isArray(g.items) && g.items.length > 0) {
-          renderMainGoals();
-          return;
-        }
-        var rawVal = el.value.trim();
-        var res = rawVal === '' ? { value: 0, wasExpression: false } : parseMathAmount(rawVal);
-        if (!res || res.value < 0) {
-          renderMainGoals();
-          showToast('סכום לא תקין');
-          return;
-        }
-        pushUndo('main', 'עריכת יעד');
-        g[field] = res.value;
-        if (res.wasExpression) calcToast = 'חושב: ' + fmt(res.value);
-      } else if (field === 'name' || field === 'icon' || field === 'note') {
-        pushUndo('main', 'עריכת יעד');
-        g[field] = el.value;
-      } else {
-        return;
-      }
-
-      renderMain();
-      persistState();
-      if (calcToast) showToast(calcToast);
-    });
-
-    listEl.addEventListener('click', function (e) {
-      var m = ensureMainSettings(appPayload.mainData);
-
-      var toggleEl = e.target.closest ? e.target.closest('[data-goal-toggle-items]') : null;
-      if (toggleEl) {
-        var gid = toggleEl.dataset.goalToggleItems;
-        expandedGoalItems[gid] = !expandedGoalItems[gid];
-        renderMainGoals();
-        if (expandedGoalItems[gid]) {
-          var goalIdx = m.v2Goals.findIndex(function (x) { return x.id === gid; });
-          if (goalIdx >= 0) {
-            var addLbl = document.querySelector('[data-goal-subadd-label="' + goalIdx + '"]');
-            if (addLbl) addLbl.focus();
-          }
-        }
-        return;
-      }
-
-      var addSubBtn = e.target.closest ? e.target.closest('[data-goal-subadd-btn]') : null;
-      if (addSubBtn) {
-        addGoalSubItem(Number(addSubBtn.dataset.goalSubaddBtn), addSubBtn);
-        return;
-      }
-
-      var delSubBtn = e.target.closest ? e.target.closest('[data-goal-item-del]') : null;
-      if (delSubBtn) {
-        var gi = Number(delSubBtn.dataset.goalItemDel);
-        var si = Number(delSubBtn.dataset.goalSubDel);
-        var gl = m.v2Goals[gi];
-        if (!gl || !Array.isArray(gl.items) || !gl.items[si]) return;
-        pushUndo('main', 'מחיקת סעיף מיעד');
-        gl.items.splice(si, 1);
-        gl.paid = Math.max(0, sumSubItems(gl.items));
-        renderMain();
-        persistState();
-        showToast('הסעיף נמחק', '↶ בטל', performUndo);
-        return;
-      }
-
-      var delGoalBtn = e.target.closest ? e.target.closest('[data-goal-del]') : null;
-      if (delGoalBtn) {
-        var idx = Number(delGoalBtn.dataset.goalDel);
-        var targetGoal = m.v2Goals[idx];
-        if (!targetGoal) return;
-        var doDelete = function () {
-          pushUndo('main', 'מחיקת יעד');
-          delete expandedGoalItems[targetGoal.id];
-          m.v2Goals.splice(idx, 1);
-          renderMain();
-          persistState();
-          showToast('היעד נמחק', '↶ בטל', performUndo);
-        };
-        var hasContent = (Number(targetGoal.target) || 0) > 0 ||
-          (Number(targetGoal.paid) || 0) > 0 ||
-          (Array.isArray(targetGoal.items) && targetGoal.items.length > 0) ||
-          (targetGoal.note && targetGoal.note.trim());
-        if (hasContent) {
-          openConfirmModal('מחיקת יעד', 'למחוק את היעד "' + (targetGoal.name || 'ללא שם') + '"?', 'מחק', doDelete);
-        } else {
-          doDelete();
-        }
-      }
     });
   }
 
@@ -3632,20 +3104,6 @@
       if (cancelBtn) {
         isEditingStartBalance = false;
         renderMain();
-        return;
-      }
-      var jumpGoals = e.target.closest ? e.target.closest('[data-jump-goals]') : null;
-      if (jumpGoals) {
-        var m = ensureMainSettings(appPayload.mainData);
-        if (m.v2GoalsCollapsed) {
-          m.v2GoalsCollapsed = false;
-          renderMainGoals();
-          persistState();
-        }
-        var card = document.getElementById('mainGoalsCard');
-        if (card && card.scrollIntoView) {
-          card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
       }
     });
 
@@ -3888,7 +3346,6 @@
     // Loans handlers
     setupLoanScopeHandlers('main');
     setupLoanScopeHandlers('simulator');
-    setupGoalsHandlers();
 
     // General Notes
     document.getElementById('toggleGeneralNotesBtn').addEventListener('click', function () {
@@ -4133,17 +3590,6 @@
           var giveName = loan.giveMonthId ? (rowNameById[loan.giveMonthId] || '') : 'ללא ניכוי';
           var retName = loan.returnMonthId ? (rowNameById[loan.returnMonthId] || '') : '';
           csv += '"הלוואה",' + (Number(loan.amount) || 0) + ',"' + String(loan.note || '').replace(/"/g, '""') + '","' + String(giveName).replace(/"/g, '""') + '","' + String(retName).replace(/"/g, '""') + '"\n';
-        });
-      }
-      var goalsList = m.v2Goals || [];
-      if (goalsList.length) {
-        csv += '\nיעדים ותקציבים,סמל,יעד,שולם/הוקצה,נשאר,פירוט והערות\n';
-        goalsList.forEach(function (g) {
-          var gm = computeGoalMetrics(g);
-          var detailParts = [];
-          if (gm.hasItems) detailParts.push(formatSubItemsSummary(g.items));
-          if (g.note && g.note.trim()) detailParts.push(g.note.trim());
-          csv += '"' + String(g.name || '').replace(/"/g, '""') + '","' + String(g.icon || '').replace(/"/g, '""') + '",' + gm.target + ',' + gm.effectivePaid + ',' + gm.remaining + ',"' + detailParts.join(' · ').replace(/"/g, '""') + '"\n';
         });
       }
       ensurePayloadIntegrity(appPayload);
