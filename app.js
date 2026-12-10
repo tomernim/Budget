@@ -9,6 +9,8 @@
   var THEME_KEY = 'budget_v2_theme';
   var CHART_MODE_KEY = 'budget_v2_chart_mode';
   var LAST_SYNCED_AT_KEY = 'budget_v2_last_synced_at';
+  var LAST_SYNCED_TOKEN_KEY = 'budget_v2_last_synced_token';
+  var CLIENT_ID_KEY = 'budget_v2_client_id';
   var PENDING_LOCAL_KEY = 'budget_v2_pending_local_changes';
 
   var HEBREW_MONTHS = [
@@ -108,6 +110,8 @@
 
   var cloudSaveTimer = null;
   var isCloudRequestInFlight = false;
+  var queuedCloudSave = null;
+  var lastCloudCheckTs = 0;
   var lastVisibilityCheckTs = 0;
   var pendingConflictRemote = null;
   var pendingConfirmCallback = null;
@@ -427,6 +431,81 @@
     }
   }
 
+  function getClientId() {
+    var cid = safeLocGet(CLIENT_ID_KEY);
+    if (!cid) {
+      cid = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      safeLocSet(CLIENT_ID_KEY, cid);
+    }
+    return cid;
+  }
+
+  function extractSyncToken(payload) {
+    if (!payload || typeof payload !== 'object') return '';
+    return String(payload.syncToken || (payload.mainData && payload.mainData._syncToken) || '');
+  }
+
+  function extractSyncClientId(payload) {
+    if (!payload || typeof payload !== 'object') return '';
+    if (payload.syncClientId) return String(payload.syncClientId);
+    var tok = extractSyncToken(payload);
+    return tok && tok.indexOf(':') !== -1 ? tok.split(':')[0] : '';
+  }
+
+  function serializeCoreData(payload) {
+    if (!payload || !payload.mainData) return '';
+    var m = clone(payload.mainData);
+    delete m._syncToken;
+    delete m.lastModifiedAt;
+    var gn = payload.generalNotes ? clone(payload.generalNotes) : null;
+    return JSON.stringify({ mainData: m, generalNotes: gn });
+  }
+
+  function parseIsoMs(iso) {
+    if (!iso) return 0;
+    var ms = Date.parse(iso);
+    return isNaN(ms) ? 0 : ms;
+  }
+
+  function isTrueRemoteConflict(remotePayload) {
+    if (!remotePayload || !remotePayload.mainData || !Array.isArray(remotePayload.mainData.v2Rows)) return false;
+
+    var myClientId = getClientId();
+    var remoteClientId = extractSyncClientId(remotePayload);
+    var remoteToken = extractSyncToken(remotePayload);
+    var lastSyncedToken = safeLocGet(LAST_SYNCED_TOKEN_KEY) || '';
+
+    // Never conflict with saves originating from this exact browser/device
+    if (remoteClientId && remoteClientId === myClientId) return false;
+
+    // Never conflict if the remote version matches the exact token we already synced with
+    if (remoteToken && lastSyncedToken && remoteToken === lastSyncedToken) return false;
+
+    // Never conflict if the actual budget data is identical
+    if (serializeCoreData(appPayload) === serializeCoreData(remotePayload)) return false;
+
+    // If remote carries a token from a DIFFERENT device, it is a genuine cross-device update
+    if (remoteToken && remoteClientId && remoteClientId !== myClientId) {
+      return true;
+    }
+
+    // Fallback for legacy payloads without syncToken: require a 15-second margin to avoid server clock skew
+    var lastSyncedMs = parseIsoMs(safeLocGet(LAST_SYNCED_AT_KEY));
+    var remoteMs = parseIsoMs(remotePayload.updatedAt);
+    if (lastSyncedMs > 0 && remoteMs > lastSyncedMs + 15000) {
+      return true;
+    }
+    return false;
+  }
+
+  function recordSyncedPayloadMeta(payload, serverUpdatedAt) {
+    var tok = extractSyncToken(payload);
+    if (tok) safeLocSet(LAST_SYNCED_TOKEN_KEY, tok);
+    var ts = serverUpdatedAt || (payload && payload.updatedAt) || new Date().toISOString();
+    safeLocSet(LAST_SYNCED_AT_KEY, ts);
+    lastCloudCheckTs = Date.now();
+  }
+
   function fetchRemoteState(cloudUrl, passCode) {
     if (isAppsScriptHosted()) {
       return new Promise(function (resolve, reject) {
@@ -459,7 +538,9 @@
       return new Promise(function (resolve, reject) {
         try {
           window.google.script.run
-            .withSuccessHandler(function () { resolve({ ok: true }); })
+            .withSuccessHandler(function (res) {
+              resolve({ ok: true, updatedAt: res && res.updatedAt ? res.updatedAt : null });
+            })
             .withFailureHandler(function (err) { reject(err || new Error('Apps Script save error')); })
             .saveCloudState(passCode, payload);
         } catch (e) {
@@ -480,7 +561,8 @@
         if (json && json.ok === false) {
           return { ok: false, error: json.error || 'שגיאת שמירה בענן' };
         }
-        return { ok: true };
+        var srvTs = (json && json.updatedAt) || (json && json.payload && json.payload.updatedAt) || null;
+        return { ok: true, updatedAt: srvTs };
       });
   }
 
@@ -513,8 +595,75 @@
     pendingConflictRemote = null;
   }
 
+  function flushCloudSave(forceOverwrite) {
+    if (!isCloudConfigured()) {
+      setSaveStatus('saved');
+      return;
+    }
+    if (isCloudRequestInFlight) {
+      queuedCloudSave = { force: !!(forceOverwrite || (queuedCloudSave && queuedCloudSave.force)) };
+      return;
+    }
+
+    var cloudUrl = getCloudUrl();
+    var passCode = getPassCode();
+    var snapshotToSend = clone(appPayload);
+    var shouldPreCheck = !forceOverwrite && (Date.now() - lastCloudCheckTs > 20000);
+
+    isCloudRequestInFlight = true;
+
+    var preCheckPromise = shouldPreCheck
+      ? fetchRemoteState(cloudUrl, passCode).catch(function () { return { ok: true, payload: null }; })
+      : Promise.resolve({ ok: true, payload: null });
+
+    preCheckPromise
+      .then(function (checkRes) {
+        if (shouldPreCheck && checkRes && checkRes.ok && checkRes.payload) {
+          lastCloudCheckTs = Date.now();
+          if (isTrueRemoteConflict(checkRes.payload)) {
+            isCloudRequestInFlight = false;
+            queuedCloudSave = null;
+            setSaveStatus('error', 'זוהה קונפליקט סנכרון');
+            showConflictModal(checkRes.payload);
+            return null;
+          }
+        }
+        return postRemoteState(cloudUrl, passCode, snapshotToSend);
+      })
+      .then(function (saveRes) {
+        if (saveRes === null) return; // halted for conflict
+        isCloudRequestInFlight = false;
+        if (saveRes && saveRes.ok) {
+          recordSyncedPayloadMeta(snapshotToSend, saveRes.updatedAt);
+          if (!queuedCloudSave) {
+            safeLocDel(PENDING_LOCAL_KEY);
+            setSaveStatus('saved');
+          }
+        } else {
+          setSaveStatus('error', (saveRes && saveRes.error) || 'שגיאת סנכרון (נשמר מקומית)');
+        }
+        if (queuedCloudSave) {
+          var next = queuedCloudSave;
+          queuedCloudSave = null;
+          flushCloudSave(next.force);
+        }
+      })
+      .catch(function () {
+        isCloudRequestInFlight = false;
+        queuedCloudSave = null;
+        setSaveStatus('error');
+      });
+  }
+
   function persistState(forceOverwrite) {
+    var cid = getClientId();
+    var nextRev = (Number(appPayload.syncRev) || 0) + 1;
+    var tok = cid + ':' + nextRev;
     appPayload.updatedAt = new Date().toISOString();
+    appPayload.syncClientId = cid;
+    appPayload.syncRev = nextRev;
+    appPayload.syncToken = tok;
+    if (appPayload.mainData) appPayload.mainData._syncToken = tok;
     safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
 
     if (!isCloudConfigured()) {
@@ -528,49 +677,7 @@
 
     cloudSaveTimer = setTimeout(function () {
       cloudSaveTimer = null;
-      var cloudUrl = getCloudUrl();
-      var passCode = getPassCode();
-      var lastSynced = safeLocGet(LAST_SYNCED_AT_KEY) || '';
-
-      isCloudRequestInFlight = true;
-
-      var preCheckPromise = (!forceOverwrite && lastSynced)
-        ? fetchRemoteState(cloudUrl, passCode).catch(function () { return { ok: true, payload: null }; })
-        : Promise.resolve({ ok: true, payload: null });
-
-      preCheckPromise
-        .then(function (checkRes) {
-          if (
-            !forceOverwrite &&
-            checkRes &&
-            checkRes.ok &&
-            checkRes.payload &&
-            checkRes.payload.updatedAt &&
-            lastSynced &&
-            checkRes.payload.updatedAt > lastSynced
-          ) {
-            isCloudRequestInFlight = false;
-            setSaveStatus('error', 'זוהה קונפליקט סנכרון');
-            showConflictModal(checkRes.payload);
-            return null;
-          }
-          return postRemoteState(cloudUrl, passCode, appPayload);
-        })
-        .then(function (saveRes) {
-          if (saveRes === null) return; // halted for conflict
-          isCloudRequestInFlight = false;
-          if (saveRes && saveRes.ok) {
-            safeLocSet(LAST_SYNCED_AT_KEY, appPayload.updatedAt);
-            safeLocDel(PENDING_LOCAL_KEY);
-            setSaveStatus('saved');
-          } else {
-            setSaveStatus('error', (saveRes && saveRes.error) || 'שגיאת סנכרון (נשמר מקומית)');
-          }
-        })
-        .catch(function () {
-          isCloudRequestInFlight = false;
-          setSaveStatus('error');
-        });
+      flushCloudSave(!!forceOverwrite);
     }, 450);
   }
 
@@ -579,6 +686,7 @@
       setSaveStatus('saved', 'מצב מקומי');
       return;
     }
+    if (isCloudRequestInFlight && !isManual) return;
     var cloudUrl = getCloudUrl();
     var passCode = getPassCode();
     if (isManual) setSaveStatus('saving', 'טוען מגוגל דרייב...');
@@ -592,18 +700,13 @@
           if (isManual) showToast((res && res.error) || 'שגיאה בטעינה מהענן');
           return;
         }
+        lastCloudCheckTs = Date.now();
         var remote = res.payload;
         if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
           var normalizedRemote = ensurePayloadIntegrity(remote);
           var hasPending = safeLocGet(PENDING_LOCAL_KEY) === '1';
-          var lastSynced = safeLocGet(LAST_SYNCED_AT_KEY) || '';
 
-          if (
-            hasPending &&
-            normalizedRemote.updatedAt &&
-            normalizedRemote.updatedAt !== appPayload.updatedAt &&
-            (!lastSynced || normalizedRemote.updatedAt > lastSynced)
-          ) {
+          if (hasPending && isTrueRemoteConflict(normalizedRemote)) {
             setSaveStatus('error', 'נמצאו שינויים מתנגשים');
             showConflictModal(normalizedRemote);
             return;
@@ -611,7 +714,7 @@
 
           appPayload = normalizedRemote;
           safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-          if (appPayload.updatedAt) safeLocSet(LAST_SYNCED_AT_KEY, appPayload.updatedAt);
+          recordSyncedPayloadMeta(appPayload);
           safeLocDel(PENDING_LOCAL_KEY);
           renderAll();
           if (isManual) showToast('הנתונים עודכנו מ-Google Drive ✓');
@@ -627,7 +730,7 @@
 
   // Warn user if closing tab while cloud sync is pending
   window.addEventListener('beforeunload', function (e) {
-    if (cloudSaveTimer !== null || isCloudRequestInFlight) {
+    if (cloudSaveTimer !== null || isCloudRequestInFlight || queuedCloudSave !== null) {
       e.preventDefault();
       e.returnValue = '';
       return '';
@@ -637,7 +740,7 @@
   // Check cloud automatically when returning to tab (throttled to every 20s)
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible') return;
-    if (!isCloudConfigured() || cloudSaveTimer !== null || isCloudRequestInFlight) return;
+    if (!isCloudConfigured() || cloudSaveTimer !== null || isCloudRequestInFlight || queuedCloudSave !== null) return;
     if (!document.getElementById('conflictModal').classList.contains('hidden')) return;
     var now = Date.now();
     if (now - lastVisibilityCheckTs < 20000) return;
@@ -2517,7 +2620,7 @@
           if (res.payload && res.payload.mainData && Array.isArray(res.payload.mainData.v2Rows)) {
             appPayload = ensurePayloadIntegrity(res.payload);
             safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-            if (appPayload.updatedAt) safeLocSet(LAST_SYNCED_AT_KEY, appPayload.updatedAt);
+            recordSyncedPayloadMeta(appPayload);
             safeLocDel(PENDING_LOCAL_KEY);
           }
           unlockAndStartApp(false);
@@ -3056,7 +3159,7 @@
       if (!pendingConflictRemote) { closeConflictModal(); return; }
       appPayload = pendingConflictRemote;
       safeLocSet(STORAGE_KEY, JSON.stringify(appPayload));
-      if (appPayload.updatedAt) safeLocSet(LAST_SYNCED_AT_KEY, appPayload.updatedAt);
+      recordSyncedPayloadMeta(appPayload);
       safeLocDel(PENDING_LOCAL_KEY);
       closeConflictModal();
       renderAll();
