@@ -82,6 +82,11 @@
   var redoStacks = { main: [], simulator: [] };
   var expandedNotes = { main: {}, simulator: {} };
   var searchQueries = { main: '', simulator: '' };
+  var gnWhatIfEnabled = false;
+  var gnWhatIfExcluded = {};
+  var gnOpenScheduleId = null;
+  var lastMainEndBalance = 0;
+  var lastSimEndBalance = 0;
   var mainChartMode = safeLocGet(CHART_MODE_KEY) === 'stacked' ? 'stacked' : 'grouped';
   var isEditingStartBalance = false;
   var mainSliderUndoSnapshot = null;
@@ -1411,8 +1416,17 @@
       '<span class="kpi-chip">מיוחדות ' + fmt(data.totalSpecial) + '</span>' +
       (data.totalLoanGiven > 0 ? '<span class="kpi-chip" style="color:var(--c-loan-out);">הלוואות ' + fmt(data.totalLoanGiven) + '</span>' : '');
 
+    lastMainEndBalance = data.endBalance;
     var startBal = Number(appPayload.mainData.v2StartBalance) || 0;
     var endSub = '<span class="kpi-chip">' + (data.netGrowth >= 0 ? 'עלייה מהפתיחה: ' : 'ירידה מהפתיחה: ') + fmt(Math.abs(data.netGrowth)) + '</span>';
+    if (gnWhatIfEnabled) {
+      var wi = computeGeneralNotesWhatIf();
+      if (wi.pricedCount > 0 && wi.includedCount > 0) {
+        var projBal = Math.round(data.endBalance + wi.netImpact);
+        var wiCls = projBal < 0 ? 'kpi-chip kpi-chip-btn kpi-chip-danger num' : 'kpi-chip kpi-chip-btn num';
+        endSub += '<button type="button" class="' + wiCls + '" data-jump-gn="1" title="תצוגת מה אם — כולל ' + wi.includedCount + ' פריטים ללא תאריך (' + fmtSigned(wi.netImpact).replace(/<[^>]+>/g, '') + ') — לחץ לקפיצה">🔮 כולל אפשריים: ' + fmt(projBal) + '</button>';
+      }
+    }
 
     var startTopBadge = '<button type="button" class="kpi-chip kpi-chip-btn num" data-edit-start-balance title="לחץ לעריכת יתרת הפתיחה">פתיחה ' + fmt(startBal) + ' ✎</button>';
     var startInlineEditor = isEditingStartBalance
@@ -1498,6 +1512,7 @@
     renderMainSummaryVisuals(data);
     renderLoansSection('main');
     renderMainTable(data);
+    renderGeneralNotesWhatIfBanner();
     updateSimulatorOutdatedIndicators();
   }
 
@@ -1736,12 +1751,23 @@
       }
     }
 
+    lastSimEndBalance = simRes.endBalance;
     var bDiff = simRes.endBalance - mainRes.endBalance;
     var iDiff = simRes.totalInvest - mainRes.totalInvest;
     var eDiff = simRes.totalExpenses - mainRes.totalExpenses;
 
+    var simBalSub = '<span class="kpi-chip">מול הראשי: ' + fmtSigned(bDiff) + '</span>';
+    if (gnWhatIfEnabled) {
+      var wiSim = computeGeneralNotesWhatIf();
+      if (wiSim.pricedCount > 0 && wiSim.includedCount > 0) {
+        var simProj = Math.round(simRes.endBalance + wiSim.netImpact);
+        var simWiStyle = simProj < 0 ? 'color:var(--error);border-color:var(--error);font-weight:700;' : 'color:var(--primary);font-weight:700;';
+        simBalSub += '<button type="button" class="kpi-chip kpi-chip-btn num" style="' + simWiStyle + '" data-jump-gn="1" title="תצוגת מה אם — כולל ' + wiSim.includedCount + ' פריטים ללא תאריך">🔮 כולל אפשריים: ' + fmt(simProj) + '</button>';
+      }
+    }
+
     document.getElementById('simComparisonKpis').innerHTML =
-      kpiCard('יתרה בסימולטור', fmt(simRes.endBalance), '<span class="kpi-chip">מול הראשי: ' + fmtSigned(bDiff) + '</span>', bDiff >= 0 ? 'var(--success)' : 'var(--warning)') +
+      kpiCard('יתרה בסימולטור', fmt(simRes.endBalance), simBalSub, bDiff >= 0 ? 'var(--success)' : 'var(--warning)') +
       kpiCard('השקעה בסימולטור', fmt(simRes.totalInvest), '<span class="kpi-chip">מול הראשי: ' + fmtSigned(iDiff) + '</span>', 'var(--c2)') +
       kpiCard('הוצאות בסימולטור', fmt(simRes.totalExpenses), '<span class="kpi-chip">מול הראשי: ' + fmtSigned(eDiff) + '</span>', 'var(--c3)') +
       kpiCard('תיק בעוד ' + years + ' שנים', fmt(portfolio), '<span class="kpi-chip">רווח: ' + fmtSigned(portfolio - principal) + '</span>', 'var(--success)', true);
@@ -1750,6 +1776,7 @@
       window.BudgetCharts.renderSimCompareChart(mainRes.rows, simRes.rows);
       window.BudgetCharts.renderSimPortfolioChart(points, years, portfolio);
     }
+    renderGeneralNotesWhatIfBanner();
     return simRes;
   }
 
@@ -2220,25 +2247,97 @@
     return 'var(--primary)';
   }
 
+  function computeGeneralNotesWhatIf() {
+    ensurePayloadIntegrity(appPayload);
+    var gn = appPayload.generalNotes;
+    var pricedCount = 0, includedCount = 0, incCount = 0, expCount = 0;
+    var pendingInc = 0, pendingExp = 0, totalPendingInc = 0, totalPendingExp = 0;
+    gn.items.forEach(function (it, idx) {
+      if (!it.id) it.id = 'gn-' + idx + '-' + Date.now();
+      var amt = Math.max(0, Math.round(Number(it.amount) || 0));
+      if (amt > 0 && (it.kind === 'income' || it.kind === 'expense')) {
+        pricedCount++;
+        if (it.kind === 'income') totalPendingInc += amt;
+        else totalPendingExp += amt;
+        if (!gnWhatIfExcluded[it.id]) {
+          includedCount++;
+          if (it.kind === 'income') {
+            pendingInc += amt;
+            incCount++;
+          } else {
+            pendingExp += amt;
+            expCount++;
+          }
+        }
+      }
+    });
+    return {
+      pricedCount: pricedCount,
+      includedCount: includedCount,
+      incCount: incCount,
+      expCount: expCount,
+      pendingInc: pendingInc,
+      pendingExp: pendingExp,
+      netImpact: pendingInc - pendingExp,
+      totalPendingInc: totalPendingInc,
+      totalPendingExp: totalPendingExp
+    };
+  }
+
+  function renderGeneralNotesWhatIfBanner() {
+    var banner = document.getElementById('gnWhatIfBanner');
+    var toggleBtn = document.getElementById('gnWhatIfToggleBtn');
+    if (!banner || !toggleBtn) return;
+
+    var wi = computeGeneralNotesWhatIf();
+    var hasPriced = wi.pricedCount > 0;
+    toggleBtn.classList.toggle('hidden', !hasPriced);
+    var active = gnWhatIfEnabled && hasPriced;
+    toggleBtn.classList.toggle('is-active', active);
+    toggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    toggleBtn.textContent = active ? '🔮 מצב "מה אם" פעיל ✓' : '🔮 מה אם הכל יקרה?';
+
+    if (!active) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+
+    var isSim = activeTab === 'simulator';
+    var curBal = isSim ? lastSimEndBalance : lastMainEndBalance;
+    var tabLbl = isSim ? 'בסימולטור' : 'בחשבון העדכני';
+    var projBal = Math.round(curBal + wi.netImpact);
+    var projColor = projBal < 0 ? 'var(--error)' : 'var(--net-pos)';
+
+    banner.classList.remove('hidden');
+    banner.innerHTML =
+      '<div class="gn-whatif-head">' +
+        '<div>' +
+          '<div class="gn-whatif-title">🔮 תצוגת "מה אם" — אם ' + (wi.includedCount === wi.pricedCount ? 'כל הפריטים האפשריים' : (wi.includedCount + ' מתוך ' + wi.pricedCount + ' פריטים')) + ' יקרו</div>' +
+          '<div class="gn-whatif-sub">תצוגה מקדימה בלבד (לא משנה את הטבלה) · ניתן לסמן או לבטל סימון ליד כל פריט למטה כדי לבדוק צירופים שונים</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-outlined" style="padding:4px 10px;min-height:0;font-size:11px;" data-gn-whatif-close="1">כבה תצוגה ✕</button>' +
+      '</div>' +
+      '<div class="gn-whatif-grid">' +
+        '<div class="gn-whatif-stat"><span>יתרה נוכחית (' + tabLbl + ')</span><strong class="num"><bdi dir="ltr">' + fmt(curBal) + '</bdi></strong></div>' +
+        '<div class="gn-whatif-stat"><span>הכנסות אפשריות (' + wi.incCount + ')</span><strong class="num" style="color:var(--net-pos);">' + (wi.pendingInc > 0 ? fmtSigned(wi.pendingInc) : '<bdi dir="ltr">' + fmt(0) + '</bdi>') + '</strong></div>' +
+        '<div class="gn-whatif-stat"><span>הוצאות אפשריות (' + wi.expCount + ')</span><strong class="num" style="color:var(--error);">' + (wi.pendingExp > 0 ? fmtSigned(-wi.pendingExp) : '<bdi dir="ltr">' + fmt(0) + '</bdi>') + '</strong></div>' +
+        '<div class="gn-whatif-stat is-highlight"><span>יתרה משוערת בתרחיש זה</span><strong class="num" style="color:' + projColor + ';"><bdi dir="ltr">' + fmt(projBal) + '</bdi></strong><span style="font-size:10px;">שינוי נטו: ' + fmtSigned(wi.netImpact) + '</span></div>' +
+      '</div>';
+  }
+
   function renderGeneralNotesSummary() {
     ensurePayloadIntegrity(appPayload);
     var gn = appPayload.generalNotes;
     var summaryEl = document.getElementById('generalNotesSummary');
     if (!summaryEl) return;
-    var pendingInc = 0, pendingExp = 0;
-    gn.items.forEach(function (it) {
-      var amt = Number(it.amount) || 0;
-      if (amt > 0) {
-        if (it.kind === 'income') pendingInc += amt;
-        else if (it.kind === 'expense') pendingExp += amt;
-      }
-    });
+    var wi = computeGeneralNotesWhatIf();
     var pills = [];
-    if (pendingInc > 0) {
-      pills.push('<span class="note-tag"><span class="dot" style="width:7px;height:7px;background:var(--c1);"></span>הכנסות אפשריות: ~' + fmt(pendingInc) + '</span>');
+    if (wi.totalPendingInc > 0) {
+      pills.push('<span class="note-tag"><span class="dot" style="width:7px;height:7px;background:var(--c1);"></span>הכנסות אפשריות: ~' + fmt(wi.totalPendingInc) + '</span>');
     }
-    if (pendingExp > 0) {
-      pills.push('<span class="note-tag"><span class="dot" style="width:7px;height:7px;background:var(--c3);"></span>הוצאות אפשריות: ~' + fmt(pendingExp) + '</span>');
+    if (wi.totalPendingExp > 0) {
+      pills.push('<span class="note-tag"><span class="dot" style="width:7px;height:7px;background:var(--c3);"></span>הוצאות אפשריות: ~' + fmt(wi.totalPendingExp) + '</span>');
     }
     if (gn.items.length > 0) {
       pills.push('<span class="note-tag">' + gn.items.length + ' פריטים</span>');
@@ -2246,6 +2345,94 @@
       pills.push('<span class="note-tag">יש הערה חופשית</span>');
     }
     summaryEl.innerHTML = pills.join('');
+    renderGeneralNotesWhatIfBanner();
+  }
+
+  function getActiveScopeRows() {
+    ensurePayloadIntegrity(appPayload);
+    return activeTab === 'simulator' ? (appPayload.simulatorData.rows || []) : (appPayload.mainData.v2Rows || []);
+  }
+
+  function scheduleGeneralNoteToMonth(idx, rowId, catField) {
+    ensurePayloadIntegrity(appPayload);
+    var gn = appPayload.generalNotes;
+    var item = gn.items[idx];
+    if (!item) return;
+
+    var rows = getActiveScopeRows();
+    var rowIdx = -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].id === rowId) { rowIdx = i; break; }
+    }
+    if (rowIdx < 0) return;
+    var row = rows[rowIdx];
+    if (row.locked) {
+      showToast('החודש שנבחר נעול — בטל נעילה כדי לשבץ');
+      return;
+    }
+
+    var cat = getCategoryByValueField(catField);
+    if (!cat) return;
+
+    var amt = Math.max(0, Math.round(Number(item.amount) || 0));
+    var text = String(item.text || '').trim();
+    if (!text && amt <= 0) return;
+
+    pushUndo(activeTab, 'שיבוץ פריט לחודש ' + (row.month || ''));
+
+    if (amt > 0) {
+      var existingItems = getRowSubItems(row, cat.itemsField);
+      var existingVal = Math.max(0, Math.round(Number(row[cat.valueField]) || 0));
+      var newSubLabel = text || cat.short;
+
+      if (existingItems.length > 0 || existingVal === 0) {
+        if (!Array.isArray(row[cat.itemsField])) row[cat.itemsField] = [];
+        row[cat.itemsField].push({
+          id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          label: newSubLabel,
+          amount: amt
+        });
+        syncRowCategoryFromSubItems(row, cat, activeTab, rowIdx);
+      } else if (cat.valueField !== 'ongoing') {
+        var existingComment = String(row[cat.field] || '').trim();
+        var existingLabel = existingComment && existingComment.length <= 42
+          ? existingComment
+          : (cat.valueField === 'income' ? 'הכנסה קיימת' : 'סכום קודם');
+        if (existingComment && existingComment.length <= 42) {
+          row[cat.field] = '';
+        }
+        row[cat.itemsField] = [
+          { id: 'it-' + Date.now() + '-a-' + Math.random().toString(36).slice(2, 5), label: existingLabel, amount: existingVal },
+          { id: 'it-' + Date.now() + '-b-' + Math.random().toString(36).slice(2, 5), label: newSubLabel, amount: amt }
+        ];
+        syncRowCategoryFromSubItems(row, cat, activeTab, rowIdx);
+      } else {
+        // Ongoing category with existing value & no sub-items: add directly so preset buttons remain accessible
+        row.ongoing = existingVal + amt;
+        var chunk = newSubLabel + ' ' + amt.toLocaleString('he-IL') + '₪';
+        var prevComment = String(row[cat.field] || '').trim();
+        row[cat.field] = prevComment ? (prevComment + ' · ' + chunk) : chunk;
+      }
+    } else if (text) {
+      var curComment = String(row[cat.field] || '').trim();
+      row[cat.field] = curComment ? (curComment + ' · ' + text) : text;
+    }
+
+    if (item.id) delete gnWhatIfExcluded[item.id];
+    gnOpenScheduleId = null;
+    gn.items.splice(idx, 1);
+
+    // Open target row's details drawer so user sees the scheduled item immediately
+    expandedNotes[activeTab][getRowKey(row, rowIdx)] = true;
+
+    if (activeTab === 'main') {
+      onMainDataChanged();
+    } else {
+      appPayload.simulatorData.isCustomized = true;
+    }
+    renderAll();
+    persistState();
+    showToast('שובץ ב-' + (row.month || 'חודש') + ' (' + cat.label + ') ✓', '↶ בטל', performUndo);
   }
 
   function renderGeneralNotes() {
@@ -2266,23 +2453,74 @@
     renderGeneralNotesSummary();
 
     if (!gn.items.length) {
+      gnOpenScheduleId = null;
       listEl.innerHTML = '<div class="gn-empty">אין עדיין פריטים ברשימה. אפשר להוסיף למעלה הכנסות או הוצאות שעדיין לא ידוע מתי יקרו (או אם בכלל), או לכתוב בהערות החופשיות למטה.</div>';
       return;
     }
 
+    var scopeRows = getActiveScopeRows();
+    var unlockedRows = scopeRows.filter(function (r) { return !r.locked; });
+    var tabLabel = activeTab === 'simulator' ? 'סימולטור' : 'חשבון העדכני';
+
     listEl.innerHTML = gn.items.map(function (it, idx) {
+      if (!it.id) it.id = 'gn-' + idx + '-' + Date.now();
       var kind = it.kind || 'note';
       var amt = (it.amount !== '' && it.amount != null) ? it.amount : '';
-      return '<div class="gn-item" data-gn-idx="' + idx + '">' +
+      var amtNum = Math.max(0, Math.round(Number(amt) || 0));
+      var isPriced = (kind === 'income' || kind === 'expense') && amtNum > 0;
+      var isExcluded = gnWhatIfEnabled && isPriced && !!gnWhatIfExcluded[it.id];
+      var isSchedOpen = gnOpenScheduleId === it.id;
+
+      var leadHtml = '<span class="gn-lead">' +
+        (gnWhatIfEnabled && isPriced
+          ? '<input type="checkbox" class="gn-whatif-check" data-gn-whatif-id="' + esc(it.id) + '"' + (isExcluded ? '' : ' checked') + ' aria-label="כלול בתצוגת מה אם" title="כלול פריט זה בתצוגת מה אם"/>'
+          : '') +
         '<span class="dot gn-item-dot" style="background:' + getGeneralNoteDot(kind) + ';"></span>' +
-        '<select class="input gn-item-kind" data-gn-idx="' + idx + '" data-gn-field="kind" aria-label="סוג">' +
-          '<option value="note"' + (kind === 'note' ? ' selected' : '') + '>הערה כללית</option>' +
-          '<option value="income"' + (kind === 'income' ? ' selected' : '') + '>הכנסה אפשרית</option>' +
-          '<option value="expense"' + (kind === 'expense' ? ' selected' : '') + '>הוצאה אפשרית</option>' +
-        '</select>' +
-        '<input class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..."/>' +
-        '<input class="input num gn-item-amount" type="number" inputmode="numeric" step="50" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + esc(amt) + '" placeholder="₪ אופציונלי"/>' +
-        '<button type="button" class="btn gn-item-del" style="padding:6px 10px;" data-gn-del="' + idx + '" aria-label="מחק הערה">✕</button>' +
+      '</span>';
+
+      var schedulePanelHtml = '';
+      if (isSchedOpen) {
+        if (!unlockedRows.length) {
+          schedulePanelHtml = '<div class="gn-schedule-panel">' +
+            '<span class="gn-schedule-label">כל החודשים ב' + tabLabel + ' נעולים — בטל נעילה של חודש בטבלה כדי לשבץ.</span>' +
+            '<div class="gn-schedule-actions"><button type="button" class="btn btn-outlined" style="padding:5px 10px;min-height:0;font-size:12px;" data-gn-sched-cancel="1">סגור</button></div>' +
+          '</div>';
+        } else {
+          var monthOpts = unlockedRows.map(function (r) {
+            return '<option value="' + esc(r.id) + '">' + esc(r.month) + '</option>';
+          }).join('');
+          var defaultCat = kind === 'income' ? 'income' : 'special';
+          schedulePanelHtml = '<div class="gn-schedule-panel">' +
+            '<span class="gn-schedule-label">שיבוץ ב' + tabLabel + ':</span>' +
+            '<select class="input" data-gn-sched-month="' + idx + '" aria-label="בחר חודש לשיבוץ">' + monthOpts + '</select>' +
+            '<select class="input" data-gn-sched-cat="' + idx + '" aria-label="בחר קטגוריה">' +
+              '<option value="income"' + (defaultCat === 'income' ? ' selected' : '') + '>הכנסות צפויות</option>' +
+              '<option value="special"' + (defaultCat === 'special' ? ' selected' : '') + '>הוצאות מיוחדות</option>' +
+              '<option value="ongoing"' + (defaultCat === 'ongoing' ? ' selected' : '') + '>הוצאות שוטפות</option>' +
+            '</select>' +
+            '<div class="gn-schedule-actions">' +
+              '<button type="button" class="btn btn-primary" style="padding:6px 12px;min-height:0;font-size:12px;" data-gn-sched-confirm="' + idx + '">✓ שבץ</button>' +
+              '<button type="button" class="btn btn-outlined" style="padding:6px 10px;min-height:0;font-size:12px;" data-gn-sched-cancel="1">ביטול</button>' +
+            '</div>' +
+          '</div>';
+        }
+      }
+
+      var wrapCls = 'gn-item-wrap' + (isSchedOpen ? ' is-scheduling' : '') + (isExcluded ? ' gn-item-excluded' : '');
+      return '<div class="' + wrapCls + '" data-gn-wrap="' + idx + '">' +
+        '<div class="gn-item" data-gn-idx="' + idx + '">' +
+          leadHtml +
+          '<select class="input gn-item-kind" data-gn-idx="' + idx + '" data-gn-field="kind" aria-label="סוג">' +
+            '<option value="note"' + (kind === 'note' ? ' selected' : '') + '>הערה כללית</option>' +
+            '<option value="income"' + (kind === 'income' ? ' selected' : '') + '>הכנסה אפשרית</option>' +
+            '<option value="expense"' + (kind === 'expense' ? ' selected' : '') + '>הוצאה אפשרית</option>' +
+          '</select>' +
+          '<input class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..."/>' +
+          '<input class="input num gn-item-amount" type="text" inputmode="decimal" data-gn-math="1" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + esc(amt) + '" placeholder="₪ / חישוב" title="ניתן להקליד גם חישוב (למשל 650+630)"/>' +
+          '<button type="button" class="btn btn-outlined gn-schedule-btn' + (isSchedOpen ? ' is-open' : '') + '" data-gn-schedule-toggle="' + esc(it.id) + '" title="שבץ פריט זה לחודש בטבלה">' + (isSchedOpen ? 'סגור ▴' : 'שבץ בחודש ⬅') + '</button>' +
+          '<button type="button" class="btn gn-item-del" style="padding:6px 10px;" data-gn-del="' + idx + '" aria-label="מחק הערה">✕</button>' +
+        '</div>' +
+        schedulePanelHtml +
       '</div>';
     }).join('');
   }
@@ -3104,6 +3342,35 @@
       if (cancelBtn) {
         isEditingStartBalance = false;
         renderMain();
+        return;
+      }
+      var jumpGn = e.target.closest ? e.target.closest('[data-jump-gn]') : null;
+      if (jumpGn) {
+        ensurePayloadIntegrity(appPayload);
+        if (appPayload.generalNotes.collapsed) {
+          appPayload.generalNotes.collapsed = false;
+          renderGeneralNotes();
+          persistState();
+        }
+        var gnCard = document.getElementById('generalNotesCard');
+        if (gnCard && gnCard.scrollIntoView) {
+          gnCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    });
+
+    document.getElementById('simComparisonKpis').addEventListener('click', function (e) {
+      var jumpGn = e.target.closest ? e.target.closest('[data-jump-gn]') : null;
+      if (!jumpGn) return;
+      ensurePayloadIntegrity(appPayload);
+      if (appPayload.generalNotes.collapsed) {
+        appPayload.generalNotes.collapsed = false;
+        renderGeneralNotes();
+        persistState();
+      }
+      var gnCard = document.getElementById('generalNotesCard');
+      if (gnCard && gnCard.scrollIntoView) {
+        gnCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     });
 
@@ -3355,6 +3622,23 @@
       persistState();
     });
 
+    document.getElementById('gnWhatIfToggleBtn').addEventListener('click', function () {
+      ensurePayloadIntegrity(appPayload);
+      gnWhatIfEnabled = !gnWhatIfEnabled;
+      if (gnWhatIfEnabled && appPayload.generalNotes.collapsed) {
+        appPayload.generalNotes.collapsed = false;
+        persistState();
+      }
+      renderAll();
+    });
+
+    document.getElementById('gnWhatIfBanner').addEventListener('click', function (e) {
+      var closeBtn = e.target.closest ? e.target.closest('[data-gn-whatif-close]') : null;
+      if (!closeBtn) return;
+      gnWhatIfEnabled = false;
+      renderAll();
+    });
+
     function addGeneralNoteFromInputs() {
       ensurePayloadIntegrity(appPayload);
       var kindEl = document.getElementById('gnNewKind');
@@ -3363,17 +3647,31 @@
       var text = textEl.value.trim();
       var rawAmt = amountEl.value.trim();
       if (!text && !rawAmt) { textEl.focus(); return; }
+      var parsedAmt = '';
+      var calcToast = null;
+      if (rawAmt !== '') {
+        var res = parseMathAmount(rawAmt);
+        if (!res || res.value < 0) {
+          amountEl.focus();
+          showToast('סכום לא תקין');
+          return;
+        }
+        parsedAmt = res.value;
+        if (res.wasExpression) calcToast = 'חושב ונוסף: ' + fmt(res.value);
+      }
       pushUndo(activeTab, 'הוספת הערה כללית');
       appPayload.generalNotes.items.push({
-        id: 'gn-' + Date.now(),
+        id: 'gn-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
         kind: kindEl.value || 'note',
         text: text,
-        amount: rawAmt === '' ? '' : (Number(rawAmt) || 0)
+        amount: parsedAmt
       });
       textEl.value = '';
       amountEl.value = '';
-      renderGeneralNotes();
+      if (gnWhatIfEnabled) renderAll();
+      else renderGeneralNotes();
       persistState();
+      if (calcToast) showToast(calcToast);
       textEl.focus();
     }
 
@@ -3385,38 +3683,112 @@
       if (e.key === 'Enter') { e.preventDefault(); addGeneralNoteFromInputs(); }
     });
 
+    document.getElementById('generalNotesList').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.gnMath === '1') {
+        e.preventDefault();
+        e.target.blur();
+      }
+    });
+
     document.getElementById('generalNotesList').addEventListener('change', function (e) {
       var el = e.target;
-      if (!el || el.dataset.gnField == null) return;
+      if (!el || !el.dataset) return;
+
+      if (el.dataset.gnWhatifId) {
+        var wid = el.dataset.gnWhatifId;
+        if (el.checked) delete gnWhatIfExcluded[wid];
+        else gnWhatIfExcluded[wid] = true;
+        renderAll();
+        return;
+      }
+
+      if (el.dataset.gnField == null) return;
       ensurePayloadIntegrity(appPayload);
       var idx = Number(el.dataset.gnIdx);
       var field = el.dataset.gnField;
       var item = appPayload.generalNotes.items[idx];
       if (!item) return;
-      pushUndo(activeTab, 'עריכת הערה כללית');
-      if (field === 'kind') {
-        item.kind = el.value;
-        var rowEl = el.closest ? el.closest('.gn-item') : null;
-        var dotEl = rowEl ? rowEl.querySelector('.gn-item-dot') : null;
-        if (dotEl) dotEl.style.background = getGeneralNoteDot(item.kind);
-      } else if (field === 'text') {
-        item.text = el.value;
-      } else if (field === 'amount') {
+
+      var calcToast = null;
+      if (field === 'amount') {
         var trimmed = String(el.value).trim();
-        item.amount = trimmed === '' ? '' : (Number(trimmed) || 0);
+        if (trimmed === '') {
+          pushUndo(activeTab, 'עריכת הערה כללית');
+          item.amount = '';
+        } else {
+          var res = parseMathAmount(trimmed);
+          if (!res || res.value < 0) {
+            renderGeneralNotes();
+            showToast('סכום לא תקין');
+            return;
+          }
+          pushUndo(activeTab, 'עריכת הערה כללית');
+          item.amount = res.value;
+          el.value = String(res.value);
+          if (res.wasExpression) calcToast = 'חושב: ' + fmt(res.value);
+        }
+      } else if (field === 'kind') {
+        pushUndo(activeTab, 'עריכת הערה כללית');
+        item.kind = el.value;
+      } else if (field === 'text') {
+        pushUndo(activeTab, 'עריכת הערה כללית');
+        item.text = el.value;
+      } else {
+        return;
       }
-      renderGeneralNotesSummary();
+
+      if (gnWhatIfEnabled) {
+        renderAll();
+      } else if (field === 'kind') {
+        renderGeneralNotes();
+      } else {
+        renderGeneralNotesSummary();
+      }
       persistState();
+      if (calcToast) showToast(calcToast);
     });
 
     document.getElementById('generalNotesList').addEventListener('click', function (e) {
+      var toggleSched = e.target.closest ? e.target.closest('[data-gn-schedule-toggle]') : null;
+      if (toggleSched) {
+        var sid = toggleSched.dataset.gnScheduleToggle;
+        gnOpenScheduleId = gnOpenScheduleId === sid ? null : sid;
+        renderGeneralNotes();
+        return;
+      }
+
+      var cancelSched = e.target.closest ? e.target.closest('[data-gn-sched-cancel]') : null;
+      if (cancelSched) {
+        gnOpenScheduleId = null;
+        renderGeneralNotes();
+        return;
+      }
+
+      var confirmSched = e.target.closest ? e.target.closest('[data-gn-sched-confirm]') : null;
+      if (confirmSched) {
+        var sIdx = Number(confirmSched.dataset.gnSchedConfirm);
+        var wrap = confirmSched.closest ? confirmSched.closest('.gn-item-wrap') : null;
+        var monthSel = wrap ? wrap.querySelector('[data-gn-sched-month]') : null;
+        var catSel = wrap ? wrap.querySelector('[data-gn-sched-cat]') : null;
+        if (monthSel && catSel) {
+          scheduleGeneralNoteToMonth(sIdx, monthSel.value, catSel.value);
+        }
+        return;
+      }
+
       var btn = e.target.closest ? e.target.closest('[data-gn-del]') : null;
       if (!btn) return;
       ensurePayloadIntegrity(appPayload);
       var idx = Number(btn.dataset.gnDel);
+      var removed = appPayload.generalNotes.items[idx];
       pushUndo(activeTab, 'מחיקת הערה כללית');
+      if (removed && removed.id) {
+        if (gnOpenScheduleId === removed.id) gnOpenScheduleId = null;
+        delete gnWhatIfExcluded[removed.id];
+      }
       appPayload.generalNotes.items.splice(idx, 1);
-      renderGeneralNotes();
+      if (gnWhatIfEnabled) renderAll();
+      else renderGeneralNotes();
       persistState();
       showToast('הפריט נמחק', '↶ בטל', performUndo);
     });

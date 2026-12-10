@@ -378,15 +378,18 @@
       <div class="between">
         <div>
           <h2>📌 הערות כלליות ופריטים ללא תאריך</h2>
-          <div class="muted">לדוגמה: הכנסות או הוצאות שעדיין לא ידוע מתי הן יקרו או אם בכלל · אינן נספרות בחישובי הטבלה</div>
+          <div class="muted">לדוגמה: הכנסות או הוצאות שעדיין לא ידוע מתי הן יקרו או אם בכלל · ניתן לשבץ לחודש בלחיצה או להפעיל תצוגת "מה אם"</div>
         </div>
         <div class="row">
           <div id="generalNotesSummary" class="row" style="gap: 6px;"></div>
+          <button id="gnWhatIfToggleBtn" type="button" class="btn btn-outlined gn-whatif-toggle hidden" aria-pressed="false" title="הצג כמה כסף יישאר בסוף התקופה אם כל הפריטים האפשריים יקרו (תצוגה מקדימה בלבד)">🔮 מה אם הכל יקרה?</button>
           <button id="toggleGeneralNotesBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
         </div>
       </div>
 
       <div id="generalNotesBody" class="stack" style="gap: 14px;">
+        <div id="gnWhatIfBanner" class="gn-whatif-banner hidden"></div>
+
         <div class="gn-add-row">
           <select id="gnNewKind" class="input" aria-label="סוג הערה">
             <option value="note">הערה כללית</option>
@@ -394,7 +397,7 @@
             <option value="expense">הוצאה אפשרית</option>
           </select>
           <input id="gnNewText" type="text" class="input gn-add-text" placeholder="לדוגמה: החזר מס / בונוס / טיסה לחו״ל (עדיין לא ידוע מתי)..." />
-          <input id="gnNewAmount" type="number" inputmode="numeric" step="50" class="input num" placeholder="סכום ₪ (אופציונלי)" />
+          <input id="gnNewAmount" type="text" inputmode="decimal" class="input num" placeholder="סכום ₪ / חישוב" title="אופציונלי — ניתן להקליד גם חישוב (למשל 650+630)" />
           <button id="gnAddBtn" type="button" class="btn btn-primary gn-add-btn">+ הוסף</button>
         </div>
 
