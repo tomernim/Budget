@@ -111,6 +111,7 @@
     <!-- MAIN TAB -->
     <section id="panel-main" class="stack">
       <div id="mainKpis" class="grid-4"></div>
+      <div id="mainCashflowAlerts" class="alerts-strip hidden" aria-live="polite"></div>
 
       <div class="grid-3">
         <div class="card stack">
@@ -496,6 +497,15 @@
         </div>
         <div class="row">
           <button id="savePresetsBtn" type="button" class="btn">שמור מפתחות הוצאות</button>
+        </div>
+      </div>
+
+      <div class="modal-section stack">
+        <div class="modal-section-title">🛡️ כרית ביטחון והתראות יתרה</div>
+        <div class="muted" style="font-size: 12px;">קבע יתרת מינימום רצויה בעו״ש — האתר יתריע אוטומטית אם חודש כלשהו יורד מתחת לסף הזה (או למינוס)</div>
+        <div class="row">
+          <input id="safetyCushionSettingInput" type="number" inputmode="numeric" step="500" min="0" class="input num" style="flex: 1;" placeholder="לדוגמה: 3000 (0 = התראה במינוס בלבד)" aria-label="סכום כרית ביטחון בשקלים" />
+          <button id="saveSafetyCushionBtn" type="button" class="btn">שמור כרית</button>
         </div>
       </div>
 

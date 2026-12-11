@@ -166,6 +166,8 @@
   function renderMainChart(rows, options) {
     var opts = options || {};
     var mode = opts.mode === 'stacked' ? 'stacked' : 'grouped';
+    var currentMonthIdx = typeof opts.currentMonthIdx === 'number' ? opts.currentMonthIdx : -1;
+    var safetyCushion = Math.max(0, Number(opts.safetyCushion) || 0);
     var c = document.getElementById('mainChartContainer');
     if (!c) return;
     if (!rows || !rows.length) {
@@ -183,7 +185,7 @@
     var iw = w - pad.l - pad.r;
     var ih = h - pad.t - pad.b;
 
-    var maxV = 5000;
+    var maxV = Math.max(5000, safetyCushion);
     var minV = 0;
     rows.forEach(function (r) {
       if (mode === 'stacked') {
@@ -215,7 +217,12 @@
     }
 
     if (minV < 0) {
-      svg += '<line x1="' + pad.l + '" y1="' + zeroY + '" x2="' + (w - pad.r) + '" y2="' + zeroY + '" stroke="var(--muted)" stroke-width="1" stroke-opacity="0.5"/>';
+      svg += '<line x1="' + pad.l + '" y1="' + zeroY + '" x2="' + (w - pad.r) + '" y2="' + zeroY + '" stroke="var(--error)" stroke-width="1.2" stroke-opacity="0.55"/>';
+    }
+
+    if (currentMonthIdx >= 0 && currentMonthIdx < rows.length) {
+      var curColX = pad.l + stepX * currentMonthIdx;
+      svg += '<rect x="' + (curColX + 2) + '" y="' + pad.t + '" width="' + Math.max(0, stepX - 4) + '" height="' + ih + '" rx="10" fill="var(--primary)" fill-opacity="0.08"/>';
     }
 
     var pts = [];
@@ -224,6 +231,7 @@
     rows.forEach(function (r, idx) {
       var colX = pad.l + stepX * idx;
       var cx = colX + stepX / 2;
+      var isCurrent = idx === currentMonthIdx;
 
       if (mode === 'stacked') {
         var stackBarW = Math.min(18, Math.max(10, (stepX - 18) / 2));
@@ -278,10 +286,14 @@
       }
 
       pts.push({ cx: cx, ly: yScale(r.endBalance), r: r });
-      svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" fill="var(--text)" font-size="12">' + esc(r.month) + '</text>';
+      svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" fill="' + (isCurrent ? 'var(--primary)' : 'var(--text)') + '" font-size="12" font-weight="' + (isCurrent ? '800' : '500') + '">' + esc(r.month) + (isCurrent ? ' ●' : '') + '</text>';
 
       var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
-      var tipHtml = '<div class="chart-tooltip-title">' + esc(r.month) + (r.locked ? ' 🔒' : '') + '</div>' +
+      var endTipCol = r.endBalance < 0 ? 'var(--error)' : (safetyCushion > 0 && r.endBalance < safetyCushion ? 'var(--c-loan-out)' : null);
+      var gapRow = (r.isManualEndBalance && r.manualGap)
+        ? tooltipRow('פער לא מוסבר', fmtSigned(r.manualGap), null, r.manualGap < 0 ? 'var(--error)' : 'var(--c-loan-in)')
+        : '';
+      var tipHtml = '<div class="chart-tooltip-title">' + esc(r.month) + (isCurrent ? ' · החודש' : '') + (r.locked ? ' 🔒' : '') + '</div>' +
         tooltipRow('הכנסות', fmt(r.income), 'var(--c1)') +
         (r.loanReturn > 0 ? tooltipRow('הלוואה נכנסת', '+' + fmt(r.loanReturn), 'var(--c-loan-in)', 'var(--c-loan-in)') : '') +
         tooltipRow('השקעה' + (r.investPct > 0 ? ' (' + r.investPct + '%)' : ''), fmt(r.invest), 'var(--c2)') +
@@ -290,16 +302,26 @@
         (r.loanGiven > 0 ? tooltipRow('הלוואה יוצאת', fmt(r.loanGiven), 'var(--c-loan-out)', 'var(--c-loan-out)') : '') +
         '<div style="border-top:1px solid var(--border);margin:5px 0;"></div>' +
         tooltipRow('תזרים נטו', fmtSigned(r.net), null, netCol) +
-        tooltipRow('יתרה בסוף חודש', fmt(r.endBalance) + (r.isManualEndBalance ? ' (ידני)' : ''), 'var(--success)');
+        tooltipRow('יתרה בסוף חודש', fmt(r.endBalance) + (r.isManualEndBalance ? ' (ידני)' : ''), 'var(--success)', endTipCol) +
+        gapRow;
       tooltips.push(tipHtml);
     });
+
+    if (safetyCushion > 0) {
+      var cy = yScale(safetyCushion);
+      var lblX = Math.max(pad.l + 64, w - pad.r - 68);
+      var lblY = Math.max(pad.t + 11, cy - 6);
+      svg += '<line x1="' + pad.l + '" y1="' + cy + '" x2="' + (w - pad.r) + '" y2="' + cy + '" stroke="var(--c-loan-out)" stroke-width="1.6" stroke-dasharray="6 4" stroke-opacity="0.85"/>';
+      svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" fill="var(--c-loan-out)" font-size="11" font-weight="700">🛡️ כרית ' + fmt(safetyCushion) + '</text>';
+    }
 
     svg += '<polyline fill="none" stroke="var(--success)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' +
       pts.map(function (p) { return p.cx + ',' + p.ly; }).join(' ') + '"/>';
 
     pts.forEach(function (p) {
-      svg += '<circle cx="' + p.cx + '" cy="' + p.ly + '" r="4.5" fill="var(--card)" stroke="var(--success)" stroke-width="2.5"/>';
-      svg += '<text x="' + p.cx + '" y="' + (p.ly - 10) + '" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">' +
+      var ptStroke = p.r.endBalance < 0 ? 'var(--error)' : (safetyCushion > 0 && p.r.endBalance < safetyCushion ? 'var(--c-loan-out)' : 'var(--success)');
+      svg += '<circle cx="' + p.cx + '" cy="' + p.ly + '" r="4.5" fill="var(--card)" stroke="' + ptStroke + '" stroke-width="2.5"/>';
+      svg += '<text x="' + p.cx + '" y="' + (p.ly - 10) + '" text-anchor="middle" fill="' + (p.r.endBalance < 0 ? 'var(--error)' : 'var(--text)') + '" font-size="12" font-weight="600">' +
         (p.r.endBalance / 1000).toFixed(1).replace(/\.0$/, '') + 'k</text>';
     });
 
