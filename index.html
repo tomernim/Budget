@@ -205,6 +205,7 @@
               <input id="mainSearchInput" type="search" class="input search-input" placeholder="🔍 חפש חודש או הערה..." aria-label="חיפוש בטבלה הראשית" />
               <button id="mainSearchClear" type="button" class="search-clear-btn hidden" aria-label="נקה חיפוש">✕</button>
             </div>
+            <button id="openMonthCloseBtn" type="button" class="btn btn-outlined" title="סגירת חודש והתאמה ליתרת הבנק והאשראי">🏦 סגירת חודש</button>
             <button id="toggleAllMainNotesBtn" type="button" class="btn btn-outlined">📝 הצג כל הפירוטים</button>
             <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
           </div>
@@ -529,6 +530,105 @@
             </div>
           </div>
         </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- MONTH CLOSE / BANK RECONCILIATION MODAL -->
+  <div id="monthCloseModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="monthCloseModalTitle">
+    <div class="card stack mc-modal-card">
+      <div class="between" style="border-bottom: 1px solid var(--border); padding-bottom: 10px;">
+        <div>
+          <strong id="monthCloseModalTitle" style="font-size: 16px;">🏦 סגירת חודש והתאמה לבנק</strong>
+          <div class="muted" style="font-size: 11px;">מחשב אוטומטית את היתרה הנקייה וכמה באמת הוצאת (דביט + אשראי יחד)</div>
+        </div>
+        <button id="closeMonthCloseModalBtn" type="button" class="btn" aria-label="סגור">✕</button>
+      </div>
+
+      <div class="modal-section stack" style="gap: 10px;">
+        <div class="mc-month-bar">
+          <label for="mcMonthSelect" class="modal-section-title">חודש לסגירה:</label>
+          <select id="mcMonthSelect" class="input mc-month-select" aria-label="בחר חודש לסגירה"></select>
+        </div>
+        <div id="mcContextChips" class="mc-context-chips"></div>
+      </div>
+
+      <div class="stack" style="gap: 10px;">
+        <div class="mc-timing-toggle" role="group" aria-label="מתי אתה בודק את היתרה">
+          <button id="mcTimingEndBtn" type="button" class="mc-timing-btn" aria-pressed="true">
+            <strong>📅 סוף חודש <bdi dir="ltr" class="nowrap">(30–31)</bdi></strong>
+            <span>לפני משכורת ה-1 וחיוב ה-2</span>
+          </button>
+          <button id="mcTimingAfterBtn" type="button" class="mc-timing-btn" aria-pressed="false">
+            <strong>💳 אחרי ה-1 / ה-2 לחודש</strong>
+            <span>משכורת החודש הבא כבר נכנסה</span>
+          </button>
+        </div>
+
+        <div class="mc-fields-grid">
+          <div class="mc-field">
+            <label for="mcBankBalanceInput" class="loan-field-label">יתרה נוכחית בעו״ש (₪)</label>
+            <input id="mcBankBalanceInput" type="text" inputmode="decimal" class="input num" placeholder="לדוגמה: 14800" />
+            <span class="mc-field-hint">ניתן להקליד גם חישוב (למשל 14800+200)</span>
+          </div>
+          <div class="mc-field">
+            <label for="mcPendingCcInput" class="loan-field-label">חיוב אשראי שטרם ירד (₪)</label>
+            <input id="mcPendingCcInput" type="text" inputmode="decimal" class="input num" placeholder="0" value="0" />
+            <span id="mcPendingCcHint" class="mc-field-hint">חיוב האשראי הקרוב שיירד ב-2 לחודש</span>
+          </div>
+        </div>
+
+        <div class="mc-check-list">
+          <div class="mc-check-row">
+            <label class="mc-check-label">
+              <input id="mcNextSalaryCheck" type="checkbox" />
+              <span id="mcNextSalaryLabel">משכורת החודש הבא כבר נכנסה בעו״ש (−)</span>
+            </label>
+            <input id="mcNextSalaryAmount" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="₪" disabled aria-label="סכום משכורת החודש הבא" />
+          </div>
+          <div class="mc-check-row">
+            <label class="mc-check-label">
+              <input id="mcNextInvestCheck" type="checkbox" />
+              <span id="mcNextInvestLabel">השקעת החודש הבא כבר ירדה מהעו״ש (+)</span>
+            </label>
+            <input id="mcNextInvestAmount" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="₪" disabled aria-label="סכום השקעת החודש הבא" />
+          </div>
+        </div>
+      </div>
+
+      <div id="mcPreviewBox" class="mc-preview-card is-empty" aria-live="polite">
+        הזן את היתרה הנוכחית בעו״ש כדי לראות את החישוב המדויק
+      </div>
+
+      <div class="modal-section stack" style="gap: 8px;">
+        <div class="modal-section-title">איך לעדכן את השורה?</div>
+        <div class="mc-mode-options">
+          <label id="mcModeOngoingCard" class="mc-radio-card is-selected">
+            <input id="mcModeOngoing" type="radio" name="mcApplyMode" value="ongoing" checked />
+            <span class="mc-radio-body">
+              <strong>עדכן "הוצאות שוטפות" לסכום בפועל (מומלץ)</strong>
+              <span id="mcModeOngoingDesc">יעדכן את השוטפות לפי כמה שבאמת הוצאת, וישאיר יתרה נקייה ללא פערים</span>
+            </span>
+          </label>
+          <label id="mcModeManualCard" class="mc-radio-card">
+            <input id="mcModeManual" type="radio" name="mcApplyMode" value="manual" />
+            <span class="mc-radio-body">
+              <strong>עדכן רק "כסף בסוף חודש" (יתרה ידנית)</strong>
+              <span>ישאיר את השוטפות כפי שתכננת וישמור את היתרה הנקייה כיתרה ידנית</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="mc-footer-bar">
+        <label class="row" style="cursor: pointer; font-size: 12px; font-weight: 600;">
+          <input id="mcLockRowCheck" type="checkbox" checked />
+          <span>נעל את החודש אחרי הסגירה 🔒</span>
+        </label>
+        <div class="row">
+          <button id="mcCancelBtn" type="button" class="btn btn-outlined">ביטול</button>
+          <button id="mcApplyBtn" type="button" class="btn btn-primary" disabled>✓ סגור ועדכן חודש</button>
+        </div>
       </div>
     </div>
   </div>

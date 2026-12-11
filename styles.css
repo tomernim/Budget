@@ -1799,6 +1799,308 @@ section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
   .presets-edit-grid { grid-template-columns: minmax(0, 1fr) 105px; }
 }
 
+.row-close-btn {
+  padding: 3px 7px;
+  font-size: 12px;
+  min-height: 0;
+  line-height: 1.1;
+}
+
+/* Month Close / Bank Reconciliation Modal */
+.mc-modal-card {
+  width: 100%;
+  max-width: 540px;
+}
+.mc-month-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mc-month-select {
+  min-width: 150px;
+  padding: 8px 12px;
+  font-weight: 700;
+}
+.mc-context-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.mc-timing-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--surface-high);
+}
+.mc-timing-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+.mc-timing-btn strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+.mc-timing-btn span {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+.mc-timing-btn[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--text);
+  border-color: var(--primary);
+  box-shadow: 0 2px 8px rgba(43, 9, 32, 0.08);
+}
+.mc-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.mc-field .input {
+  width: 100%;
+  background: var(--card);
+  border: 1.5px solid var(--border);
+}
+.mc-field .input:focus {
+  border-color: var(--primary);
+}
+.mc-field-hint {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+.mc-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mc-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.mc-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  flex: 1;
+  min-width: 170px;
+}
+.mc-check-amt {
+  width: 115px;
+  padding: 6px 10px;
+  font-size: 13px;
+  text-align: right;
+}
+.mc-preview-card {
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mc-preview-card.is-empty {
+  background: var(--surface-low);
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  text-align: center;
+  padding: 16px;
+}
+.mc-preview-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.mc-preview-hero-val {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.mc-formula-line {
+  font-size: 11px;
+  opacity: 0.86;
+  line-height: 1.4;
+}
+.mc-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.mc-stat-box {
+  background: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(157, 23, 77, 0.14);
+  border-radius: 14px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mc-stat-box {
+    background: rgba(23, 11, 20, 0.42);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+}
+:root[data-theme="dark"] .mc-stat-box {
+  background: rgba(23, 11, 20, 0.42);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.mc-stat-label {
+  font-size: 11px;
+  opacity: 0.85;
+  font-weight: 600;
+}
+.mc-stat-val {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.mc-stat-sub {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+.mc-split-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.42);
+  font-size: 11px;
+  font-weight: 700;
+  width: fit-content;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mc-split-chip {
+    background: rgba(23, 11, 20, 0.36);
+  }
+}
+:root[data-theme="dark"] .mc-split-chip {
+  background: rgba(23, 11, 20, 0.36);
+}
+.mc-warn-box {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(186, 26, 69, 0.12);
+  border: 1px solid rgba(186, 26, 69, 0.36);
+  color: var(--error);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.mc-mode-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mc-radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.mc-radio-card.is-selected {
+  border-color: var(--primary);
+  background: var(--surface-low);
+}
+.mc-radio-card.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.mc-radio-card input[type="radio"] {
+  accent-color: var(--primary);
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.mc-radio-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mc-radio-body strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+.mc-radio-body span {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.mc-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 767px) {
+  .mc-fields-grid,
+  .mc-stats-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mc-check-amt {
+    width: 100%;
+  }
+  .mc-footer-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mc-footer-bar .row {
+    width: 100%;
+  }
+  .mc-footer-bar .row .btn {
+    flex: 1;
+  }
+}
+
 @media (max-width: 374px) {
   .grid-4 { grid-template-columns: minmax(0, 1fr); }
   .m-fields-grid, .m-totals-grid { grid-template-columns: minmax(0, 1fr); }
