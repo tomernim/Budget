@@ -59,6 +59,238 @@
     }
   }
 
+  var C = A.CONSTANTS;
+
+  function getEditableSpendCategories() {
+    return (C.SPEND_CATEGORIES || []).filter(function (c) { return !c.auto; });
+  }
+
+  function ensureCategoryInputsBuilt() {
+    var grid = document.getElementById('mcCatGrid');
+    if (!grid || grid.dataset.built === '1') return;
+    grid.dataset.built = '1';
+
+    var cardsHtml = (C.SPEND_CATEGORIES || []).map(function (cat) {
+      if (cat.auto) {
+        return '<div class="mc-cat-card is-auto" data-mc-cat-card="' + cat.key + '">' +
+          '<div class="mc-cat-head">' +
+            '<span class="mc-cat-name"><span class="mc-cat-dot" style="background:' + cat.color + ';"></span>' + cat.icon + ' ' + A.esc(cat.label) + '</span>' +
+            '<span class="mc-cat-auto-tag">אוטומטי</span>' +
+          '</div>' +
+          '<div class="mc-cat-auto-val num" id="mcCatOtherPct">—</div>' +
+          '<div class="mc-cat-nis num" data-mc-cat-nis="' + cat.key + '">' + A.esc(cat.hint) + '</div>' +
+        '</div>';
+      }
+      return '<label class="mc-cat-card" data-mc-cat-card="' + cat.key + '">' +
+        '<div class="mc-cat-head">' +
+          '<span class="mc-cat-name"><span class="mc-cat-dot" style="background:' + cat.color + ';"></span>' + cat.icon + ' ' + A.esc(cat.label) + '</span>' +
+        '</div>' +
+        '<div class="mc-cat-input-wrap">' +
+          '<input type="text" inputmode="decimal" class="input num mc-cat-input" data-mc-cat-input="' + cat.key + '" placeholder="0" aria-label="אחוז הוצאה עבור ' + A.esc(cat.label) + '" title="הזן אחוז (ניתן גם חישוב כמו 12+8)" />' +
+          '<span class="mc-cat-pct-sign">%</span>' +
+        '</div>' +
+        '<div class="mc-cat-nis num" data-mc-cat-nis="' + cat.key + '">' + A.esc(cat.hint) + '</div>' +
+      '</label>';
+    }).join('');
+
+    grid.innerHTML = cardsHtml;
+  }
+
+  function parseCategoryPctValue(raw) {
+    var str = String(raw == null ? '' : raw).replace(/%/g, '').trim();
+    if (!str) return 0;
+    var parsed = A.parseMathAmount ? A.parseMathAmount(str) : null;
+    if (parsed && isFinite(parsed.value)) return A.roundPct1(Math.max(0, parsed.value));
+    var num = Number(str.replace(/,/g, '.'));
+    return isFinite(num) ? A.roundPct1(Math.max(0, num)) : 0;
+  }
+
+  function readCategoryInputsState() {
+    var editable = getEditableSpendCategories();
+    var pcts = {};
+    var assignedSum = 0;
+    editable.forEach(function (cat) {
+      var inp = document.querySelector('[data-mc-cat-input="' + cat.key + '"]');
+      var val = inp ? parseCategoryPctValue(inp.value) : 0;
+      pcts[cat.key] = val;
+      assignedSum += val;
+    });
+    assignedSum = A.roundPct1(assignedSum);
+    var hasAny = assignedSum > 0;
+    var isOverflow = assignedSum > 100;
+    var otherPct = (hasAny && !isOverflow) ? A.roundPct1(Math.max(0, 100 - assignedSum)) : 0;
+    pcts.other = otherPct;
+    return {
+      pcts: pcts,
+      assignedSum: assignedSum,
+      otherPct: otherPct,
+      hasAny: hasAny,
+      isOverflow: isOverflow
+    };
+  }
+
+  function findPreviousCategoryBreakdown(currentRowIdx) {
+    var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
+    for (var i = currentRowIdx - 1; i >= 0; i--) {
+      var bd = A.getRowCategoryBreakdown(rows[i]);
+      if (bd) return { row: rows[i], bd: bd };
+    }
+    for (var j = rows.length - 1; j >= 0; j--) {
+      if (j === currentRowIdx) continue;
+      var bd2 = A.getRowCategoryBreakdown(rows[j]);
+      if (bd2) return { row: rows[j], bd: bd2 };
+    }
+    return null;
+  }
+
+  function setCategoryInputsValues(pctsObj) {
+    ensureCategoryInputsBuilt();
+    getEditableSpendCategories().forEach(function (cat) {
+      var inp = document.querySelector('[data-mc-cat-input="' + cat.key + '"]');
+      if (!inp) return;
+      var v = pctsObj ? A.roundPct1(pctsObj[cat.key]) : 0;
+      inp.value = v > 0 ? String(v) : '';
+    });
+  }
+
+  function normalizeCategoryInputsTo100() {
+    var st = readCategoryInputsState();
+    if (!st.hasAny || st.assignedSum <= 0) return;
+    var editable = getEditableSpendCategories();
+    var scaled = {};
+    var sum = 0;
+    var maxKey = null;
+    var maxVal = -1;
+    editable.forEach(function (cat) {
+      var raw = st.pcts[cat.key] || 0;
+      var val = raw > 0 ? A.roundPct1((raw / st.assignedSum) * 100) : 0;
+      scaled[cat.key] = val;
+      sum = A.roundPct1(sum + val);
+      if (val > maxVal) {
+        maxVal = val;
+        maxKey = cat.key;
+      }
+    });
+    if (maxKey && sum !== 100) {
+      scaled[maxKey] = A.roundPct1(Math.max(0, scaled[maxKey] + (100 - sum)));
+    }
+    setCategoryInputsValues(scaled);
+    renderMonthClosePreview();
+  }
+
+  function updateCategoryBreakdownPreview(mcData) {
+    ensureCategoryInputsBuilt();
+    var st = readCategoryInputsState();
+
+    var hasActualBase = !!(mcData && mcData.hasBankInput && mcData.actualTotalExpenses > 0);
+    var baseAmount = hasActualBase
+      ? Math.round(mcData.actualTotalExpenses)
+      : (mcData && mcData.comp ? Math.max(0, Math.round((mcData.comp.ongoing || 0) + (mcData.comp.special || 0))) : 0);
+
+    var hintEl = document.getElementById('mcCatBaseHint');
+    if (hintEl) {
+      if (hasActualBase) {
+        hintEl.textContent = 'מתורגם לשקלים מתוך סך ההוצאות בפועל (' + A.fmt(baseAmount) + ') · שארית האחוזים עוברת אוטומטית ל"כל השאר"';
+      } else if (baseAmount > 0) {
+        hintEl.textContent = 'תצוגה משוערת לפי התכנון (' + A.fmt(baseAmount) + ') — תתעדכן לסכום בפועל כשתזין עו״ש · שארית עוברת ל"כל השאר"';
+      } else {
+        hintEl.textContent = 'אחוזים לא משויכים יחושבו אוטומטית תחת "כל השאר"';
+      }
+    }
+
+    (C.SPEND_CATEGORIES || []).forEach(function (cat) {
+      var pct = st.pcts[cat.key] || 0;
+      var nisEl = document.querySelector('[data-mc-cat-nis="' + cat.key + '"]');
+      var cardEl = document.querySelector('[data-mc-cat-card="' + cat.key + '"]');
+      if (cardEl) cardEl.classList.toggle('is-active', st.hasAny && pct > 0 && !st.isOverflow);
+
+      if (cat.auto) {
+        var otherPctEl = document.getElementById('mcCatOtherPct');
+        if (otherPctEl) {
+          otherPctEl.textContent = !st.hasAny ? '—' : (st.isOverflow ? '0%' : A.formatPct(st.otherPct));
+        }
+        if (nisEl) {
+          if (!st.hasAny) {
+            nisEl.textContent = cat.hint;
+          } else if (st.isOverflow) {
+            nisEl.textContent = 'חריגה מעל 100%';
+          } else if (st.otherPct <= 0) {
+            nisEl.textContent = 'כל 100% משויכים ✓';
+          } else if (baseAmount > 0) {
+            nisEl.textContent = '≈ ' + A.fmt(Math.round(baseAmount * (st.otherPct / 100)));
+          } else {
+            nisEl.textContent = A.formatPct(st.otherPct) + ' מההוצאות';
+          }
+        }
+        return;
+      }
+
+      if (nisEl) {
+        if (pct > 0 && baseAmount > 0) {
+          nisEl.textContent = '≈ ' + A.fmt(Math.round(baseAmount * (pct / 100)));
+        } else if (pct > 0) {
+          nisEl.textContent = A.formatPct(pct) + ' מההוצאות';
+        } else {
+          nisEl.textContent = cat.hint;
+        }
+      }
+    });
+
+    var pill = document.getElementById('mcCatStatusPill');
+    if (pill) {
+      pill.classList.remove('is-good', 'is-warn', 'is-bad');
+      if (!st.hasAny) {
+        pill.textContent = 'ללא חלוקה';
+      } else if (st.isOverflow) {
+        pill.textContent = '⚠️ ' + A.formatPct(st.assignedSum) + ' (מעל 100%)';
+        pill.classList.add('is-bad');
+      } else if (st.otherPct <= 0) {
+        pill.textContent = '✓ 100% משויך';
+        pill.classList.add('is-good');
+      } else {
+        pill.textContent = 'משויך ' + A.formatPct(st.assignedSum) + ' · כל השאר ' + A.formatPct(st.otherPct);
+        if (st.otherPct >= 30) pill.classList.add('is-warn');
+      }
+    }
+
+    var clearBtn = document.getElementById('mcCatClearBtn');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !st.hasAny);
+
+    var barWrap = document.getElementById('mcCatBarWrap');
+    var barEl = document.getElementById('mcCatStackedBar');
+    if (barWrap && barEl) {
+      if (st.hasAny && !st.isOverflow) {
+        barWrap.classList.remove('hidden');
+        barEl.innerHTML = (C.SPEND_CATEGORIES || []).map(function (cat) {
+          var pct = st.pcts[cat.key] || 0;
+          if (pct <= 0) return '';
+          var amtTxt = baseAmount > 0 ? (' (≈ ' + A.fmt(Math.round(baseAmount * (pct / 100))) + ')') : '';
+          return '<div class="mc-cat-bar-seg" style="width:' + pct + '%;background:' + cat.color + ';" title="' + A.esc(cat.icon + ' ' + cat.label + ': ' + A.formatPct(pct) + amtTxt) + '"></div>';
+        }).join('');
+      } else {
+        barWrap.classList.add('hidden');
+        barEl.innerHTML = '';
+      }
+    }
+
+    var warnEl = document.getElementById('mcCatOverflowWarn');
+    var warnTextEl = document.getElementById('mcCatOverflowText');
+    if (warnEl) {
+      if (st.isOverflow) {
+        var over = A.roundPct1(st.assignedSum - 100);
+        warnEl.classList.remove('hidden');
+        if (warnTextEl) {
+          warnTextEl.innerHTML = '⚠️ סך האחוזים שהוזנו הוא <strong class="num">' + A.formatPct(st.assignedSum) + '</strong> (חורג ב-<strong class="num">' + A.formatPct(over) + '</strong> מ-100%).';
+        }
+      } else {
+        warnEl.classList.add('hidden');
+        if (warnTextEl) warnTextEl.innerHTML = '';
+      }
+    }
+
+    return st;
+  }
+
   function populateMonthCloseForRow(rowIdx, keepBankInput) {
     var m = A.ensureMainSettings(S.appPayload.mainData);
     var rows = m.v2Rows || [];
@@ -140,6 +372,19 @@
       } else {
         if (salAmt && salChk) salAmt.disabled = !salChk.checked;
         if (invAmt && invChk) invAmt.disabled = !invChk.checked;
+      }
+    }
+
+    if (!keepBankInput) {
+      var savedBd = A.getRowCategoryBreakdown(row);
+      setCategoryInputsValues(savedBd ? savedBd.pcts : null);
+    }
+    var prevCat = findPreviousCategoryBreakdown(rowIdx);
+    var copyPrevBtn = document.getElementById('mcCatCopyPrevBtn');
+    if (copyPrevBtn) {
+      copyPrevBtn.classList.toggle('hidden', !prevCat);
+      if (prevCat && prevCat.row && prevCat.row.month) {
+        copyPrevBtn.title = 'העתק אחוזים מ' + prevCat.row.month;
       }
     }
 
@@ -284,6 +529,7 @@
     var modeManual = document.getElementById('mcModeManual');
     var ongoingDesc = document.getElementById('mcModeOngoingDesc');
     var d = computeMonthCloseData();
+    var catState = updateCategoryBreakdownPreview(d);
 
     if (!d || !d.hasBankInput) {
       if (box) {
@@ -380,13 +626,19 @@
     }
 
     syncMonthCloseModeCards();
-    if (applyBtn) applyBtn.disabled = false;
+    if (applyBtn) applyBtn.disabled = !!(catState && catState.isOverflow);
   }
 
   function applyMonthClose() {
     var d = computeMonthCloseData();
     if (!d || !d.hasBankInput) {
       A.showToast('הזן יתרה נוכחית בעו״ש');
+      return;
+    }
+
+    var catState = readCategoryInputsState();
+    if (catState.isOverflow) {
+      A.showToast('סך אחוזי הקטגוריות חורג מ-100% — תקן או לחץ "נרמל ל-100%"');
       return;
     }
 
@@ -397,6 +649,22 @@
     var shouldLock = !!(lockChk && lockChk.checked);
 
     A.pushUndo('main', 'סגירת חודש ' + (row.month || ''));
+
+    var categoryBreakdown = null;
+    if (catState.hasAny) {
+      var baseAmt = d.actualTotalExpenses > 0
+        ? Math.round(d.actualTotalExpenses)
+        : (d.actualOngoing > 0 ? Math.round(d.actualOngoing) : Math.max(0, Math.round((d.comp.ongoing || 0) + (d.comp.special || 0))));
+      categoryBreakdown = {
+        food: catState.pcts.food,
+        casualFood: catState.pcts.casualFood,
+        general: catState.pcts.general,
+        culture: catState.pcts.culture,
+        shopping: catState.pcts.shopping,
+        other: catState.pcts.other,
+        baseAmount: baseAmt
+      };
+    }
 
     row.bankCloseMeta = {
       timing: S.monthCloseState.timing,
@@ -412,6 +680,7 @@
       actualTotalExpenses: d.actualTotalExpenses,
       ongoingDelta: d.ongoingDelta,
       applyMode: useOngoing ? 'ongoing' : 'manual',
+      categoryBreakdown: categoryBreakdown,
       updatedAt: new Date().toISOString()
     };
 
@@ -442,9 +711,10 @@
     if (A.persistState) A.persistState();
     closeMonthCloseModal();
 
+    var catSuffix = categoryBreakdown ? ' · כולל פילוח קטגוריות' : '';
     var toastMsg = useOngoing
-      ? ('חודש ' + (row.month || '') + ' נסגר · הוצאות בפועל: ' + A.fmt(d.actualTotalExpenses) + ' ✓')
-      : ('יתרת סוף ' + (row.month || '') + ' עודכנה ל-' + A.fmt(d.cleanEndBalance) + ' ✓');
+      ? ('חודש ' + (row.month || '') + ' נסגר · הוצאות בפועל: ' + A.fmt(d.actualTotalExpenses) + catSuffix + ' ✓')
+      : ('יתרת סוף ' + (row.month || '') + ' עודכנה ל-' + A.fmt(d.cleanEndBalance) + catSuffix + ' ✓');
     A.showToast(toastMsg, '↶ בטל', A.performUndo);
   }
 
@@ -508,6 +778,63 @@
       if (amtEl) amtEl.disabled = !e.target.checked;
       renderMonthClosePreview();
     });
+
+    // Spending categories breakdown interactions
+    var catSection = document.getElementById('mcCategoriesSection');
+    if (catSection) {
+      catSection.addEventListener('input', function (e) {
+        if (e.target && e.target.dataset && e.target.dataset.mcCatInput) {
+          renderMonthClosePreview();
+        }
+      });
+      catSection.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.mcCatInput) {
+          e.preventDefault();
+          var val = parseCategoryPctValue(e.target.value);
+          e.target.value = val > 0 ? String(val) : '';
+          renderMonthClosePreview();
+        }
+      });
+      catSection.addEventListener('blur', function (e) {
+        if (e.target && e.target.dataset && e.target.dataset.mcCatInput) {
+          var raw = String(e.target.value || '').trim();
+          if (raw) {
+            var val = parseCategoryPctValue(raw);
+            var nextStr = val > 0 ? String(val) : '';
+            if (e.target.value !== nextStr) {
+              e.target.value = nextStr;
+              renderMonthClosePreview();
+            }
+          }
+        }
+      }, true);
+      catSection.addEventListener('click', function (e) {
+        var normBtn = e.target.closest ? e.target.closest('[data-mc-cat-normalize]') : null;
+        if (normBtn) {
+          normalizeCategoryInputsTo100();
+          return;
+        }
+      });
+    }
+
+    var copyPrevBtn = document.getElementById('mcCatCopyPrevBtn');
+    if (copyPrevBtn) {
+      copyPrevBtn.addEventListener('click', function () {
+        var prev = findPreviousCategoryBreakdown(S.monthCloseState.rowIdx);
+        if (!prev) return;
+        setCategoryInputsValues(prev.bd.pcts);
+        renderMonthClosePreview();
+        A.showToast('הועתקו אחוזים מ' + (prev.row.month || 'חודש קודם'));
+      });
+    }
+
+    var clearCatBtn = document.getElementById('mcCatClearBtn');
+    if (clearCatBtn) {
+      clearCatBtn.addEventListener('click', function () {
+        setCategoryInputsValues(null);
+        renderMonthClosePreview();
+      });
+    }
 
     document.getElementById('mcModeOngoing').addEventListener('change', function () {
       S.monthCloseState.autoSwitchedToManual = false;

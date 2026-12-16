@@ -651,6 +651,28 @@
         הזן את היתרה הנוכחית בעו״ש כדי לראות את החישוב המדויק
       </div>
 
+      <div id="mcCategoriesSection" class="modal-section stack" style="gap: 8px;">
+        <div class="between" style="gap: 6px; flex-wrap: wrap;">
+          <div>
+            <div class="modal-section-title">📊 פילוח הוצאות באחוזים לפי קטגוריות (אופציונלי)</div>
+            <div id="mcCatBaseHint" class="muted" style="font-size: 11px;">אחוזים לא משויכים יחושבו אוטומטית תחת "כל השאר"</div>
+          </div>
+          <div class="row" style="gap: 6px;">
+            <span id="mcCatStatusPill" class="note-tag num">ללא חלוקה</span>
+            <button id="mcCatCopyPrevBtn" type="button" class="btn btn-outlined mc-cat-mini-btn hidden" title="העתק את האחוזים מהחודש הסגור האחרון">📋 מחודש קודם</button>
+            <button id="mcCatClearBtn" type="button" class="btn btn-outlined mc-cat-mini-btn hidden" title="נקה את כל אחוזי הקטגוריות">נקה</button>
+          </div>
+        </div>
+        <div id="mcCatGrid" class="mc-cat-grid"></div>
+        <div id="mcCatBarWrap" class="mc-cat-bar-wrap hidden">
+          <div id="mcCatStackedBar" class="mc-cat-stacked-bar"></div>
+        </div>
+        <div id="mcCatOverflowWarn" class="mc-warn-box mc-cat-overflow-warn hidden">
+          <span id="mcCatOverflowText"></span>
+          <button id="mcCatNormalizeBtn" type="button" class="btn btn-outlined mc-cat-norm-btn" data-mc-cat-normalize="1">⚖️ נרמל ל-100%</button>
+        </div>
+      </div>
+
       <div class="modal-section stack" style="gap: 8px;">
         <div class="modal-section-title">איך לעדכן את השורה?</div>
         <div class="mc-mode-options">

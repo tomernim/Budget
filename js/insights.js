@@ -470,6 +470,307 @@
       worstNegative: gnWorstAfter < 0
     };
 
+    // ---------------------------------------------------------
+    // 10. Spending Categories Analytics (פילוח קטגוריות מסגירת חודש)
+    // ---------------------------------------------------------
+    var spendCats = (A.CONSTANTS && A.CONSTANTS.SPEND_CATEGORIES) || [];
+    var catMonths = [];
+    allRows.forEach(function (r) {
+      var bd = A.getRowCategoryBreakdown ? A.getRowCategoryBreakdown(r) : null;
+      if (!bd) return;
+      var meta = r.bankCloseMeta || {};
+      catMonths.push({
+        id: r.id || ('idx-' + r.origIdx),
+        origIdx: r.origIdx,
+        month: r.month || ('חודש ' + (r.origIdx + 1)),
+        bd: bd,
+        ongoingDelta: typeof meta.ongoingDelta === 'number' ? meta.ongoingDelta : 0,
+        actualTotalExpenses: bd.baseAmount
+      });
+    });
+
+    var categoryAnalytics = { hasData: false, months: [], byKey: {}, ranked: [], insights: [], hasAlert: false };
+    if (catMonths.length > 0 && spendCats.length > 0) {
+      var totalCatBase = 0;
+      catMonths.forEach(function (m) { totalCatBase += m.bd.baseAmount; });
+      var avgCatBase = Math.round(totalCatBase / catMonths.length);
+
+      var byKey = {};
+      spendCats.forEach(function (cat) {
+        var totalAmt = 0;
+        var sumPct = 0;
+        var minPct = Infinity;
+        var maxPct = -Infinity;
+        catMonths.forEach(function (m) {
+          var p = m.bd.pcts[cat.key] || 0;
+          var a = m.bd.amounts[cat.key] || 0;
+          totalAmt += a;
+          sumPct += p;
+          if (p < minPct) minPct = p;
+          if (p > maxPct) maxPct = p;
+        });
+        var avgPct = A.roundPct1(sumPct / catMonths.length);
+        var weightedPct = totalCatBase > 0 ? A.roundPct1((totalAmt / totalCatBase) * 100) : avgPct;
+        var avgAmt = Math.round(totalAmt / catMonths.length);
+        byKey[cat.key] = {
+          cat: cat,
+          key: cat.key,
+          totalAmt: Math.round(totalAmt),
+          avgAmt: avgAmt,
+          annualAmt: avgAmt * 12,
+          weightedPct: weightedPct,
+          avgPct: avgPct,
+          minPct: isFinite(minPct) ? minPct : 0,
+          maxPct: isFinite(maxPct) ? maxPct : 0,
+          spread: (isFinite(maxPct) && isFinite(minPct)) ? A.roundPct1(maxPct - minPct) : 0
+        };
+      });
+
+      var ranked = spendCats.map(function (c) { return byKey[c.key]; })
+        .sort(function (a, b) {
+          if (b.weightedPct !== a.weightedPct) return b.weightedPct - a.weightedPct;
+          return b.totalAmt - a.totalAmt;
+        });
+
+      var namedRanked = ranked.filter(function (x) { return !x.cat.auto && x.weightedPct > 0; });
+      var topOverall = ranked[0] || null;
+      var topNamed = namedRanked[0] || topOverall;
+      var discretionaryRanked = namedRanked.filter(function (x) { return !!x.cat.discretionary && x.avgAmt >= 120; });
+      var topActionable = discretionaryRanked[0] || topNamed;
+
+      var smartItems = [];
+      var hasAlert = false;
+
+      // Insight A: Over-budget attribution & latest month spikes/improvements (2+ months)
+      var latestM = catMonths[catMonths.length - 1];
+      var biggestSpike = null;
+      var biggestDrop = null;
+      if (catMonths.length >= 2) {
+        var priorCount = catMonths.length - 1;
+        spendCats.forEach(function (cat) {
+          var priorPctSum = 0;
+          var priorAmtSum = 0;
+          for (var pi = 0; pi < priorCount; pi++) {
+            priorPctSum += catMonths[pi].bd.pcts[cat.key] || 0;
+            priorAmtSum += catMonths[pi].bd.amounts[cat.key] || 0;
+          }
+          var priorPctAvg = A.roundPct1(priorPctSum / priorCount);
+          var priorAmtAvg = Math.round(priorAmtSum / priorCount);
+          var curPct = latestM.bd.pcts[cat.key] || 0;
+          var curAmt = latestM.bd.amounts[cat.key] || 0;
+          var pctDiff = A.roundPct1(curPct - priorPctAvg);
+          var amtDiff = curAmt - priorAmtAvg;
+
+          if (pctDiff >= 5 && (amtDiff >= 120 || pctDiff >= 7)) {
+            if (!biggestSpike || pctDiff > biggestSpike.pctDiff) {
+              biggestSpike = { cat: cat, priorPct: priorPctAvg, curPct: curPct, pctDiff: pctDiff, amtDiff: amtDiff };
+            }
+          }
+          if (!cat.auto && pctDiff <= -4 && (Math.abs(amtDiff) >= 100 || pctDiff <= -6)) {
+            if (!biggestDrop || pctDiff < biggestDrop.pctDiff) {
+              biggestDrop = { cat: cat, priorPct: priorPctAvg, curPct: curPct, pctDiff: pctDiff, amtDiff: amtDiff };
+            }
+          }
+        });
+      }
+
+      // Over-budget attribution connecting Month Close delta directly to top spiking category
+      if (latestM.ongoingDelta >= 150 && biggestSpike && biggestSpike.amtDiff >= 100) {
+        hasAlert = true;
+        smartItems.push({
+          priority: 0,
+          tone: 'warn',
+          icon: '🎯',
+          title: 'למה הייתה חריגה ב' + latestM.month + '?',
+          html: 'חרגת מהתכנון ב-<strong class="num">' + A.fmt(latestM.ongoingDelta) + '</strong> — והקפיצה המרכזית הייתה ב<strong>' + biggestSpike.cat.icon + ' ' + A.esc(biggestSpike.cat.label) + '</strong> (<span class="num">' + A.formatPct(biggestSpike.priorPct) + ' ← ' + A.formatPct(biggestSpike.curPct) + '</span>, <strong class="num">+' + A.fmt(biggestSpike.amtDiff) + '</strong> מעל הממוצע שלך).'
+        });
+      } else if (biggestSpike) {
+        hasAlert = true;
+        smartItems.push({
+          priority: 1,
+          tone: 'warn',
+          icon: '📈',
+          title: 'קפיצה ב' + latestM.month,
+          html: '<strong>' + biggestSpike.cat.icon + ' ' + A.esc(biggestSpike.cat.label) + '</strong> קפץ מ-<span class="num">' + A.formatPct(biggestSpike.priorPct) + '</span> ל-<strong class="num">' + A.formatPct(biggestSpike.curPct) + '</strong>' + (biggestSpike.amtDiff > 0 ? (' (<strong class="num">+' + A.fmt(biggestSpike.amtDiff) + '</strong> מעל הממוצע שלך)') : '') + '.'
+        });
+      }
+
+      // 3-month consecutive rising streak detection
+      var streakCat = null;
+      if (catMonths.length >= 3) {
+        var m3a = catMonths[catMonths.length - 3];
+        var m3b = catMonths[catMonths.length - 2];
+        var m3c = catMonths[catMonths.length - 1];
+        spendCats.forEach(function (cat) {
+          if (cat.auto) return;
+          var p1 = m3a.bd.pcts[cat.key] || 0;
+          var p2 = m3b.bd.pcts[cat.key] || 0;
+          var p3 = m3c.bd.pcts[cat.key] || 0;
+          if (p1 < p2 && p2 < p3 && (p3 - p1) >= 5) {
+            if (!streakCat || (p3 - p1) > streakCat.rise) {
+              streakCat = { cat: cat, p1: p1, p2: p2, p3: p3, rise: A.roundPct1(p3 - p1) };
+            }
+          }
+        });
+      }
+      if (streakCat) {
+        hasAlert = true;
+        smartItems.push({
+          priority: 1,
+          tone: 'warn',
+          icon: '🔺',
+          title: 'עלייה 3 חודשים ברציפות',
+          html: '<strong>' + streakCat.cat.icon + ' ' + A.esc(streakCat.cat.label) + '</strong> מטפס בעקביות: <strong class="num">' + A.formatPct(streakCat.p1) + ' ← ' + A.formatPct(streakCat.p2) + ' ← ' + A.formatPct(streakCat.p3) + '</strong>.'
+        });
+      }
+
+      // Insight B: Food vs Casual Food balance ratio (specifically tailored to user's 2 food categories!)
+      var foodStat = byKey.food;
+      var casualStat = byKey.casualFood;
+      if (foodStat && casualStat && (foodStat.weightedPct > 0 || casualStat.weightedPct > 0)) {
+        var totalFoodPct = A.roundPct1(foodStat.weightedPct + casualStat.weightedPct);
+        var totalFoodAmt = foodStat.avgAmt + casualStat.avgAmt;
+        var casualShare = totalFoodPct > 0 ? Math.round((casualStat.weightedPct / totalFoodPct) * 100) : 0;
+        if (casualStat.weightedPct > foodStat.weightedPct && casualStat.weightedPct >= 10) {
+          hasAlert = true;
+          var shiftSave = Math.round(casualStat.avgAmt * 0.25);
+          smartItems.push({
+            priority: 1,
+            tone: 'warn',
+            icon: '🍔',
+            title: 'אוכל מזדמן עוקף את האוכל הרגיל',
+            html: '<strong class="num">' + casualShare + '%</strong> מתקציב המזון הולך למזדמן (<span class="num">' + A.fmt(casualStat.avgAmt) + '/ח׳</span> מול <span class="num">' + A.fmt(foodStat.avgAmt) + '/ח׳</span> באוכל רגיל · יחד <span class="num">' + A.formatPct(totalFoodPct) + '</span>).' + (shiftSave >= 80 ? (' העברת חלק לבישול/סופר יכולה לחסוך כ-<strong class="num">' + A.fmt(shiftSave) + '/ח׳</strong>.') : '')
+          });
+        } else if (casualShare >= 35 && casualStat.weightedPct >= 8) {
+          smartItems.push({
+            priority: 3,
+            tone: 'info',
+            icon: '🍽️',
+            title: 'איזון אוכל (' + A.formatPct(totalFoodPct) + ' מההוצאות)',
+            html: 'סך המזון הוא <strong class="num">' + A.fmt(totalFoodAmt) + '/ח׳</strong>: <span class="num">' + casualShare + '%</span> אוכל מזדמן (' + A.fmt(casualStat.avgAmt) + ') ו-<span class="num">' + (100 - casualShare) + '%</span> אוכל רגיל (' + A.fmt(foodStat.avgAmt) + ').'
+          });
+        } else if (foodStat.weightedPct > 0) {
+          smartItems.push({
+            priority: 4,
+            tone: 'good',
+            icon: '🥗',
+            title: 'שליטה מעולה באוכל מזדמן',
+            html: 'רק <strong class="num">' + casualShare + '%</strong> מתקציב המזון הולך למזדמן (<span class="num">' + A.fmt(casualStat.avgAmt) + '/ח׳</span>) לעומת <span class="num">' + A.fmt(foodStat.avgAmt) + '/ח׳</span> באוכל רגיל.'
+          });
+        }
+      }
+
+      // Insight C: Top controllable spend + 20% compound investment effect
+      if (topActionable && topActionable.avgAmt >= 100) {
+        var cut20 = Math.round(topActionable.avgAmt * 0.20);
+        var cut20In5Y = futureValueAfterMonths(cut20, simReturn, 60);
+        smartItems.push({
+          priority: 2,
+          tone: 'info',
+          icon: '🔥',
+          title: 'פוטנציאל חיסכון ב' + topActionable.cat.label,
+          html: '<strong>' + topActionable.cat.icon + ' ' + A.esc(topActionable.cat.label) + '</strong> היא ההוצאה המובילה שלך (<span class="num">' + A.formatPct(topActionable.weightedPct) + ' · ' + A.fmt(topActionable.annualAmt) + '/שנה</span>). קיצוץ של 20% (<span class="num">' + A.fmt(cut20) + '/ח׳</span>) והשקעה ב-' + simReturn + '% שווים <strong class="num" style="color:var(--net-pos);">+' + A.fmt(cut20In5Y) + ' תוך 5 שנים</strong>.'
+        });
+      }
+
+      // Insight D: Discretionary / Lifestyle Fun Index (casualFood + culture + shopping)
+      var discPct = A.roundPct1(
+        ((byKey.casualFood && byKey.casualFood.weightedPct) || 0) +
+        ((byKey.culture && byKey.culture.weightedPct) || 0) +
+        ((byKey.shopping && byKey.shopping.weightedPct) || 0)
+      );
+      var discAmt = ((byKey.casualFood && byKey.casualFood.avgAmt) || 0) +
+        ((byKey.culture && byKey.culture.avgAmt) || 0) +
+        ((byKey.shopping && byKey.shopping.avgAmt) || 0);
+      if (discPct > 0) {
+        if (discPct >= 50) {
+          hasAlert = true;
+          smartItems.push({
+            priority: 2,
+            tone: 'warn',
+            icon: '🛍️',
+            title: 'הוצאות פנאי ושופינג גבוהות',
+            html: 'אוכל מזדמן + תרבות + קניות תופסים יחד <strong class="num">' + A.formatPct(discPct) + '</strong> (<strong class="num">' + A.fmt(discAmt) + '/ח׳</strong> · <span class="num">' + A.fmt(discAmt * 12) + '/שנה</span>) — יותר מחצי מההוצאות.'
+          });
+        } else {
+          smartItems.push({
+            priority: 4,
+            tone: 'good',
+            icon: '🎭',
+            title: 'יחס פנאי ושופינג מאוזן',
+            html: 'אוכל מזדמן + תרבות + קניות מהווים יחד <strong class="num">' + A.formatPct(discPct) + '</strong> (<span class="num">' + A.fmt(discAmt) + '/ח׳</span>) מול <span class="num">' + A.formatPct(Math.max(0, 100 - discPct)) + '</span> לצרכים בסיסיים וכללי.'
+          });
+        }
+      }
+
+      // Insight E: Unassigned "כל השאר" gray-zone monitor
+      var otherStat = byKey.other;
+      if (otherStat) {
+        var latestOtherPct = latestM.bd.pcts.other || 0;
+        if (otherStat.weightedPct >= 25 || latestOtherPct >= 30) {
+          hasAlert = true;
+          smartItems.push({
+            priority: 2,
+            tone: 'warn',
+            icon: '✨',
+            title: 'שטח אפור ב"כל השאר"',
+            html: '<strong class="num">' + A.formatPct(otherStat.weightedPct) + '</strong> (<span class="num">' + A.fmt(otherStat.avgAmt) + '/ח׳</span>) לא שויכו לקטגוריה מוגדרת — שווה לבדוק מה מתחבא שם (מנויים, הוראות קבע, תחבורה וכו׳).'
+          });
+        } else if (otherStat.weightedPct <= 15) {
+          smartItems.push({
+            priority: 5,
+            tone: 'good',
+            icon: '✅',
+            title: 'מעקב קטגוריות חד ומדויק',
+            html: '<strong class="num">' + A.formatPct(Math.max(0, 100 - otherStat.weightedPct)) + '</strong> מההוצאות שלך משויכות במדויק לקטגוריות (רק <span class="num">' + A.formatPct(otherStat.weightedPct) + '</span> ב"כל השאר").'
+          });
+        }
+      }
+
+      // Insight F: Positive drop celebration
+      if (biggestDrop) {
+        smartItems.push({
+          priority: 3,
+          tone: 'good',
+          icon: '🎉',
+          title: 'שיפור ב' + latestM.month,
+          html: '<strong>' + biggestDrop.cat.icon + ' ' + A.esc(biggestDrop.cat.label) + '</strong> ירד מ-<span class="num">' + A.formatPct(biggestDrop.priorPct) + '</span> ל-<strong class="num">' + A.formatPct(biggestDrop.curPct) + '</strong>' + (biggestDrop.amtDiff < 0 ? (' (חסכת <strong class="num">' + A.fmt(Math.abs(biggestDrop.amtDiff)) + '</strong> מהממוצע)') : '') + '.'
+        });
+      }
+
+      smartItems.sort(function (a, b) { return a.priority - b.priority; });
+
+      // Most volatile & most stable named categories (2+ months)
+      var mostVolatile = null;
+      var mostStable = null;
+      if (catMonths.length >= 2) {
+        var activeNamed = namedRanked.filter(function (x) { return x.avgPct >= 3; });
+        activeNamed.forEach(function (x) {
+          if (!mostVolatile || x.spread > mostVolatile.spread) mostVolatile = x;
+          if (!mostStable || x.spread < mostStable.spread) mostStable = x;
+        });
+        if (mostVolatile && mostVolatile.spread < 4) mostVolatile = null;
+        if (mostStable && mostVolatile && mostStable.key === mostVolatile.key) mostStable = null;
+      }
+
+      categoryAnalytics = {
+        hasData: true,
+        months: catMonths,
+        totalBase: Math.round(totalCatBase),
+        avgBase: avgCatBase,
+        byKey: byKey,
+        ranked: ranked,
+        topOverall: topOverall,
+        topNamed: topNamed,
+        discPct: discPct,
+        discAmt: discAmt,
+        mostVolatile: mostVolatile,
+        mostStable: mostStable,
+        insights: smartItems.slice(0, 5),
+        hasAlert: hasAlert
+      };
+    }
+
     return {
       securityMonths: securityMonths,
       safeToSpend: safeToSpend,
@@ -480,7 +781,8 @@
       itemBreakdown: itemBreakdown,
       loanInsights: loanInsights,
       milestone: milestone,
-      unscheduledTest: unscheduledTest
+      unscheduledTest: unscheduledTest,
+      categoryAnalytics: categoryAnalytics
     };
   }
 
@@ -507,11 +809,16 @@
       var stCol = ins.safeToSpend.amount > 0 ? 'var(--net-pos)' : 'var(--error)';
       headerPills.push('<span class="note-tag num" style="color:' + stCol + ';">🎯 פנוי להוצאה: ' + A.fmt(Math.max(0, ins.safeToSpend.amount)) + '</span>');
     }
+    if (ins.categoryAnalytics.hasData && ins.categoryAnalytics.topNamed) {
+      var tn = ins.categoryAnalytics.topNamed;
+      headerPills.push('<span class="note-tag num">' + tn.cat.icon + ' מובילה: ' + A.esc(tn.cat.label) + ' (' + A.formatPct(tn.weightedPct) + ')</span>');
+    }
     var alertCount = 0;
     if (ins.loanInsights.overdueLoans.length > 0) alertCount++;
     if (ins.unscheduledTest.hasData && ins.unscheduledTest.worstBreaksCushion) alertCount++;
     if (ins.silentLeak.negCount > 0) alertCount++;
     if (ins.creep.hasData && ins.creep.pct >= 8) alertCount++;
+    if (ins.categoryAnalytics.hasData && ins.categoryAnalytics.hasAlert) alertCount++;
     if (alertCount > 0) {
       headerPills.push('<span class="note-tag" style="color:var(--error);border-color:var(--error);">⚠️ ' + alertCount + (alertCount === 1 ? ' נקודה לתשומת לב' : ' נקודות לתשומת לב') + '</span>');
     }
@@ -898,11 +1205,151 @@
     }
     extraCards.push({ priority: utPriority, html: utHtml });
 
+    // 11. Category Analytics Spotlight (when data exists) or Empty-State Tile
+    var ca = ins.categoryAnalytics;
+    var categorySpotlightHtml = '';
+    if (ca && ca.hasData) {
+      var activeFilter = S.insightsCatMonthFilter || 'all';
+      var selectedMonth = null;
+      if (activeFilter !== 'all') {
+        for (var cmi = 0; cmi < ca.months.length; cmi++) {
+          if (ca.months[cmi].id === activeFilter) {
+            selectedMonth = ca.months[cmi];
+            break;
+          }
+        }
+        if (!selectedMonth) {
+          activeFilter = 'all';
+          S.insightsCatMonthFilter = 'all';
+        }
+      }
+
+      var monthPillsHtml = '';
+      if (ca.months.length >= 2) {
+        var recentMonths = ca.months.slice(-5);
+        monthPillsHtml = '<div class="cat-month-pills" role="group" aria-label="בחירת חודש לפילוח קטגוריות">' +
+          '<button type="button" class="cat-month-pill" data-cat-month-filter="all" aria-pressed="' + (activeFilter === 'all' ? 'true' : 'false') + '">ממוצע (' + ca.months.length + ' ח׳)</button>' +
+          recentMonths.map(function (mo) {
+            var isSel = activeFilter === mo.id;
+            return '<button type="button" class="cat-month-pill" data-cat-month-filter="' + A.esc(mo.id) + '" aria-pressed="' + (isSel ? 'true' : 'false') + '">' + A.esc(mo.month) + '</button>';
+          }).join('') +
+        '</div>';
+      } else {
+        monthPillsHtml = '<span class="insight-pill is-neutral num">לפי ' + A.esc(ca.months[0].month) + '</span>';
+      }
+
+      var displayBase = selectedMonth ? selectedMonth.bd.baseAmount : ca.avgBase;
+      var displayRows = (A.CONSTANTS.SPEND_CATEGORIES || []).map(function (cat) {
+        var avgInfo = ca.byKey[cat.key];
+        var pct = selectedMonth ? (selectedMonth.bd.pcts[cat.key] || 0) : (avgInfo ? avgInfo.weightedPct : 0);
+        var amt = selectedMonth ? (selectedMonth.bd.amounts[cat.key] || 0) : (avgInfo ? avgInfo.avgAmt : 0);
+        var avgPct = avgInfo ? avgInfo.weightedPct : 0;
+        var diffVsAvg = selectedMonth ? A.roundPct1(pct - avgPct) : 0;
+        return {
+          cat: cat,
+          pct: pct,
+          amt: amt,
+          annualAmt: amt * 12,
+          diffVsAvg: diffVsAvg
+        };
+      }).filter(function (x) { return x.pct > 0; })
+        .sort(function (a, b) {
+          if (b.pct !== a.pct) return b.pct - a.pct;
+          return b.amt - a.amt;
+        });
+
+      var stackedSegsHtml = displayRows.map(function (x) {
+        return '<div class="cat-stacked-seg" style="width:' + x.pct + '%;background:' + x.cat.color + ';" title="' + A.esc(x.cat.icon + ' ' + x.cat.label + ': ' + A.formatPct(x.pct) + ' (' + A.fmt(x.amt) + ')') + '"></div>';
+      }).join('');
+
+      var maxRowPct = displayRows.length ? Math.max(displayRows[0].pct, 1) : 100;
+      var barsListHtml = displayRows.map(function (x) {
+        var fillW = Math.max(4, Math.min(100, Math.round((x.pct / maxRowPct) * 100)));
+        var deltaTag = '';
+        if (selectedMonth && Math.abs(x.diffVsAvg) >= 1) {
+          var isHigher = x.diffVsAvg > 0;
+          var dCol = isHigher ? 'var(--error)' : 'var(--net-pos)';
+          deltaTag = '<span class="cat-delta-badge num" style="color:' + dCol + ';">' + (isHigher ? '+' : '-') + A.formatPct(Math.abs(x.diffVsAvg)) + '</span>';
+        }
+        var rightSub = selectedMonth
+          ? (A.fmt(x.amt))
+          : (A.fmt(x.amt) + '/ח׳ <span class="muted">(' + A.fmt(x.annualAmt) + '/שנה)</span>');
+        return '<div class="cat-bar-row">' +
+          '<div class="cat-bar-meta">' +
+            '<span class="cat-bar-name"><span class="mc-cat-dot" style="background:' + x.cat.color + ';"></span>' + x.cat.icon + ' <strong>' + A.esc(x.cat.label) + '</strong>' + deltaTag + '</span>' +
+            '<span class="cat-bar-vals num"><strong>' + A.formatPct(x.pct) + '</strong> · ' + rightSub + '</span>' +
+          '</div>' +
+          '<div class="cat-bar-track"><div class="cat-bar-fill" style="width:' + fillW + '%;background:' + x.cat.color + ';"></div></div>' +
+        '</div>';
+      }).join('');
+
+      var contextLine = selectedMonth
+        ? ('חודש <strong>' + A.esc(selectedMonth.month) + '</strong> · סך הוצאות בפועל: <strong class="num">' + A.fmt(displayBase) + '</strong> (הפרש אחוזים מול הממוצע שלך)')
+        : ('ממוצע חודשי: <strong class="num">' + A.fmt(ca.avgBase) + '</strong> (מבוסס על ' + ca.months.length + (ca.months.length === 1 ? ' חודש סגור' : ' חודשים סגורים') + ' · סה״כ <span class="num">' + A.fmt(ca.totalBase) + '</span>)');
+
+      var footerChips = [];
+      if (ca.mostStable) {
+        footerChips.push('<span class="kpi-chip num">🏆 הכי יציבה: ' + ca.mostStable.cat.icon + ' ' + A.esc(ca.mostStable.cat.label) + ' (' + A.formatPct(ca.mostStable.minPct) + '–' + A.formatPct(ca.mostStable.maxPct) + ')</span>');
+      }
+      if (ca.mostVolatile) {
+        footerChips.push('<span class="kpi-chip num">🎢 הכי תנודתית: ' + ca.mostVolatile.cat.icon + ' ' + A.esc(ca.mostVolatile.cat.label) + ' (' + A.formatPct(ca.mostVolatile.minPct) + '–' + A.formatPct(ca.mostVolatile.maxPct) + ')</span>');
+      }
+      if (selectedMonth) {
+        footerChips.push('<button type="button" class="kpi-chip kpi-chip-btn" data-insight-jump-row="' + selectedMonth.origIdx + '">קפוץ לשורת ' + A.esc(selectedMonth.month) + ' ↗</button>');
+      }
+      footerChips.push('<button type="button" class="kpi-chip kpi-chip-btn" data-insight-open-mc="1">🏦 סגור חודש נוסף</button>');
+
+      var smartBulletsHtml = ca.insights.map(function (item) {
+        return '<div class="cat-smart-item tone-' + item.tone + '">' +
+          '<div class="cat-smart-head"><span>' + item.icon + '</span><strong>' + A.esc(item.title) + '</strong></div>' +
+          '<div class="cat-smart-body">' + item.html + '</div>' +
+        '</div>';
+      }).join('');
+
+      categorySpotlightHtml =
+        '<div class="cat-insights-spotlight' + (ca.hasAlert ? ' has-alert' : '') + '">' +
+          '<div class="cat-spotlight-head">' +
+            '<div class="cat-spotlight-title-wrap">' +
+              '<span class="insight-tile-title">📊 לאן הולך הכסף? (פילוח קטגוריות מסגירת חודש)</span>' +
+              '<div class="cat-spotlight-sub">' + contextLine + '</div>' +
+            '</div>' +
+            monthPillsHtml +
+          '</div>' +
+          '<div class="cat-insights-cols">' +
+            '<div class="cat-col-bars">' +
+              '<div class="cat-stacked-bar">' + stackedSegsHtml + '</div>' +
+              '<div class="cat-bars-list">' + barsListHtml + '</div>' +
+              '<div class="kpi-sub-chips">' + footerChips.join('') + '</div>' +
+            '</div>' +
+            '<div class="cat-col-smart">' +
+              '<div class="cat-smart-section-lbl">🧠 תובנות חכמות מהקטגוריות שלך</div>' +
+              '<div class="cat-smart-list">' + smartBulletsHtml + '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    } else {
+      extraCards.push({
+        priority: 2,
+        html:
+          '<div class="insight-tile">' +
+            '<div class="insight-tile-top">' +
+              '<span class="insight-tile-title">📊 לאן הולך הכסף? (פילוח קטגוריות)</span>' +
+              '<span class="insight-pill">ממתין לסגירת חודש</span>' +
+            '</div>' +
+            '<div class="insight-explain">הזן ב-<strong>🏦 סגירת חודש</strong> אחוזי הוצאה לפי <strong>אוכל, אוכל מזדמן, כללי, תרבות וקניות</strong> (והשאר יעבור ל"כל השאר") — ותקבל כאן ניתוח מלא: אוכל מזדמן מול סופר, קפיצות חודשיות, שטח אפור ופוטנציאל חיסכון ל-5 שנים.</div>' +
+            '<div class="insight-actions-row">' +
+              '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-mc="1">🏦 פתח סגירת חודש</button>' +
+            '</div>' +
+          '</div>'
+      });
+    }
+
     // Sort extra cards so active alerts bubble cleanly to the front
     extraCards.sort(function (a, b) { return a.priority - b.priority; });
 
     body.innerHTML =
       '<div class="insights-hero-grid">' + heroSecurityHtml + heroSafeHtml + heroStressHtml + '</div>' +
+      categorySpotlightHtml +
       '<div class="insights-section-sep"><span>עוד תובנות אוטומטיות מהנתונים שלך</span></div>' +
       '<div class="insights-extra-grid">' + extraCards.map(function (c) { return c.html; }).join('') + '</div>';
   }
@@ -923,6 +1370,13 @@
     if (!body) return;
 
     body.addEventListener('click', function (e) {
+      var catFilterBtn = e.target.closest ? e.target.closest('[data-cat-month-filter]') : null;
+      if (catFilterBtn) {
+        S.insightsCatMonthFilter = catFilterBtn.dataset.catMonthFilter || 'all';
+        if (A.renderMain) A.renderMain();
+        return;
+      }
+
       var jumpRow = e.target.closest ? e.target.closest('[data-insight-jump-row]') : null;
       if (jumpRow) {
         if (A.jumpToRow) A.jumpToRow('main', Number(jumpRow.dataset.insightJumpRow));

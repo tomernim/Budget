@@ -41,6 +41,14 @@
       { field: 'incomeComment', itemsField: 'incomeItems', valueField: 'income', label: 'הכנסות', short: 'הכנסות', dot: 'var(--c1)', placeholder: 'הערה חופשית להכנסות...', itemPlaceholder: 'לדוגמה: משכורת / אבטחה' },
       { field: 'ongoingComment', itemsField: 'ongoingItems', valueField: 'ongoing', label: 'הוצאות שוטפות', short: 'שוטפות', dot: 'var(--c4)', placeholder: 'הערה חופשית לשוטפות...', itemPlaceholder: 'לדוגמה: אוכל / בילויים' },
       { field: 'specialComment', itemsField: 'specialItems', valueField: 'special', label: 'הוצאות מיוחדות', short: 'מיוחדות', dot: 'var(--c3)', placeholder: 'הערה חופשית למיוחדות...', itemPlaceholder: 'לדוגמה: טיסה / סקי' }
+    ],
+    SPEND_CATEGORIES: [
+      { key: 'food', label: 'אוכל', icon: '🛒', color: '#16a34a', hint: 'סופר ומכולת', discretionary: false },
+      { key: 'casualFood', label: 'אוכל מזדמן', icon: '🍔', color: '#f97316', hint: 'מסעדות, וולט, קפה', discretionary: true },
+      { key: 'general', label: 'כללי', icon: '📦', color: '#6366f1', hint: 'חשבונות ושונות', discretionary: false },
+      { key: 'culture', label: 'תרבות', icon: '🎭', color: '#ec4899', hint: 'בילויים, סרטים, הופעות', discretionary: true },
+      { key: 'shopping', label: 'קניות', icon: '🛍️', color: '#0ea5e9', hint: 'ביגוד, אונליין, ציוד', discretionary: true },
+      { key: 'other', label: 'כל השאר', icon: '✨', color: '#94a3b8', hint: 'לא משויך (אוטומטי)', auto: true, discretionary: false }
     ]
   };
 
@@ -59,6 +67,17 @@
   function fmtSigned(n) {
     var val = Math.round(Number(n) || 0);
     return '<bdi dir="ltr" class="num nowrap">' + (val >= 0 ? '+' : '-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪</bdi>';
+  }
+
+  function roundPct1(n) {
+    var v = Number(n);
+    if (!isFinite(v) || v <= 0) return 0;
+    return Math.round(v * 10) / 10;
+  }
+
+  function formatPct(n) {
+    var v = roundPct1(n);
+    return (v % 1 === 0 ? String(Math.round(v)) : v.toFixed(1)) + '%';
   }
 
   function esc(str) {
@@ -107,6 +126,7 @@
     mainChartMode: safeLocGet(CONSTANTS.CHART_MODE_KEY) === 'stacked' ? 'stacked' : 'grouped',
     isEditingSafetyCushion: false,
     pendingMainPropagate: null,
+    insightsCatMonthFilter: 'all',
     mainSliderUndoSnapshot: null,
     simSliderUndoSnapshot: null,
     simParamUndoSnapshot: null,
@@ -1196,6 +1216,92 @@
     return count;
   }
 
+  function getRowCategoryBreakdown(row) {
+    if (!row || !row.bankCloseMeta || !row.bankCloseMeta.categoryBreakdown) return null;
+    var cb = row.bankCloseMeta.categoryBreakdown;
+    if (typeof cb !== 'object') return null;
+
+    var editableCats = CONSTANTS.SPEND_CATEGORIES.filter(function (c) { return !c.auto; });
+    var pcts = {};
+    var assignedSum = 0;
+    editableCats.forEach(function (c) {
+      var val = roundPct1(cb[c.key]);
+      pcts[c.key] = val;
+      assignedSum += val;
+    });
+    assignedSum = roundPct1(assignedSum);
+    if (assignedSum <= 0) return null;
+
+    // Safeguard if legacy/edited data slightly exceeds 100
+    if (assignedSum > 100) {
+      var scale = 100 / assignedSum;
+      assignedSum = 0;
+      editableCats.forEach(function (c) {
+        pcts[c.key] = roundPct1(pcts[c.key] * scale);
+        assignedSum += pcts[c.key];
+      });
+      assignedSum = roundPct1(assignedSum);
+    }
+
+    var otherPct = roundPct1(Math.max(0, 100 - assignedSum));
+    pcts.other = otherPct;
+
+    var baseAmount = Number(cb.baseAmount);
+    if (!isFinite(baseAmount) || baseAmount <= 0) {
+      baseAmount = Number(row.bankCloseMeta.actualTotalExpenses);
+    }
+    if (!isFinite(baseAmount) || baseAmount <= 0) {
+      baseAmount = (Number(row.ongoing) || 0) + (Number(row.special) || 0);
+    }
+    baseAmount = Math.max(0, Math.round(baseAmount));
+
+    var amounts = {};
+    CONSTANTS.SPEND_CATEGORIES.forEach(function (c) {
+      amounts[c.key] = Math.round(baseAmount * (pcts[c.key] / 100));
+    });
+
+    return {
+      pcts: pcts,
+      amounts: amounts,
+      baseAmount: baseAmount,
+      assignedSum: assignedSum
+    };
+  }
+
+  function renderCategoryMiniSummaryHtml(r) {
+    var bd = getRowCategoryBreakdown(r);
+    if (!bd) return '';
+
+    var items = CONSTANTS.SPEND_CATEGORIES.map(function (c) {
+      return {
+        cat: c,
+        pct: bd.pcts[c.key],
+        amount: bd.amounts[c.key]
+      };
+    }).filter(function (x) { return x.pct > 0; });
+
+    if (!items.length) return '';
+
+    var segsHtml = items.map(function (x) {
+      return '<span class="cat-mini-seg" style="width:' + x.pct + '%;background:' + x.cat.color + ';"></span>';
+    }).join('');
+
+    var sortedTop = items.slice().sort(function (a, b) { return b.pct - a.pct; });
+    var topText = sortedTop.slice(0, 2).map(function (x) {
+      return x.cat.icon + ' ' + x.cat.label + ' ' + formatPct(x.pct);
+    }).join(' · ');
+    if (sortedTop.length > 2) topText += ' +' + (sortedTop.length - 2);
+
+    var tooltipText = 'פילוח הוצאות (' + fmt(bd.baseAmount) + '): ' + sortedTop.map(function (x) {
+      return x.cat.label + ' ' + formatPct(x.pct) + ' (' + fmt(x.amount) + ')';
+    }).join(' · ');
+
+    return '<div class="cat-mini-summary" title="' + esc(tooltipText) + '">' +
+      '<div class="cat-mini-bar">' + segsHtml + '</div>' +
+      '<div class="cat-mini-label">' + esc(topText) + '</div>' +
+    '</div>';
+  }
+
   function renderNotesPreviewCell(scope, r, idx, isOpen) {
     var key = getRowKey(r, idx);
     var query = state.searchQueries[scope];
@@ -1209,9 +1315,13 @@
       '</div>';
     }).filter(Boolean).join('');
 
+    var catMiniHtml = scope === 'main' ? renderCategoryMiniSummaryHtml(r) : '';
+
     if (r.locked) {
-      if (!lines) return '<span class="muted" style="font-size:12px;">—</span>';
-      return '<div class="notes-cell-wrap"><div class="notes-preview-list">' + lines + '</div>' +
+      if (!lines && !catMiniHtml) return '<span class="muted" style="font-size:12px;">—</span>';
+      return '<div class="notes-cell-wrap">' +
+        (lines ? '<div class="notes-preview-list">' + lines + '</div>' : '') +
+        catMiniHtml +
         (isOpen ? '<button type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>סגור ▴</button>' : '') +
       '</div>';
     }
@@ -1219,6 +1329,7 @@
     var btnLabel = isOpen ? 'סגור פירוט ▴' : (lines ? 'עריכת פירוט ▾' : '+ פירוט / שורות');
     return '<div class="notes-cell-wrap">' +
       (lines ? '<div class="notes-preview-list">' + lines + '</div>' : '') +
+      catMiniHtml +
       '<button type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + btnLabel + '</button>' +
     '</div>';
   }
@@ -1233,7 +1344,9 @@
         '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
       '</div>';
     }).filter(Boolean).join('');
-    return lines ? ('<div class="m-locked-notes">' + lines + '</div>') : '';
+    var catMiniHtml = scope === 'main' ? renderCategoryMiniSummaryHtml(r) : '';
+    if (!lines && !catMiniHtml) return '';
+    return '<div class="m-locked-notes">' + lines + catMiniHtml + '</div>';
   }
 
   function renderNotesEditors(scope, r, idx) {
@@ -1821,5 +1934,9 @@
   BudgetApp.addSubItemFromDrawer = addSubItemFromDrawer;
   BudgetApp.handleSharedSubItemChange = handleSharedSubItemChange;
   BudgetApp.handleSharedSubItemClick = handleSharedSubItemClick;
+  BudgetApp.roundPct1 = roundPct1;
+  BudgetApp.formatPct = formatPct;
+  BudgetApp.getRowCategoryBreakdown = getRowCategoryBreakdown;
+  BudgetApp.renderCategoryMiniSummaryHtml = renderCategoryMiniSummaryHtml;
   BudgetApp.handleTableKeydown = handleTableKeydown;
 })();
