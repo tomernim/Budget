@@ -4,135 +4,7 @@
   var A = window.BudgetApp;
   var S = A.state;
 
-  // ==================== PLANNED VS ACTUAL & SMART INSIGHTS ====================
-  function computeInsightsModel(fullData, viewData, currentMonthIdx, safetyCushion) {
-    var allRows = (fullData && fullData.rows) || [];
-    var viewRows = (viewData && viewData.rows) || [];
-    var presets = A.getOngoingPresets();
-
-    // 1. Closed / actual months analysis
-    var actualRows = allRows.filter(function (r) {
-      return !!(r.bankCloseMeta || r.locked);
-    });
-    var bankClosedRows = allRows.filter(function (r) {
-      return !!(r.bankCloseMeta && typeof r.bankCloseMeta === 'object');
-    });
-    var plannedDeltaRows = bankClosedRows.filter(function (r) {
-      return typeof r.bankCloseMeta.plannedOngoing === 'number' && typeof r.bankCloseMeta.actualOngoing === 'number';
-    });
-
-    var avgActualOngoing = 0;
-    if (actualRows.length > 0) {
-      var sumAct = 0;
-      actualRows.forEach(function (r) { sumAct += Number(r.ongoing) || 0; });
-      avgActualOngoing = Math.round(sumAct / actualRows.length);
-    }
-
-    var avgPlannedOngoing = 0;
-    if (viewRows.length > 0) {
-      avgPlannedOngoing = Math.round((Number(viewData.totalOngoing) || 0) / viewRows.length);
-    }
-
-    var avgPlanDelta = null;
-    if (plannedDeltaRows.length > 0) {
-      var sumDelta = 0;
-      plannedDeltaRows.forEach(function (r) {
-        sumDelta += (Number(r.bankCloseMeta.actualOngoing) || 0) - (Number(r.bankCloseMeta.plannedOngoing) || 0);
-      });
-      avgPlanDelta = Math.round(sumDelta / plannedDeltaRows.length);
-    }
-
-    var ccRows = bankClosedRows.filter(function (r) {
-      return Number(r.bankCloseMeta.pendingCc) > 0;
-    });
-    var avgCc = 0;
-    if (ccRows.length > 0) {
-      var sumCc = 0;
-      ccRows.forEach(function (r) { sumCc += Number(r.bankCloseMeta.pendingCc) || 0; });
-      avgCc = Math.round(sumCc / ccRows.length);
-    }
-
-    // Find closest configured preset to actual ongoing average
-    var closestPresetIdx = 1;
-    if (actualRows.length > 0) {
-      var d0 = Math.abs(avgActualOngoing - presets[0].amount);
-      var d1 = Math.abs(avgActualOngoing - presets[1].amount);
-      closestPresetIdx = d0 < d1 ? 0 : 1;
-    }
-    var closestPreset = presets[closestPresetIdx];
-    var presetDiff = actualRows.length > 0 ? (avgActualOngoing - closestPreset.amount) : 0;
-
-    // Count eligible unlocked future rows that can be updated to avgActualOngoing
-    var rawRows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
-    var futureStartIdx = currentMonthIdx >= 0 ? currentMonthIdx : 0;
-    var eligibleFutureRows = [];
-    if (actualRows.length > 0 && avgActualOngoing > 0) {
-      for (var i = futureStartIdx; i < rawRows.length; i++) {
-        var rw = rawRows[i];
-        if (!rw || rw.locked) continue;
-        if (A.getRowSubItems(rw, 'ongoingItems').length > 0) continue;
-        if (Math.round(Number(rw.ongoing) || 0) !== avgActualOngoing) {
-          eligibleFutureRows.push(i);
-        }
-      }
-    }
-
-    // 2. True Savings Rate (over visible/filtered period)
-    var inc = Number(viewData.totalIncome) || 0;
-    var inv = Number(viewData.totalInvest) || 0;
-    var exp = Number(viewData.totalExpenses) || 0;
-    var trueSaved = inc - exp;
-    var cashSurplus = inc - exp - inv;
-    var savingsRate = inc > 0 ? Math.round((trueSaved / inc) * 100) : 0;
-    var investRate = inc > 0 ? Math.round((inv / inc) * 100) : 0;
-    var cashSurplusRate = inc > 0 ? Math.round((cashSurplus / inc) * 100) : 0;
-    var avgMonthlySave = viewRows.length > 0 ? Math.round(trueSaved / viewRows.length) : 0;
-
-    // 3. Runway (months of expenses covered by balance)
-    var hasCurRow = currentMonthIdx >= 0 && allRows[currentMonthIdx];
-    var refBalance = hasCurRow ? allRows[currentMonthIdx].endBalance : (Number(viewData.endBalance) || 0);
-    var refBalanceLabel = hasCurRow
-      ? ('לפי יתרת ' + (allRows[currentMonthIdx].month || 'החודש'))
-      : 'לפי יתרת סוף התקופה';
-
-    var burnOngoing = (actualRows.length > 0 && avgActualOngoing > 0) ? avgActualOngoing : avgPlannedOngoing;
-    var burnSourceLabel = (actualRows.length > 0 && avgActualOngoing > 0) ? 'לפי ביצוע בפועל' : 'לפי תכנון שוטפות';
-    var avgSpecial = viewRows.length > 0 ? Math.round((Number(viewData.totalSpecial) || 0) / viewRows.length) : 0;
-    var fullBurn = burnOngoing + avgSpecial;
-
-    var runwayMonths = (burnOngoing > 0 && refBalance > 0) ? (refBalance / burnOngoing) : 0;
-    var fullRunwayMonths = (fullBurn > 0 && refBalance > 0) ? (refBalance / fullBurn) : 0;
-
-    return {
-      actualCount: actualRows.length,
-      bankClosedCount: bankClosedRows.length,
-      avgActualOngoing: avgActualOngoing,
-      avgPlannedOngoing: avgPlannedOngoing,
-      avgPlanDelta: avgPlanDelta,
-      plannedDeltaCount: plannedDeltaRows.length,
-      avgCc: avgCc,
-      closestPresetIdx: closestPresetIdx,
-      closestPreset: closestPreset,
-      presetDiff: presetDiff,
-      eligibleFutureCount: eligibleFutureRows.length,
-      savingsRate: savingsRate,
-      investRate: investRate,
-      cashSurplusRate: cashSurplusRate,
-      cashSurplus: cashSurplus,
-      trueSaved: trueSaved,
-      avgMonthlySave: avgMonthlySave,
-      hasIncome: inc > 0,
-      refBalance: refBalance,
-      refBalanceLabel: refBalanceLabel,
-      burnOngoing: burnOngoing,
-      burnSourceLabel: burnSourceLabel,
-      fullBurn: fullBurn,
-      runwayMonths: runwayMonths,
-      fullRunwayMonths: fullRunwayMonths,
-      safetyCushion: Math.max(0, Number(safetyCushion) || 0)
-    };
-  }
-
+  // ==================== HELPERS ====================
   function formatMonths(val) {
     if (!isFinite(val) || val <= 0) return '0';
     if (val >= 24) return '24+';
@@ -140,6 +12,479 @@
     return rounded % 1 === 0 ? String(rounded) : rounded.toFixed(1);
   }
 
+  function normalizeItemLabel(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/[0-9₪.,\-–—:()]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function monthsToTarget(startVal, monthlyContrib, annualReturnPct, targetVal) {
+    if (startVal >= targetVal) return 0;
+    if (monthlyContrib <= 0 && annualReturnPct <= 0) return null;
+    var monthlyRate = Math.pow(1 + (Number(annualReturnPct) || 0) / 100, 1 / 12) - 1;
+    var val = Math.max(0, startVal);
+    for (var m = 1; m <= 600; m++) {
+      val = (val + monthlyContrib) * (1 + monthlyRate);
+      if (val >= targetVal) return m;
+    }
+    return null;
+  }
+
+  function futureValueAfterMonths(monthlyContrib, annualReturnPct, months) {
+    var monthlyRate = Math.pow(1 + (Number(annualReturnPct) || 0) / 100, 1 / 12) - 1;
+    var val = 0;
+    for (var m = 0; m < months; m++) {
+      val = (val + monthlyContrib) * (1 + monthlyRate);
+    }
+    return Math.round(val);
+  }
+
+  function formatDurationHebrew(months) {
+    if (months == null) return '—';
+    if (months <= 0) return 'הושג';
+    if (months < 12) return months === 1 ? 'חודש אחד' : (months + ' חודשים');
+    var yrs = Math.floor(months / 12);
+    var rem = months % 12;
+    var yrTxt = yrs === 1 ? 'שנה' : (yrs === 2 ? 'שנתיים' : (yrs + ' שנים'));
+    if (rem === 0) return yrTxt;
+    return yrTxt + ' ו-' + (rem === 1 ? 'חודש' : (rem + ' חודשים'));
+  }
+
+  // ==================== INSIGHTS COMPUTATION ENGINE ====================
+  function computeAllInsights(fullData, viewData, currentMonthIdx, safetyCushion) {
+    var allRows = (fullData && fullData.rows) || [];
+    var viewRows = (viewData && viewData.rows) || [];
+    var cushion = Math.max(0, Number(safetyCushion) || 0);
+    var futureRows = (currentMonthIdx >= 0 && currentMonthIdx < allRows.length)
+      ? allRows.slice(currentMonthIdx)
+      : viewRows.slice();
+    if (!futureRows.length) futureRows = allRows.slice();
+
+    var actualRows = allRows.filter(function (r) { return !!(r.bankCloseMeta || r.locked); });
+    var avgActualOngoing = 0;
+    if (actualRows.length > 0) {
+      var sumAct = 0;
+      actualRows.forEach(function (r) { sumAct += Number(r.ongoing) || 0; });
+      avgActualOngoing = Math.round(sumAct / actualRows.length);
+    }
+    var avgPlannedOngoing = viewRows.length > 0
+      ? Math.round((Number(viewData.totalOngoing) || 0) / viewRows.length)
+      : 0;
+    var avgSpecial = viewRows.length > 0
+      ? Math.round((Number(viewData.totalSpecial) || 0) / viewRows.length)
+      : 0;
+    var avgIncome = viewRows.length > 0
+      ? Math.round((Number(viewData.totalIncome) || 0) / viewRows.length)
+      : 0;
+
+    // ---------------------------------------------------------
+    // 0. חודשי ביטחון (Clear, plain-Hebrew Runway)
+    // ---------------------------------------------------------
+    var hasCurRow = currentMonthIdx >= 0 && allRows[currentMonthIdx];
+    var refBalance = hasCurRow ? allRows[currentMonthIdx].endBalance : (Number(viewData.endBalance) || 0);
+    var refBalanceMonth = hasCurRow ? (allRows[currentMonthIdx].month || 'החודש') : 'סוף התקופה';
+    var burnOngoing = (actualRows.length > 0 && avgActualOngoing > 0) ? avgActualOngoing : avgPlannedOngoing;
+    var burnSource = (actualRows.length > 0 && avgActualOngoing > 0)
+      ? ('ממוצע שוטפות בפועל מ-' + actualRows.length + ' חודשים סגורים')
+      : 'ממוצע שוטפות מתוכנן';
+    var fullBurn = burnOngoing + avgSpecial;
+    var runwayOngoing = (burnOngoing > 0 && refBalance > 0) ? (refBalance / burnOngoing) : 0;
+    var runwayFull = (fullBurn > 0 && refBalance > 0) ? (refBalance / fullBurn) : 0;
+
+    var securityMonths = {
+      refBalance: refBalance,
+      refBalanceMonth: refBalanceMonth,
+      burnOngoing: burnOngoing,
+      burnSource: burnSource,
+      fullBurn: fullBurn,
+      avgSpecial: avgSpecial,
+      runwayOngoing: runwayOngoing,
+      runwayFull: runwayFull,
+      cushion: cushion
+    };
+
+    // ---------------------------------------------------------
+    // 1. Safe-to-Spend ("כמה מותר לי להוציא עכשיו?")
+    // ---------------------------------------------------------
+    var minFutureRow = futureRows.length ? futureRows[0] : null;
+    futureRows.forEach(function (r) {
+      if (!minFutureRow || r.endBalance < minFutureRow.endBalance) minFutureRow = r;
+    });
+    var minFutureBal = minFutureRow ? minFutureRow.endBalance : 0;
+    var safeToSpendVal = Math.round(minFutureBal - cushion);
+    var safeToSpend = {
+      hasData: !!minFutureRow,
+      amount: safeToSpendVal,
+      minRow: minFutureRow,
+      minBalance: minFutureBal,
+      cushion: cushion
+    };
+
+    // ---------------------------------------------------------
+    // 2. Stress Month ("חודש הלחץ" + המלצת פתרון)
+    // ---------------------------------------------------------
+    var stressRow = null;
+    futureRows.forEach(function (r) {
+      if (!stressRow) {
+        stressRow = r;
+        return;
+      }
+      var rRisk = (r.endBalance < cushion ? (cushion - r.endBalance) * 2 : 0) + (r.net < 0 ? Math.abs(r.net) : 0);
+      var sRisk = (stressRow.endBalance < cushion ? (cushion - stressRow.endBalance) * 2 : 0) + (stressRow.net < 0 ? Math.abs(stressRow.net) : 0);
+      if (rRisk > sRisk || (rRisk === sRisk && r.net < stressRow.net)) {
+        stressRow = r;
+      }
+    });
+
+    var stressDrivers = [];
+    var stressSuggestion = null;
+    if (stressRow) {
+      if (stressRow.special > 0) {
+        var topSpecItem = null;
+        (stressRow.specialItems || []).forEach(function (it) {
+          if (!topSpecItem || (Number(it.amount) || 0) > (Number(topSpecItem.amount) || 0)) topSpecItem = it;
+        });
+        var specLbl = (topSpecItem && topSpecItem.label)
+          ? ('מיוחדות (' + topSpecItem.label + ' ועוד): ' + A.fmt(stressRow.special))
+          : ('הוצאות מיוחדות: ' + A.fmt(stressRow.special));
+        stressDrivers.push({ val: stressRow.special, text: specLbl });
+      }
+      if (stressRow.loanGiven > 0) {
+        stressDrivers.push({ val: stressRow.loanGiven, text: 'הלוואה יוצאת: ' + A.fmt(stressRow.loanGiven) });
+      }
+      if (stressRow.invest > 0 && stressRow.net < 0) {
+        stressDrivers.push({ val: stressRow.invest, text: 'השקעה (' + stressRow.investPct + '%): ' + A.fmt(stressRow.invest) });
+      }
+      if (avgIncome > 0 && stressRow.income < avgIncome * 0.85) {
+        stressDrivers.push({ val: avgIncome - stressRow.income, text: 'הכנסה נמוכה מהממוצע ב-' + A.fmt(avgIncome - stressRow.income) });
+      }
+      stressDrivers.sort(function (a, b) { return b.val - a.val; });
+
+      var isUnderPressure = stressRow.net < 0 || stressRow.endBalance < cushion;
+      if (isUnderPressure && !stressRow.locked && stressRow.invest > 0 && stressRow.income > 0) {
+        var needed = stressRow.endBalance < cushion
+          ? Math.max(cushion - stressRow.endBalance, stressRow.net < 0 ? Math.abs(stressRow.net) : 0)
+          : Math.abs(stressRow.net);
+        var maxFreed = stressRow.invest;
+        var targetInvest = Math.max(0, stressRow.invest - needed);
+        var rawTargetPct = Math.floor(((targetInvest / stressRow.income) * 100) / 5) * 5;
+        var suggestedPct = Math.max(0, Math.min(stressRow.investPct - 5, rawTargetPct));
+        if (suggestedPct < stressRow.investPct) {
+          var newInv = Math.round(stressRow.income * (suggestedPct / 100));
+          var freed = Math.max(0, stressRow.invest - newInv);
+          if (freed > 0) {
+            stressSuggestion = {
+              rowIdx: stressRow.origIdx,
+              month: stressRow.month || 'החודש',
+              fromPct: stressRow.investPct,
+              toPct: suggestedPct,
+              freed: freed,
+              coversFully: freed >= needed && maxFreed > 0
+            };
+          }
+        }
+      }
+    }
+    var stressMonth = {
+      row: stressRow,
+      isUnderPressure: !!(stressRow && (stressRow.net < 0 || stressRow.endBalance < cushion)),
+      drivers: stressDrivers.slice(0, 2),
+      suggestion: stressSuggestion
+    };
+
+    // ---------------------------------------------------------
+    // 3. Lifestyle Creep (זחילת הוצאות שוטפות)
+    // ---------------------------------------------------------
+    var creepSourceRows = actualRows.length >= 2 ? actualRows : allRows;
+    var creepIsActual = actualRows.length >= 2;
+    var creep = { hasData: false };
+    if (creepSourceRows.length >= 2) {
+      var win = Math.min(3, Math.floor(creepSourceRows.length / 2));
+      var recentSlice = creepSourceRows.slice(creepSourceRows.length - win);
+      var earlierSlice = creepSourceRows.slice(Math.max(0, creepSourceRows.length - win * 2), creepSourceRows.length - win);
+      var sumRec = 0, sumEar = 0;
+      recentSlice.forEach(function (r) { sumRec += Number(r.ongoing) || 0; });
+      earlierSlice.forEach(function (r) { sumEar += Number(r.ongoing) || 0; });
+      var recAvg = Math.round(sumRec / recentSlice.length);
+      var earAvg = Math.round(sumEar / earlierSlice.length);
+      var delta = recAvg - earAvg;
+      var pct = earAvg > 0 ? Math.round((delta / earAvg) * 100) : 0;
+      creep = {
+        hasData: true,
+        isActual: creepIsActual,
+        windowSize: win,
+        earlyAvg: earAvg,
+        recentAvg: recAvg,
+        delta: delta,
+        pct: pct
+      };
+    }
+
+    // ---------------------------------------------------------
+    // 4. Credit Card vs Debit Split (מתוך סגירת חודש)
+    // ---------------------------------------------------------
+    var ccClosed = allRows.filter(function (r) {
+      return r.bankCloseMeta && typeof r.bankCloseMeta === 'object' &&
+        (Number(r.bankCloseMeta.pendingCc) > 0 || Number(r.bankCloseMeta.actualTotalExpenses) > 0);
+    });
+    var ccSplit = { hasData: false };
+    if (ccClosed.length > 0) {
+      var totalCc = 0, totalDebit = 0;
+      var perMonth = ccClosed.map(function (r) {
+        var meta = r.bankCloseMeta;
+        var cc = Math.max(0, Number(meta.pendingCc) || 0);
+        var tot = Number(meta.actualTotalExpenses);
+        if (!isFinite(tot) || tot <= 0) tot = (Number(r.ongoing) || 0) + (Number(r.special) || 0);
+        var deb = Math.max(0, tot - cc);
+        totalCc += cc;
+        totalDebit += deb;
+        return { row: r, cc: cc, debit: deb, total: cc + deb };
+      });
+      var grand = totalCc + totalDebit;
+      var ccPct = grand > 0 ? Math.round((totalCc / grand) * 100) : 0;
+      var debPct = grand > 0 ? (100 - ccPct) : 0;
+      var avgCc = Math.round(totalCc / perMonth.length);
+      var avgDebit = Math.round(totalDebit / perMonth.length);
+
+      var debitSpikeRow = null;
+      var debitSpikePct = 0;
+      if (perMonth.length >= 2) {
+        var latest = perMonth[perMonth.length - 1];
+        var priorSum = 0;
+        for (var p = 0; p < perMonth.length - 1; p++) priorSum += perMonth[p].debit;
+        var priorAvg = priorSum / (perMonth.length - 1);
+        if (priorAvg > 0 && latest.debit >= priorAvg * 1.25 && (latest.debit - priorAvg) >= 250) {
+          debitSpikeRow = latest;
+          debitSpikePct = Math.round(((latest.debit - priorAvg) / priorAvg) * 100);
+        }
+      } else if (perMonth.length === 1 && perMonth[0].total > 0 && debPct >= 45 && perMonth[0].debit >= 500) {
+        debitSpikeRow = perMonth[0];
+      }
+
+      ccSplit = {
+        hasData: grand > 0,
+        count: perMonth.length,
+        ccPct: ccPct,
+        debPct: debPct,
+        avgCc: avgCc,
+        avgDebit: avgDebit,
+        debitSpikeRow: debitSpikeRow,
+        debitSpikePct: debitSpikePct
+      };
+    }
+
+    // ---------------------------------------------------------
+    // 5. Silent Leak (דליפה שקטה מפערים ידניים)
+    // ---------------------------------------------------------
+    var negGapRows = [];
+    var posGapRows = [];
+    var totalLeak = 0;
+    var totalSurplusGap = 0;
+    allRows.forEach(function (r) {
+      if (!r.isManualEndBalance || !r.manualGap) return;
+      if (r.manualGap < 0) {
+        negGapRows.push(r);
+        totalLeak += Math.abs(r.manualGap);
+      } else if (r.manualGap > 0) {
+        posGapRows.push(r);
+        totalSurplusGap += r.manualGap;
+      }
+    });
+    var avgLeak = negGapRows.length ? Math.round(totalLeak / negGapRows.length) : 0;
+    var silentLeak = {
+      negCount: negGapRows.length,
+      posCount: posGapRows.length,
+      totalLeak: totalLeak,
+      totalSurplusGap: totalSurplusGap,
+      avgLeak: avgLeak,
+      annualizedLeak: avgLeak * 12,
+      negRows: negGapRows
+    };
+
+    // ---------------------------------------------------------
+    // 6. Top Special Expenses & Secondary Income (תתי-פריטים)
+    // ---------------------------------------------------------
+    var specMap = {};
+    var specItemCount = 0;
+    viewRows.forEach(function (r) {
+      var items = r.specialItems || [];
+      if (items.length > 0) {
+        items.forEach(function (it) {
+          var amt = Math.max(0, Number(it && it.amount) || 0);
+          if (amt <= 0) return;
+          var lbl = normalizeItemLabel(it.label) || 'פריט ללא שם';
+          specMap[lbl] = (specMap[lbl] || 0) + amt;
+          specItemCount++;
+        });
+      } else if (r.special > 0 && r.specialComment && r.specialComment.trim().length <= 28) {
+        var cLbl = normalizeItemLabel(r.specialComment);
+        if (cLbl) {
+          specMap[cLbl] = (specMap[cLbl] || 0) + r.special;
+          specItemCount++;
+        }
+      }
+    });
+    var topSpecials = Object.keys(specMap).map(function (k) {
+      return {
+        label: k,
+        amount: Math.round(specMap[k]),
+        pct: viewData.totalSpecial > 0 ? Math.round((specMap[k] / viewData.totalSpecial) * 100) : 0
+      };
+    }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, 3);
+
+    var incMap = {};
+    viewRows.forEach(function (r) {
+      var items = r.incomeItems || [];
+      items.forEach(function (it) {
+        var amt = Math.max(0, Number(it && it.amount) || 0);
+        if (amt <= 0) return;
+        var lbl = normalizeItemLabel(it.label) || 'הכנסה';
+        incMap[lbl] = (incMap[lbl] || 0) + amt;
+      });
+    });
+    var incSources = Object.keys(incMap).map(function (k) {
+      return { label: k, amount: Math.round(incMap[k]) };
+    }).sort(function (a, b) { return b.amount - a.amount; });
+    var sideIncomeTotal = 0;
+    var sideIncomePct = 0;
+    if (incSources.length >= 2) {
+      for (var si = 1; si < incSources.length; si++) sideIncomeTotal += incSources[si].amount;
+      var totalItemizedInc = incSources[0].amount + sideIncomeTotal;
+      sideIncomePct = totalItemizedInc > 0 ? Math.round((sideIncomeTotal / totalItemizedInc) * 100) : 0;
+    }
+
+    var itemBreakdown = {
+      topSpecials: topSpecials,
+      specItemCount: specItemCount,
+      primaryIncome: incSources[0] || null,
+      sideIncomeTotal: sideIncomeTotal,
+      sideIncomePct: sideIncomePct,
+      hasSideIncome: incSources.length >= 2 && sideIncomeTotal > 0
+    };
+
+    // ---------------------------------------------------------
+    // 7. Loan Exposure & Overdue Collection Reminder
+    // ---------------------------------------------------------
+    var loans = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Loans) || [];
+    var rowIdxById = {};
+    allRows.forEach(function (r) { if (r.id) rowIdxById[r.id] = r.origIdx; });
+    var openLent = 0, openBorrowed = 0;
+    var overdueLoans = [];
+    loans.forEach(function (loan, loanIdx) {
+      if (loan.repaid) return;
+      var amt = Math.max(0, Number(loan.amount) || 0);
+      if (amt <= 0) return;
+      if (loan.direction === 'borrowed') {
+        openBorrowed += amt;
+        return;
+      }
+      openLent += amt;
+      if (currentMonthIdx >= 0 && loan.returnMonthId) {
+        var sched = A.getLoanInstallmentSchedule(loan, S.appPayload.mainData.v2Rows);
+        var lastPart = sched.parts.length ? sched.parts[sched.parts.length - 1] : null;
+        var lastIdx = lastPart && rowIdxById[lastPart.rowId] != null
+          ? rowIdxById[lastPart.rowId]
+          : (rowIdxById[loan.returnMonthId] != null ? rowIdxById[loan.returnMonthId] : -1);
+        if (lastIdx >= 0 && lastIdx < currentMonthIdx) {
+          overdueLoans.push({
+            loanIdx: loanIdx,
+            name: (loan.note && loan.note.trim()) ? loan.note.trim() : 'הלוואה ללא שם',
+            amount: amt,
+            dueMonth: (lastPart && lastPart.month) || (allRows[lastIdx] && allRows[lastIdx].month) || ''
+          });
+        }
+      }
+    });
+    var liquidDenom = Math.max(0, refBalance) + openLent;
+    var exposurePct = liquidDenom > 0 ? Math.round((openLent / liquidDenom) * 100) : 0;
+    var loanInsights = {
+      openLent: openLent,
+      openBorrowed: openBorrowed,
+      netLoans: openLent - openBorrowed,
+      exposurePct: exposurePct,
+      overdueLoans: overdueLoans
+    };
+
+    // ---------------------------------------------------------
+    // 8. Next Milestone & +5% Investment Boost
+    // ---------------------------------------------------------
+    var simReturn = Number(S.appPayload && S.appPayload.simulatorData && S.appPayload.simulatorData.annualReturn);
+    if (!isFinite(simReturn) || simReturn < 0) simReturn = 7;
+    var avgMonthlyInvest = viewRows.length > 0
+      ? Math.round((Number(viewData.totalInvest) || 0) / viewRows.length)
+      : 0;
+    var currentInvested = Math.max(0, Number(fullData.totalInvest) || 0);
+    var milestones = [10000, 25000, 50000, 75000, 100000, 150000, 200000, 250000, 350000, 500000, 750000, 1000000];
+    var nextTarget = milestones[milestones.length - 1];
+    for (var mi = 0; mi < milestones.length; mi++) {
+      if (milestones[mi] > currentInvested + 2000) {
+        nextTarget = milestones[mi];
+        break;
+      }
+    }
+    var boostAdd = avgIncome > 0 ? Math.max(100, Math.round(avgIncome * 0.05)) : 300;
+    var baseMonths = monthsToTarget(currentInvested, avgMonthlyInvest, simReturn, nextTarget);
+    var boostedMonths = monthsToTarget(currentInvested, avgMonthlyInvest + boostAdd, simReturn, nextTarget);
+    var monthsSaved = (baseMonths != null && boostedMonths != null) ? Math.max(0, baseMonths - boostedMonths) : 0;
+    var extraIn5Y = futureValueAfterMonths(boostAdd, simReturn, 60);
+
+    var milestone = {
+      hasData: avgMonthlyInvest > 0 || avgIncome > 0,
+      currentInvested: currentInvested,
+      avgMonthlyInvest: avgMonthlyInvest,
+      simReturn: simReturn,
+      nextTarget: nextTarget,
+      baseMonths: baseMonths,
+      boostAdd: boostAdd,
+      boostedMonths: boostedMonths,
+      monthsSaved: monthsSaved,
+      extraIn5Y: extraIn5Y
+    };
+
+    // ---------------------------------------------------------
+    // 9. Unscheduled Items Stress Test (מבחן עמידות לפריטים ללא תאריך)
+    // ---------------------------------------------------------
+    var gnItems = (S.appPayload && S.appPayload.generalNotes && S.appPayload.generalNotes.items) || [];
+    var gnInc = 0, gnExp = 0, gnIncCnt = 0, gnExpCnt = 0;
+    gnItems.forEach(function (it) {
+      var amt = Math.max(0, Math.round(Number(it && it.amount) || 0));
+      if (amt <= 0) return;
+      if (it.kind === 'income') { gnInc += amt; gnIncCnt++; }
+      else if (it.kind === 'expense') { gnExp += amt; gnExpCnt++; }
+    });
+    var gnNetAfter = Math.round(minFutureBal + gnInc - gnExp);
+    var gnWorstAfter = Math.round(minFutureBal - gnExp);
+    var unscheduledTest = {
+      hasData: gnExpCnt > 0 || gnIncCnt > 0,
+      pendingInc: gnInc,
+      pendingExp: gnExp,
+      incCount: gnIncCnt,
+      expCount: gnExpCnt,
+      netAfter: gnNetAfter,
+      worstAfter: gnWorstAfter,
+      cushion: cushion,
+      netBreaksCushion: gnNetAfter < cushion,
+      worstBreaksCushion: gnWorstAfter < cushion,
+      worstNegative: gnWorstAfter < 0
+    };
+
+    return {
+      securityMonths: securityMonths,
+      safeToSpend: safeToSpend,
+      stressMonth: stressMonth,
+      creep: creep,
+      ccSplit: ccSplit,
+      silentLeak: silentLeak,
+      itemBreakdown: itemBreakdown,
+      loanInsights: loanInsights,
+      milestone: milestone,
+      unscheduledTest: unscheduledTest
+    };
+  }
+
+  // ==================== RENDERING ====================
   function renderMainInsights(fullData, viewData, currentMonthIdx, safetyCushion) {
     var body = document.getElementById('mainInsightsBody');
     var toggleBtn = document.getElementById('toggleMainInsightsBtn');
@@ -151,161 +496,418 @@
     body.classList.toggle('hidden', collapsed);
     toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
 
-    var ins = computeInsightsModel(fullData, viewData, currentMonthIdx, safetyCushion);
+    var ins = computeAllInsights(fullData, viewData, currentMonthIdx, safetyCushion);
 
-    // Header summary pills (always visible, great when collapsed)
-    var pills = [];
-    if (ins.actualCount > 0) {
-      pills.push('<span class="note-tag num">שוטפות בפועל: ' + A.fmt(ins.avgActualOngoing) + '/ח׳</span>');
+    // Header summary pills
+    var headerPills = [];
+    if (ins.securityMonths.burnOngoing > 0) {
+      headerPills.push('<span class="note-tag num">🛡️ ' + formatMonths(ins.securityMonths.runwayOngoing) + ' חודשי ביטחון</span>');
     }
-    if (ins.hasIncome) {
-      var srCol = ins.savingsRate >= 20 ? 'var(--net-pos)' : (ins.savingsRate > 0 ? 'var(--c-loan-out)' : 'var(--error)');
-      pills.push('<span class="note-tag num" style="color:' + srCol + ';">חיסכון: ' + ins.savingsRate + '%</span>');
+    if (ins.safeToSpend.hasData) {
+      var stCol = ins.safeToSpend.amount > 0 ? 'var(--net-pos)' : 'var(--error)';
+      headerPills.push('<span class="note-tag num" style="color:' + stCol + ';">🎯 פנוי להוצאה: ' + A.fmt(Math.max(0, ins.safeToSpend.amount)) + '</span>');
     }
-    if (ins.burnOngoing > 0) {
-      pills.push('<span class="note-tag num">🛡️ ' + formatMonths(ins.runwayMonths) + ' חודשי ביטחון</span>');
+    var alertCount = 0;
+    if (ins.loanInsights.overdueLoans.length > 0) alertCount++;
+    if (ins.unscheduledTest.hasData && ins.unscheduledTest.worstBreaksCushion) alertCount++;
+    if (ins.silentLeak.negCount > 0) alertCount++;
+    if (ins.creep.hasData && ins.creep.pct >= 8) alertCount++;
+    if (alertCount > 0) {
+      headerPills.push('<span class="note-tag" style="color:var(--error);border-color:var(--error);">⚠️ ' + alertCount + (alertCount === 1 ? ' נקודה לתשומת לב' : ' נקודות לתשומת לב') + '</span>');
     }
-    summaryEl.innerHTML = pills.join('');
+    summaryEl.innerHTML = headerPills.join('');
 
-    // ---- TILE 1: Planned vs Actual Ongoing ----
-    var pvaHtml = '';
-    if (ins.actualCount > 0) {
-      var diffCls = ins.presetDiff > 50 ? 'is-bad' : (ins.presetDiff < -50 ? 'is-good' : 'is-neutral');
-      var diffBadgeText = Math.abs(ins.presetDiff) <= 50
-        ? ('✓ תואם מפתח "' + A.esc(ins.closestPreset.label) + '"')
-        : (ins.presetDiff > 0
-            ? ('+' + A.fmt(ins.presetDiff) + ' מעל "' + A.esc(ins.closestPreset.label) + '"')
-            : (A.fmt(Math.abs(ins.presetDiff)) + ' מתחת ל-"' + A.esc(ins.closestPreset.label) + '"'));
+    // ==================== HERO ROW (3 CORE CARDS) ====================
+    // HERO 1: חודשי ביטחון (Crystal-clear version)
+    var sm = ins.securityMonths;
+    var smCls = sm.runwayOngoing >= 3 ? 'is-good' : (sm.runwayOngoing >= 1 ? 'is-warn' : 'is-bad');
+    var smBadge = sm.burnOngoing <= 0
+      ? 'ללא הוצאות שוטפות'
+      : (sm.runwayOngoing >= 6 ? '🛡️ כרית מלאה (6+ ח׳)' : (sm.runwayOngoing >= 3 ? '✅ טווח בריא (3–6 ח׳)' : (sm.runwayOngoing >= 1 ? '⚠️ גבולי (1–3 ח׳)' : '🔴 מתחת לחודש')));
+    var smColor = sm.runwayOngoing >= 3 ? 'var(--net-pos)' : (sm.runwayOngoing >= 1 ? 'var(--c-loan-out)' : 'var(--error)');
+    var smBarW = Math.max(0, Math.min(100, Math.round((sm.runwayOngoing / 6) * 100)));
 
-      var pvaChips = [
-        '<span class="kpi-chip num">מבוסס על ' + ins.actualCount + (ins.actualCount === 1 ? ' חודש סגור' : ' חודשים סגורים') + '</span>',
-        '<span class="kpi-chip num">מפתח "' + A.esc(ins.closestPreset.label) + '": ' + A.fmt(ins.closestPreset.amount) + '</span>'
-      ];
-      if (ins.avgPlanDelta !== null) {
-        var pdCol = ins.avgPlanDelta <= 0 ? 'var(--net-pos)' : 'var(--error)';
-        var pdLabel = ins.avgPlanDelta === 0
-          ? 'מול התכנון בסגירה: בול ✓'
-          : ('מול התכנון בסגירה: ' + A.fmtSigned(ins.avgPlanDelta) + '/ח׳');
-        pvaChips.push('<span class="kpi-chip num" style="color:' + pdCol + ';">' + pdLabel + '</span>');
-      }
-      if (ins.avgCc > 0) {
-        pvaChips.push('<span class="kpi-chip num">💳 ממוצע אשראי: ' + A.fmt(ins.avgCc) + '</span>');
-      }
+    var smFormulaHtml = sm.burnOngoing > 0
+      ? '<div class="insight-formula num">יתרת ' + A.esc(sm.refBalanceMonth) + ' (<bdi dir="ltr">' + A.fmt(sm.refBalance) + '</bdi>) ÷ שוטפות (' + A.fmt(sm.burnOngoing) + '/ח׳) = <strong>' + formatMonths(sm.runwayOngoing) + ' חודשים</strong></div>'
+      : '';
+    var smChips = [
+      '<span class="kpi-chip">' + A.esc(sm.burnSource) + '</span>'
+    ];
+    if (sm.avgSpecial > 0 && sm.fullBurn > sm.burnOngoing) {
+      smChips.push('<span class="kpi-chip num">כולל מיוחדות (' + A.fmt(sm.fullBurn) + '/ח׳): <strong>' + formatMonths(sm.runwayFull) + ' ח׳</strong></span>');
+    }
+    if (sm.cushion > 0) {
+      var aboveC = Math.round(sm.refBalance - sm.cushion);
+      smChips.push('<span class="kpi-chip num" style="color:' + (aboveC >= 0 ? 'var(--net-pos)' : 'var(--error)') + ';">מול כרית (' + A.fmt(sm.cushion) + '): ' + A.fmtSigned(aboveC) + '</span>');
+    }
 
-      var actionBtns = [];
-      if (Math.abs(ins.presetDiff) >= 50 && ins.avgActualOngoing > 0) {
-        actionBtns.push(
-          '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-update-preset="' + ins.closestPresetIdx + '" data-insight-amt="' + ins.avgActualOngoing + '">' +
-            'עדכן מפתח "' + A.esc(ins.closestPreset.label) + '" ל-' + A.fmt(ins.avgActualOngoing) +
-          '</button>'
-        );
-      }
-      if (ins.eligibleFutureCount > 0 && ins.avgActualOngoing > 0) {
-        actionBtns.push(
-          '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-apply-future="' + ins.avgActualOngoing + '">' +
-            'החל על ' + ins.eligibleFutureCount + ' חודשים פתוחים' +
-          '</button>'
-        );
-      }
+    var heroSecurityHtml =
+      '<div class="insight-tile insight-hero-tile">' +
+        '<div class="insight-tile-top">' +
+          '<span class="insight-tile-title">🛡️ חודשי ביטחון</span>' +
+          '<span class="insight-pill ' + smCls + '">' + smBadge + '</span>' +
+        '</div>' +
+        '<div class="insight-explain">אם מחר ההכנסות נעצרות — כמה חודשים הכסף שלך בעו״ש יחזיק אותך בלי להסתמך על הכנסה חדשה.</div>' +
+        '<div class="insight-big-val num" style="color:' + smColor + ';">' + (sm.burnOngoing > 0 ? (formatMonths(sm.runwayOngoing) + ' חודשים') : '—') +
+          '<span class="insight-unit">של מחיה שוטפת</span>' +
+        '</div>' +
+        '<div class="insight-bar-track" title="יעד מומלץ לכרית מלאה: 6 חודשי מחיה">' +
+          '<div class="insight-bar-seg" style="width:' + smBarW + '%;background:' + smColor + ';"></div>' +
+        '</div>' +
+        smFormulaHtml +
+        '<div class="kpi-sub-chips">' + smChips.join('') + '</div>' +
+      '</div>';
 
-      pvaHtml =
-        '<div class="insight-tile">' +
+    // HERO 2: כמה מותר לי להוציא עכשיו? (Safe-to-Spend)
+    var sts = ins.safeToSpend;
+    var stsCls = sts.amount > 1000 ? 'is-good' : (sts.amount >= 0 ? 'is-warn' : 'is-bad');
+    var stsColor = sts.amount > 0 ? 'var(--net-pos)' : 'var(--error)';
+    var stsBadge = !sts.hasData
+      ? 'אין נתונים'
+      : (sts.amount > 0 ? '✓ פנוי ללא פגיעה בכרית' : '🔴 מתחת ליעד הביטחון');
+    var stsExplain = sts.cushion > 0
+      ? ('כמה כסף חופשי לגמרי יש לך להוצאה או השקעה חד-פעמית בלי לרדת מתחת לכרית (' + A.fmt(sts.cushion) + ') באף חודש קדימה.')
+      : 'כמה כסף חופשי לגמרי יש לך להוצאה חד-פעמית בלי להיכנס למינוס באף חודש קדימה (מומלץ להגדיר כרית ביטחון).';
+    var stsChips = [];
+    if (sts.minRow) {
+      stsChips.push(
+        '<button type="button" class="kpi-chip kpi-chip-btn num" data-insight-jump-row="' + sts.minRow.origIdx + '" title="לחץ לקפיצה לחודש השפל">נקודת השפל: ' + A.esc(sts.minRow.month) + ' (<bdi dir="ltr">' + A.fmt(sts.minBalance) + '</bdi>) ↗</button>'
+      );
+      if (sts.cushion > 0) {
+        stsChips.push('<span class="kpi-chip num">כרית שמורה: ' + A.fmt(sts.cushion) + '</span>');
+      }
+    }
+    var heroSafeHtml =
+      '<div class="insight-tile insight-hero-tile">' +
+        '<div class="insight-tile-top">' +
+          '<span class="insight-tile-title">🎯 כמה מותר לי להוציא עכשיו?</span>' +
+          '<span class="insight-pill ' + stsCls + '">' + stsBadge + '</span>' +
+        '</div>' +
+        '<div class="insight-explain">' + stsExplain + '</div>' +
+        '<div class="insight-big-val num" style="color:' + stsColor + ';">' +
+          (sts.hasData ? (sts.amount >= 0 ? A.fmt(sts.amount) : ('<bdi dir="ltr">-' + A.fmt(Math.abs(sts.amount)) + '</bdi>')) : '—') +
+          '<span class="insight-unit">' + (sts.amount >= 0 ? 'פנויים לחלוטין' : 'חסר לכרית הביטחון') + '</span>' +
+        '</div>' +
+        '<div class="kpi-sub-chips">' + stsChips.join('') + '</div>' +
+      '</div>';
+
+    // HERO 3: חודש הלחץ הקרוב והמלצת פתרון
+    var st = ins.stressMonth;
+    var heroStressHtml = '';
+    if (st.row) {
+      var stRow = st.row;
+      var stCls = stRow.endBalance < 0 ? 'is-bad' : (st.isUnderPressure ? 'is-warn' : 'is-good');
+      var stBadge = stRow.endBalance < 0
+        ? '🔴 סכנת מינוס'
+        : (st.isUnderPressure ? '⚠️ חודש צפוף' : '✅ כל החודשים חיוביים');
+      var driverLine = st.drivers.length
+        ? ('גורמים עיקריים: ' + st.drivers.map(function (d) { return d.text; }).join(' · '))
+        : 'החודש בעל התזרים הנמוך ביותר קדימה.';
+      var recHtml = '';
+      var recActionHtml = '';
+      if (st.suggestion) {
+        var sg = st.suggestion;
+        recHtml = '<div class="insight-tip-box">💡 <strong>המלצה:</strong> הורדה זמנית של ההשקעה ב<strong>' + A.esc(sg.month) + '</strong> מ-' + sg.fromPct + '% ל-' + sg.toPct + '% תשחרר <strong class="num">' + A.fmt(sg.freed) + '</strong>' + (sg.coversFully ? ' ותאזן את החודש.' : '.') + '</div>';
+        recActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-fix-invest="' + sg.rowIdx + '" data-insight-fix-pct="' + sg.toPct + '">התאם השקעה ב' + A.esc(sg.month) + ' ל-' + sg.toPct + '%</button>';
+      }
+      heroStressHtml =
+        '<div class="insight-tile insight-hero-tile">' +
           '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">📊 תכנון מול ביצוע (שוטפות)</span>' +
-            '<span class="insight-pill ' + diffCls + ' num">' + diffBadgeText + '</span>' +
+            '<span class="insight-tile-title">🚨 חודש הלחץ הקרוב</span>' +
+            '<span class="insight-pill ' + stCls + '">' + stBadge + '</span>' +
           '</div>' +
-          '<div class="insight-big-val num">' + A.fmt(ins.avgActualOngoing) + '<span class="insight-unit">/ח׳ בפועל</span></div>' +
-          '<div class="kpi-sub-chips">' + pvaChips.join('') + '</div>' +
-          (actionBtns.length ? '<div class="insight-actions-row">' + actionBtns.join('') + '</div>' : '') +
+          '<div class="insight-big-val">' + A.esc(stRow.month) +
+            '<span class="insight-unit num" style="color:' + (stRow.net >= 0 ? 'var(--net-pos)' : 'var(--error)') + ';">תזרים ' + A.fmtSigned(stRow.net) + '</span>' +
+          '</div>' +
+          '<div class="insight-explain">' + A.esc(driverLine) + '</div>' +
+          recHtml +
+          '<div class="insight-actions-row">' +
+            recActionHtml +
+            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-jump-row="' + stRow.origIdx + '">קפוץ ל' + A.esc(stRow.month) + ' ↗</button>' +
+          '</div>' +
         '</div>';
     } else {
-      pvaHtml =
+      heroStressHtml =
+        '<div class="insight-tile insight-hero-tile">' +
+          '<div class="insight-tile-top"><span class="insight-tile-title">🚨 חודש הלחץ הקרוב</span></div>' +
+          '<div class="insight-explain">הוסף חודשים לטבלה כדי לזהות מראש צווארי בקבוק תזרימיים.</div>' +
+        '</div>';
+    }
+
+    // ==================== EXTRA SMART INSIGHTS GRID (7 CARDS) ====================
+    var extraCards = [];
+
+    // 4. זחילת הוצאות (Lifestyle Creep)
+    var cr = ins.creep;
+    var crPriority = (cr.hasData && cr.pct >= 8) ? 1 : 3;
+    var crHtml = '';
+    if (cr.hasData) {
+      var crCls = cr.pct >= 5 ? 'is-bad' : (cr.pct <= -5 ? 'is-good' : 'is-neutral');
+      var crBadge = cr.pct >= 5 ? ('⚠️ עלייה של +' + cr.pct + '%') : (cr.pct <= -5 ? ('🎉 ירידה של ' + cr.pct + '%') : '✅ מגמה יציבה');
+      var crBody = cr.pct >= 5
+        ? ('ממוצע השוטפות עלה ב-<strong class="num">' + A.fmt(cr.delta) + '/ח׳</strong> בתקופה האחרונה.')
+        : (cr.pct <= -5
+            ? ('חסכת בממוצע <strong class="num">' + A.fmt(Math.abs(cr.delta)) + '/ח׳</strong> בשוטפות מול התקופה הקודמת.')
+            : 'ההוצאות השוטפות שלך נשארות עקביות ללא זחילה משמעותית.');
+      crHtml =
+        '<div class="insight-tile' + (cr.pct >= 8 ? ' is-alert' : '') + '">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">📈 מגמת שוטפות (זחילת הוצאות)</span>' +
+            '<span class="insight-pill ' + crCls + ' num">' + crBadge + '</span>' +
+          '</div>' +
+          '<div class="insight-explain">' + crBody + '</div>' +
+          '<div class="kpi-sub-chips">' +
+            '<span class="kpi-chip num">' + A.fmt(cr.earlyAvg) + ' ← ' + A.fmt(cr.recentAvg) + '/ח׳</span>' +
+            '<span class="kpi-chip">' + (cr.isActual ? 'לפי חודשים סגורים' : 'לפי תכנון בטבלה') + '</span>' +
+          '</div>' +
+        '</div>';
+    } else {
+      crHtml =
         '<div class="insight-tile">' +
           '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">📊 תכנון מול ביצוע (שוטפות)</span>' +
-            '<span class="insight-pill is-neutral">ממתין לסגירה ראשונה</span>' +
+            '<span class="insight-tile-title">📈 מגמת שוטפות (זחילת הוצאות)</span>' +
+            '<span class="insight-pill">נדרשים 2+ חודשים</span>' +
           '</div>' +
-          '<div class="insight-big-val num">' + A.fmt(ins.avgPlannedOngoing) + '<span class="insight-unit">/ח׳ מתוכנן</span></div>' +
-          '<div class="muted" style="font-size:12px;">סגור חודש דרך <strong>🏦 סגירת חודש</strong> (או נעל חודש שהסתיים) כדי להשוות ביצוע בפועל למפתחות השוטפות ולעדכן קדימה בלחיצה.</div>' +
+          '<div class="insight-explain">ברגע שיהיו 2 חודשים סגורים ומעלה, האתר יזהה אוטומטית אם השוטפות במגמת עלייה או ירידה.</div>' +
+        '</div>';
+    }
+    extraCards.push({ priority: crPriority, html: crHtml });
+
+    // 5. יחס אשראי מול דביט/עו״ש (מתוך סגירת חודש)
+    var cc = ins.ccSplit;
+    var ccPriority = (cc.hasData && cc.debitSpikeRow) ? 1 : 3;
+    var ccHtml = '';
+    if (cc.hasData) {
+      var ccBadge = cc.debitSpikeRow
+        ? (cc.debitSpikePct > 0 ? ('⚠️ קפיצת דביט +' + cc.debitSpikePct + '%') : '⚠️ חלק דביט גבוה')
+        : ('💳 ' + cc.ccPct + '% אשראי');
+      var ccCls = cc.debitSpikeRow ? 'is-warn' : 'is-neutral';
+      var spikeLine = cc.debitSpikeRow
+        ? '<div class="insight-tip-box">⚠️ ב<strong>' + A.esc(cc.debitSpikeRow.row.month) + '</strong> הוצאות הדביט/עו״ש הגיעו ל-<strong class="num">' + A.fmt(cc.debitSpikeRow.debit) + '</strong> (שם לרוב "נעלם" כסף בביט/מזומן).</div>'
+        : '<div class="insight-explain">חלוקת ההוצאות בפועל בין חיוב האשראי לבין משיכות, העברות וביט ישירות מהעו״ש.</div>';
+      ccHtml =
+        '<div class="insight-tile' + (cc.debitSpikeRow ? ' is-alert' : '') + '">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">💳 אשראי מול דביט/עו״ש</span>' +
+            '<span class="insight-pill ' + ccCls + ' num">' + ccBadge + '</span>' +
+          '</div>' +
+          '<div class="insight-bar-track" title="אשראי ' + cc.ccPct + '% · דביט/עו״ש ' + cc.debPct + '%">' +
+            '<div class="insight-bar-seg" style="width:' + cc.ccPct + '%;background:var(--primary);"></div>' +
+            '<div class="insight-bar-seg" style="width:' + cc.debPct + '%;background:var(--c-loan-out);"></div>' +
+          '</div>' +
+          spikeLine +
+          '<div class="kpi-sub-chips">' +
+            '<span class="kpi-chip num"><span class="dot" style="width:6px;height:6px;background:var(--primary);"></span> אשראי ' + cc.ccPct + '% (' + A.fmt(cc.avgCc) + '/ח׳)</span>' +
+            '<span class="kpi-chip num"><span class="dot" style="width:6px;height:6px;background:var(--c-loan-out);"></span> דביט ' + cc.debPct + '% (' + A.fmt(cc.avgDebit) + '/ח׳)</span>' +
+          '</div>' +
+        '</div>';
+    } else {
+      ccHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">💳 אשראי מול דביט/עו״ש</span>' +
+            '<span class="insight-pill">ממתין לסגירת חודש</span>' +
+          '</div>' +
+          '<div class="insight-explain">כשתזין חיוב אשראי ב-<strong>🏦 סגירת חודש</strong>, יוצג כאן היחס בין אשראי לדביט והתראות על קפיצות במזומן/ביט.</div>' +
           '<div class="insight-actions-row">' +
             '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-mc="1">🏦 פתח סגירת חודש</button>' +
           '</div>' +
         '</div>';
     }
+    extraCards.push({ priority: ccPriority, html: ccHtml });
 
-    // ---- TILE 2: True Savings Rate ----
-    var srCls = ins.savingsRate >= 20 ? 'is-good' : (ins.savingsRate > 0 ? 'is-warn' : 'is-bad');
-    var srBadge = !ins.hasIncome
-      ? 'אין הכנסות בטווח'
-      : (ins.savingsRate >= 40 ? '🔥 קצב מעולה' : (ins.savingsRate >= 20 ? '✅ קצב בריא' : (ins.savingsRate > 0 ? '⚠️ חיסכון נמוך' : '🔴 הוצאות מעל הכנסות')));
-    var srColor = !ins.hasIncome ? 'var(--muted)' : (ins.savingsRate >= 20 ? 'var(--net-pos)' : (ins.savingsRate > 0 ? 'var(--c-loan-out)' : 'var(--error)'));
-
-    var invBarW = Math.max(0, Math.min(100, ins.investRate));
-    var cashBarW = Math.max(0, Math.min(100 - invBarW, ins.cashSurplusRate));
-
-    var cashChipText = ins.cashSurplus >= 0
-      ? ('עודף עו״ש: ' + ins.cashSurplusRate + '%')
-      : ('גירעון עו״ש: ' + ins.cashSurplusRate + '%');
-
-    var savingsHtml =
-      '<div class="insight-tile">' +
-        '<div class="insight-tile-top">' +
-          '<span class="insight-tile-title">💰 שיעור חיסכון אמיתי</span>' +
-          '<span class="insight-pill ' + srCls + '">' + srBadge + '</span>' +
-        '</div>' +
-        '<div class="insight-big-val num" style="color:' + srColor + ';">' + (ins.hasIncome ? (ins.savingsRate + '%') : '—') +
-          '<span class="insight-unit">מתוך ההכנסות' + (viewData.isFiltered ? ' (בטווח)' : '') + '</span>' +
-        '</div>' +
-        '<div class="insight-bar-track" title="השקעה (' + ins.investRate + '%) + עודף בעו״ש (' + Math.max(0, ins.cashSurplusRate) + '%)">' +
-          '<div class="insight-bar-seg" style="width:' + invBarW + '%;background:var(--c2);"></div>' +
-          '<div class="insight-bar-seg" style="width:' + cashBarW + '%;background:var(--net-pos);"></div>' +
-        '</div>' +
-        '<div class="kpi-sub-chips">' +
-          '<span class="kpi-chip num"><span class="dot" style="width:6px;height:6px;background:var(--c2);"></span> השקעה ' + ins.investRate + '%</span>' +
-          '<span class="kpi-chip num"><span class="dot" style="width:6px;height:6px;background:' + (ins.cashSurplus >= 0 ? 'var(--net-pos)' : 'var(--error)') + ';"></span> ' + cashChipText + '</span>' +
-          '<span class="kpi-chip num">ממוצע ' + A.fmtSigned(ins.avgMonthlySave) + '/ח׳</span>' +
-        '</div>' +
-      '</div>';
-
-    // ---- TILE 3: Runway (Months of Security) ----
-    var rwCls = ins.runwayMonths >= 3 ? 'is-good' : (ins.runwayMonths >= 1 ? 'is-warn' : 'is-bad');
-    var rwBadge = ins.burnOngoing <= 0
-      ? 'ללא הוצאות שוטפות'
-      : (ins.runwayMonths >= 6 ? '🛡️ כרית חזקה (6+ ח׳)' : (ins.runwayMonths >= 3 ? '✅ יציב (3–6 ח׳)' : (ins.runwayMonths >= 1 ? '⚠️ גבולי' : '🔴 מתחת לחודש')));
-    var rwColor = ins.runwayMonths >= 3 ? 'var(--net-pos)' : (ins.runwayMonths >= 1 ? 'var(--c-loan-out)' : 'var(--error)');
-    var rwBarW = Math.max(0, Math.min(100, Math.round((ins.runwayMonths / 6) * 100)));
-
-    var rwChips = [
-      '<span class="kpi-chip num">' + A.esc(ins.refBalanceLabel) + ': <bdi dir="ltr">' + A.fmt(ins.refBalance) + '</bdi></span>',
-      '<span class="kpi-chip num">קצב שוטפות (' + ins.burnSourceLabel + '): ' + A.fmt(ins.burnOngoing) + '/ח׳</span>'
-    ];
-    if (ins.fullBurn > ins.burnOngoing) {
-      rwChips.push('<span class="kpi-chip num">כולל מיוחדות: ' + formatMonths(ins.fullRunwayMonths) + ' ח׳</span>');
+    // 6. דליפה שקטה מפערים ידניים
+    var sl = ins.silentLeak;
+    var slPriority = sl.negCount > 0 ? 1 : 4;
+    var slHtml = '';
+    if (sl.negCount > 0) {
+      var leakChips = sl.negRows.slice(0, 3).map(function (r) {
+        return '<button type="button" class="kpi-chip kpi-chip-btn num" data-insight-jump-row="' + r.origIdx + '" style="color:var(--error);">' + A.esc(r.month) + ': ' + A.fmtSigned(r.manualGap) + ' ↗</button>';
+      }).join('');
+      slHtml =
+        '<div class="insight-tile is-alert">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🔍 "דליפה שקטה" (פערים ידניים)</span>' +
+            '<span class="insight-pill is-bad num">-' + A.fmt(sl.totalLeak) + ' במצטבר</span>' +
+          '</div>' +
+          '<div class="insight-explain">ב-' + sl.negCount + (sl.negCount === 1 ? ' חודש' : ' חודשים') + ' היתרה בפועל הייתה נמוכה מהחישוב (ממוצע <strong class="num">' + A.fmt(sl.avgLeak) + '/ח׳</strong> · בקצב שנתי: <strong class="num">' + A.fmt(sl.annualizedLeak) + '</strong>).</div>' +
+          '<div class="kpi-sub-chips">' + leakChips + '</div>' +
+        '</div>';
+    } else if (sl.posCount > 0) {
+      slHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🔍 בדיקת פערים ידניים</span>' +
+            '<span class="insight-pill is-good num">+' + A.fmt(sl.totalSurplusGap) + ' עודף</span>' +
+          '</div>' +
+          '<div class="insight-explain">אין דליפות שליליות! יש לך פער חיובי של <strong class="num">+' + A.fmt(sl.totalSurplusGap) + '</strong> ב-' + sl.posCount + ' חודשים (כנראה הכנסה קטנה או החזר שלא נרשמו).</div>' +
+        '</div>';
+    } else {
+      slHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🔍 "דליפה שקטה" (פערים ידניים)</span>' +
+            '<span class="insight-pill is-good">✓ נקי מפערים</span>' +
+          '</div>' +
+          '<div class="insight-explain">כל היתרות שלך תואמות במדויק את החישוב — אין הוצאות "נעלמות" לא מוסברות.</div>' +
+        '</div>';
     }
-    if (ins.safetyCushion > 0) {
-      var aboveCushion = Math.round(ins.refBalance - ins.safetyCushion);
-      var cCol = aboveCushion >= 0 ? 'var(--net-pos)' : 'var(--error)';
-      rwChips.push('<span class="kpi-chip num" style="color:' + cCol + ';">מול כרית (' + A.fmt(ins.safetyCushion) + '): ' + A.fmtSigned(aboveCushion) + '</span>');
+    extraCards.push({ priority: slPriority, html: slHtml });
+
+    // 7. זוללי מיוחדות ומקורות הכנסה (מתתי-הפריטים)
+    var ib = ins.itemBreakdown;
+    var ibHtml = '';
+    if (ib.topSpecials.length > 0 || ib.hasSideIncome) {
+      var specListHtml = ib.topSpecials.length
+        ? '<div class="insight-rank-list">' + ib.topSpecials.map(function (it, idx) {
+            return '<div class="insight-rank-row">' +
+              '<span>' + (idx + 1) + '. ' + A.esc(it.label) + '</span>' +
+              '<strong class="num">' + A.fmt(it.amount) + (it.pct > 0 ? ' <span class="muted">(' + it.pct + '%)</span>' : '') + '</strong>' +
+            '</div>';
+          }).join('') + '</div>'
+        : '';
+      var sideIncChip = ib.hasSideIncome
+        ? '<div class="kpi-sub-chips"><span class="kpi-chip num" style="color:var(--net-pos);">💼 הכנסות נוספות מעבר ל-' + A.esc(ib.primaryIncome.label) + ': ' + A.fmt(ib.sideIncomeTotal) + ' (' + ib.sideIncomePct + '%)</span></div>'
+        : '';
+      ibHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🏷️ זוללי מיוחדות ומקורות הכנסה</span>' +
+            '<span class="insight-pill">מתוך הפירוטים</span>' +
+          '</div>' +
+          specListHtml +
+          sideIncChip +
+        '</div>';
+    } else {
+      ibHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🏷️ זוללי מיוחדות ומקורות הכנסה</span>' +
+            '<span class="insight-pill">ללא תתי-פריטים</span>' +
+          '</div>' +
+          '<div class="insight-explain">פרט הוצאות מיוחדות או הכנסות דרך <strong>+ פירוט / שורות</strong> בטבלה, והאתר ידרג כאן אוטומטית על מה הוצאת הכי הרבה.</div>' +
+        '</div>';
     }
+    extraCards.push({ priority: 3, html: ibHtml });
 
-    var runwayHtml =
-      '<div class="insight-tile">' +
-        '<div class="insight-tile-top">' +
-          '<span class="insight-tile-title">🛡️ חודשי ביטחון (Runway)</span>' +
-          '<span class="insight-pill ' + rwCls + '">' + rwBadge + '</span>' +
-        '</div>' +
-        '<div class="insight-big-val num" style="color:' + rwColor + ';">' + (ins.burnOngoing > 0 ? (formatMonths(ins.runwayMonths) + ' חודשים') : '—') +
-          '<span class="insight-unit">כיסוי שוטפות מהעו״ש</span>' +
-        '</div>' +
-        '<div class="insight-bar-track" title="יעד מומלץ: 6 חודשי מחיה">' +
-          '<div class="insight-bar-seg" style="width:' + rwBarW + '%;background:' + rwColor + ';"></div>' +
-        '</div>' +
-        '<div class="kpi-sub-chips">' + rwChips.join('') + '</div>' +
-      '</div>';
+    // 8. חשיפת הלוואות ותזכורת גבייה
+    var ln = ins.loanInsights;
+    var lnPriority = ln.overdueLoans.length > 0 ? 0 : (ln.openLent > 0 || ln.openBorrowed > 0 ? 2 : 4);
+    var lnHtml = '';
+    if (ln.overdueLoans.length > 0 || ln.openLent > 0 || ln.openBorrowed > 0) {
+      var lnCls = ln.overdueLoans.length > 0 ? 'is-bad' : (ln.exposurePct >= 20 ? 'is-warn' : 'is-neutral');
+      var lnBadge = ln.overdueLoans.length > 0
+        ? ('⏰ ' + ln.overdueLoans.length + ' באיחור החזר')
+        : (ln.openLent > 0 ? (ln.exposurePct + '% מהנזילות אצל אחרים') : ('חוב פתוח: ' + A.fmt(ln.openBorrowed)));
+      var overdueHtml = ln.overdueLoans.map(function (od) {
+        return '<div class="insight-overdue-row">' +
+          '<span>⏰ <strong>' + A.esc(od.name) + '</strong> (' + A.fmt(od.amount) + ', מ-' + A.esc(od.dueMonth) + ')</span>' +
+          '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-mark-repaid="' + od.loanIdx + '">✓ סמן כהוחזר</button>' +
+        '</div>';
+      }).join('');
+      var lnChips = [];
+      if (ln.openLent > 0) lnChips.push('<span class="kpi-chip num" style="color:var(--c-loan-in);">חייבים לי: ' + A.fmt(ln.openLent) + ' (' + ln.exposurePct + '%)</span>');
+      if (ln.openBorrowed > 0) lnChips.push('<span class="kpi-chip num" style="color:var(--c-loan-out);">אני חייב: ' + A.fmt(ln.openBorrowed) + '</span>');
+      if (ln.openLent > 0 && ln.openBorrowed > 0) lnChips.push('<span class="kpi-chip num">נטו הלוואות: ' + A.fmtSigned(ln.netLoans) + '</span>');
+      lnHtml =
+        '<div class="insight-tile' + (ln.overdueLoans.length > 0 ? ' is-alert' : '') + '">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🤝 חשיפת הלוואות ותזכורת גבייה</span>' +
+            '<span class="insight-pill ' + lnCls + '">' + lnBadge + '</span>' +
+          '</div>' +
+          overdueHtml +
+          '<div class="kpi-sub-chips">' + lnChips.join('') + '</div>' +
+        '</div>';
+    } else {
+      lnHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🤝 חשיפת הלוואות ותזכורת גבייה</span>' +
+            '<span class="insight-pill is-good">✓ 0 ₪ פתוח</span>' +
+          '</div>' +
+          '<div class="insight-explain">אין כרגע הלוואות פתוחות או החזרים שעבר מועדם — 100% מהנזילות שלך נמצאת אצלך.</div>' +
+        '</div>';
+    }
+    extraCards.push({ priority: lnPriority, html: lnHtml });
 
-    body.innerHTML = '<div class="insights-grid">' + pvaHtml + savingsHtml + runwayHtml + '</div>';
+    // 9. אבן הדרך הבאה והשפעת +5% השקעה
+    var ms = ins.milestone;
+    var msHtml = '';
+    if (ms.hasData && ms.baseMonths != null) {
+      var boostLine = ms.monthsSaved > 0
+        ? ('הגדלת ההשקעה ב-<strong>+5%</strong> (<span class="num">+' + A.fmt(ms.boostAdd) + '/ח׳</span>) תקצר את הדרך ב-<strong>' + formatDurationHebrew(ms.monthsSaved) + '</strong> ותוסיף <strong class="num" style="color:var(--net-pos);">+' + A.fmt(ms.extraIn5Y) + '</strong> ב-5 שנים.')
+        : ('תוספת <strong>+5%</strong> להשקעה (<span class="num">+' + A.fmt(ms.boostAdd) + '/ח׳</span>) תוסיף לך <strong class="num" style="color:var(--net-pos);">+' + A.fmt(ms.extraIn5Y) + '</strong> תוך 5 שנים (בתשואה ' + ms.simReturn + '%).');
+      msHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🚀 אבן הדרך הבאה בהשקעות</span>' +
+            '<span class="insight-pill is-good num">יעד ' + A.fmt(ms.nextTarget) + '</span>' +
+          '</div>' +
+          '<div class="insight-explain">בקצב הנוכחי (<strong class="num">' + A.fmt(ms.avgMonthlyInvest) + '/ח׳</strong>, תשואה ' + ms.simReturn + '%) תגיע ל-<strong class="num">' + A.fmt(ms.nextTarget) + '</strong> בעוד <strong>' + formatDurationHebrew(ms.baseMonths) + '</strong>.</div>' +
+          '<div class="insight-tip-box">⚡ ' + boostLine + '</div>' +
+        '</div>';
+    } else {
+      msHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🚀 אבן הדרך הבאה בהשקעות</span>' +
+            '<span class="insight-pill">ללא הפקדות</span>' +
+          '</div>' +
+          '<div class="insight-explain">הגדר הפרשה חודשית להשקעה כדי לראות מתי תחצה את אבן הדרך העגולה הבאה וכמה +5% יקצרו את הזמן.</div>' +
+        '</div>';
+    }
+    extraCards.push({ priority: 3, html: msHtml });
+
+    // 10. מבחן עמידות מול "פריטים ללא תאריך"
+    var ut = ins.unscheduledTest;
+    var utPriority = (ut.hasData && ut.worstBreaksCushion) ? 1 : 3;
+    var utHtml = '';
+    if (ut.hasData) {
+      var utCls = ut.worstNegative ? 'is-bad' : (ut.worstBreaksCushion ? 'is-warn' : 'is-good');
+      var utBadge = ut.worstNegative
+        ? '🔴 סכנת מינוס בתרחיש מחמיר'
+        : (ut.worstBreaksCushion ? '⚠️ עלול לרדת מתחת לכרית' : '✅ עמיד גם בתרחיש מחמיר');
+      var utExplain = ut.worstBreaksCushion
+        ? ('אם כל ההוצאות האפשריות (<strong class="num">' + A.fmt(ut.pendingExp) + '</strong>) יקרו ללא ההכנסות האפשריות, נקודת השפל תרד ל-<strong class="num" style="color:var(--error);"><bdi dir="ltr">' + A.fmt(ut.worstAfter) + '</bdi></strong>.')
+        : ('גם אם כל ההוצאות האפשריות (<strong class="num">' + A.fmt(ut.pendingExp) + '</strong>) יקרו יחד בלי הכנסות נוספות, תישאר מעל כרית הביטחון (<strong class="num"><bdi dir="ltr">' + A.fmt(ut.worstAfter) + '</bdi></strong>).');
+      utHtml =
+        '<div class="insight-tile' + (ut.worstBreaksCushion ? ' is-alert' : '') + '">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🔮 מבחן עמידות לפריטים ללא תאריך</span>' +
+            '<span class="insight-pill ' + utCls + '">' + utBadge + '</span>' +
+          '</div>' +
+          '<div class="insight-explain">' + utExplain + '</div>' +
+          '<div class="kpi-sub-chips">' +
+            (ut.pendingExp > 0 ? '<span class="kpi-chip num" style="color:var(--error);">הוצאות אפשריות: -' + A.fmt(ut.pendingExp) + '</span>' : '') +
+            (ut.pendingInc > 0 ? '<span class="kpi-chip num" style="color:var(--net-pos);">הכנסות אפשריות: +' + A.fmt(ut.pendingInc) + '</span>' : '') +
+            '<span class="kpi-chip num">נטו בשפל: <bdi dir="ltr">' + A.fmt(ut.netAfter) + '</bdi></span>' +
+          '</div>' +
+          '<div class="insight-actions-row">' +
+            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-jump-gn="1">📌 עבור לפריטים ללא תאריך</button>' +
+          '</div>' +
+        '</div>';
+    } else {
+      utHtml =
+        '<div class="insight-tile">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">🔮 מבחן עמידות לפריטים ללא תאריך</span>' +
+            '<span class="insight-pill is-good">אין פריטים ממתינים</span>' +
+          '</div>' +
+          '<div class="insight-explain">הוסף הוצאות או הכנסות אפשריות בהערות הכלליות למטה, והאתר יבדוק ברקע אם העו״ש עומד בהן.</div>' +
+        '</div>';
+    }
+    extraCards.push({ priority: utPriority, html: utHtml });
+
+    // Sort extra cards so active alerts bubble cleanly to the front
+    extraCards.sort(function (a, b) { return a.priority - b.priority; });
+
+    body.innerHTML =
+      '<div class="insights-hero-grid">' + heroSecurityHtml + heroSafeHtml + heroStressHtml + '</div>' +
+      '<div class="insights-section-sep"><span>עוד תובנות אוטומטיות מהנתונים שלך</span></div>' +
+      '<div class="insights-extra-grid">' + extraCards.map(function (c) { return c.html; }).join('') + '</div>';
   }
 
+  // ==================== INTERACTIVE ACTIONS ====================
   function setupInsightsHandlers() {
     var toggleBtn = document.getElementById('toggleMainInsightsBtn');
     if (toggleBtn) {
@@ -321,65 +923,64 @@
     if (!body) return;
 
     body.addEventListener('click', function (e) {
+      var jumpRow = e.target.closest ? e.target.closest('[data-insight-jump-row]') : null;
+      if (jumpRow) {
+        if (A.jumpToRow) A.jumpToRow('main', Number(jumpRow.dataset.insightJumpRow));
+        return;
+      }
+
       var openMc = e.target.closest ? e.target.closest('[data-insight-open-mc]') : null;
       if (openMc) {
         if (A.openMonthCloseModal) A.openMonthCloseModal();
         return;
       }
 
-      var presetBtn = e.target.closest ? e.target.closest('[data-insight-update-preset]') : null;
-      if (presetBtn) {
-        var pIdx = Number(presetBtn.dataset.insightUpdatePreset);
-        var amt = Math.max(0, Math.round(Number(presetBtn.dataset.insightAmt) || 0));
-        var m = A.ensureMainSettings(S.appPayload.mainData);
-        var presets = A.getOngoingPresets(m);
-        if (!presets[pIdx] || amt <= 0) return;
-        A.pushUndo('main', 'עדכון מפתח "' + presets[pIdx].label + '" לפי ביצוע בפועל');
-        m.ongoingPresets[pIdx].amount = amt;
-        if (A.renderAll) A.renderAll();
-        if (A.persistState) A.persistState();
-        A.showToast('מפתח "' + presets[pIdx].label + '" עודכן ל-' + A.fmt(amt) + ' ✓', '↶ בטל', A.performUndo);
+      var jumpGn = e.target.closest ? e.target.closest('[data-insight-jump-gn]') : null;
+      if (jumpGn) {
+        A.ensurePayloadIntegrity(S.appPayload);
+        if (S.appPayload.generalNotes.collapsed) {
+          S.appPayload.generalNotes.collapsed = false;
+          if (A.renderGeneralNotes) A.renderGeneralNotes();
+          if (A.persistState) A.persistState();
+        }
+        var gnCard = document.getElementById('generalNotesCard');
+        if (gnCard && gnCard.scrollIntoView) gnCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
 
-      var applyFutureBtn = e.target.closest ? e.target.closest('[data-insight-apply-future]') : null;
-      if (applyFutureBtn) {
-        var targetAmt = Math.max(0, Math.round(Number(applyFutureBtn.dataset.insightApplyFuture) || 0));
-        if (targetAmt <= 0) return;
-        var mData = A.ensureMainSettings(S.appPayload.mainData);
-        var rows = mData.v2Rows || [];
-        var curIdx = A.findCurrentMonthIndex(rows);
-        var startIdx = curIdx >= 0 ? curIdx : 0;
-        var targetIndices = [];
-        for (var i = startIdx; i < rows.length; i++) {
-          if (!rows[i] || rows[i].locked) continue;
-          if (A.getRowSubItems(rows[i], 'ongoingItems').length > 0) continue;
-          if (Math.round(Number(rows[i].ongoing) || 0) !== targetAmt) targetIndices.push(i);
-        }
-        if (!targetIndices.length) return;
+      var markRepaid = e.target.closest ? e.target.closest('[data-insight-mark-repaid]') : null;
+      if (markRepaid) {
+        var lIdx = Number(markRepaid.dataset.insightMarkRepaid);
+        var loans = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Loans) || [];
+        var loan = loans[lIdx];
+        if (!loan || loan.repaid) return;
+        A.pushUndo('main', 'סימון הלוואה כהוחזרה');
+        loan.repaid = true;
+        if (A.renderAll) A.renderAll();
+        if (A.persistState) A.persistState();
+        A.showToast('ההלוואה סומנה כהוחזרה ✓', '↶ בטל', A.performUndo);
+        return;
+      }
 
-        var monthNames = targetIndices.map(function (idx) { return rows[idx].month || ('חודש ' + (idx + 1)); }).join(', ');
-        A.openConfirmModal(
-          'עדכון הוצאות שוטפות לפי ביצוע בפועל',
-          'לעדכן את "הוצאות שוטפות" ל-' + A.fmt(targetAmt) + ' ב-' + targetIndices.length + ' חודשים פתוחים (' + monthNames + ')? (חודשים עם פירוט שורות מותאם לא ישונו)',
-          'עדכן חודשים',
-          function () {
-            A.pushUndo('main', 'עדכון שוטפות עתידיות לפי ביצוע בפועל');
-            targetIndices.forEach(function (idx) {
-              rows[idx].ongoing = targetAmt;
-            });
-            A.onMainDataChanged();
-            if (A.renderAll) A.renderAll();
-            if (A.persistState) A.persistState();
-            A.showToast('עודכנו ' + targetIndices.length + ' חודשים ל-' + A.fmt(targetAmt) + ' ✓', '↶ בטל', A.performUndo);
-          },
-          { tone: 'primary' }
-        );
+      var fixInv = e.target.closest ? e.target.closest('[data-insight-fix-invest]') : null;
+      if (fixInv) {
+        var rIdx = Number(fixInv.dataset.insightFixInvest);
+        var nextPct = Math.min(100, Math.max(0, Number(fixInv.dataset.insightFixPct) || 0));
+        var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
+        var row = rows[rIdx];
+        if (!row || row.locked) return;
+        A.pushUndo('main', 'התאמת אחוז השקעה ב-' + (row.month || 'חודש'));
+        row.investPct = nextPct;
+        row.invest = Math.round((Number(row.income) || 0) * (nextPct / 100));
+        A.onMainDataChanged();
+        if (A.renderAll) A.renderAll();
+        if (A.persistState) A.persistState();
+        A.showToast('אחוז ההשקעה ב' + (row.month || 'חודש') + ' עודכן ל-' + nextPct + '% ✓', '↶ בטל', A.performUndo);
       }
     });
   }
 
-  A.computeInsightsModel = computeInsightsModel;
+  A.computeAllInsights = computeAllInsights;
   A.renderMainInsights = renderMainInsights;
   A.setupInsightsHandlers = setupInsightsHandlers;
 })();

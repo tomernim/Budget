@@ -2136,20 +2136,50 @@ section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
   font-size: 12px;
 }
 
-/* ==================== SMART INSIGHTS & PLANNED VS ACTUAL ==================== */
-.insights-grid {
+/* ==================== SMART INSIGHTS (10 INSIGHTS) ==================== */
+.insights-hero-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+.insights-section-sep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.insights-section-sep::before,
+.insights-section-sep::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.insights-extra-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+  gap: 10px;
 }
 .insight-tile {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px;
+  padding: 13px 14px;
   border-radius: 18px;
   background: var(--surface-low);
   border: 1px solid var(--border);
+}
+.insight-hero-tile {
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 2px 10px rgba(43, 9, 32, 0.04);
+}
+.insight-tile.is-alert {
+  border-color: rgba(186, 26, 69, 0.34);
+  background: rgba(186, 26, 69, 0.04);
 }
 .insight-tile-top {
   display: flex;
@@ -2162,6 +2192,56 @@ section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
   font-size: 13px;
   font-weight: 700;
   color: var(--text);
+}
+.insight-explain {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.insight-formula {
+  font-size: 11px;
+  color: var(--text);
+  background: var(--surface-low);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 9px;
+  line-height: 1.4;
+}
+.insight-tip-box {
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--content);
+  border-radius: 12px;
+  padding: 7px 10px;
+  line-height: 1.45;
+}
+.insight-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.insight-rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.insight-overdue-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 12px;
+  background: rgba(186, 26, 69, 0.08);
+  border: 1px solid rgba(186, 26, 69, 0.25);
 }
 .insight-pill {
   display: inline-flex;
@@ -2224,13 +2304,41 @@ section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
   font-size: 11px;
 }
 
-/* ==================== SIMULATOR SAVED SCENARIOS & APPLY ==================== */
-.sim-banner-actions {
+/* ==================== PROPAGATE FORWARD BAR (8א) ==================== */
+.propagate-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 16px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
 }
+.propagate-bar-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.propagate-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.propagate-apply-btn {
+  padding: 5px 12px;
+  min-height: 30px;
+  font-size: 12px;
+}
+.propagate-dismiss-btn {
+  padding: 4px 8px;
+  min-height: 30px;
+  font-size: 12px;
+}
+
+/* ==================== SIMULATOR SAVED SCENARIOS ==================== */
 .scen-save-row {
   display: flex;
   flex-wrap: wrap;
@@ -2322,8 +2430,9 @@ section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
   color: var(--muted);
 }
 .scen-metric strong {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
+  white-space: nowrap;
 }
 .scen-metric-diff {
   font-size: 10px;
@@ -2340,20 +2449,9 @@ section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
   min-height: 30px;
   font-size: 11px;
 }
-.apply-sim-diff-box {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--surface-low);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--text);
-}
 
 @media (max-width: 960px) {
-  .insights-grid {
+  .insights-hero-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -2375,10 +2473,15 @@ section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
   .range-jump-btn {
     width: 100%;
   }
-  .sim-banner-actions {
+  .propagate-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 12px;
+  }
+  .propagate-bar-actions {
     width: 100%;
   }
-  .sim-banner-actions .btn {
+  .propagate-apply-btn {
     flex: 1;
   }
   .scen-save-row .btn {

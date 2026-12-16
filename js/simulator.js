@@ -186,62 +186,6 @@
     A.showToast('התרחיש "' + name + '" נשמר ✓');
   }
 
-  function applySimulatorToMain() {
-    A.ensurePayloadIntegrity(S.appPayload);
-    var m = A.ensureMainSettings(S.appPayload.mainData);
-    var s = S.appPayload.simulatorData;
-    var novAdj = m.v2NovRoundingAdj != null ? Number(m.v2NovRoundingAdj) : 0;
-    var mainRes = A.computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
-    var simRes = A.computeSeries(s.startBalance, s.rows, novAdj, s.loans);
-
-    var bDiff = simRes.endBalance - mainRes.endBalance;
-    var iDiff = simRes.totalInvest - mainRes.totalInvest;
-    var eDiff = simRes.totalExpenses - mainRes.totalExpenses;
-
-    var activeScen = (S.appPayload.simulatorScenarios || []).filter(function (sc) {
-      return sc.id === s.activeScenarioId;
-    })[0];
-    var scenTitleSuffix = activeScen ? (' ("' + activeScen.name + '")') : '';
-
-    var summaryHtml =
-      '<div class="stack" style="gap:8px;">' +
-        '<div>הפעולה תחליף את יתרת הפתיחה, טבלת החודשים וההלוואות בדף הראשי בתרחיש הסימולטור הנוכחי' + A.esc(scenTitleSuffix) + ':</div>' +
-        '<div class="apply-sim-diff-box">' +
-          '<div class="between"><span>יתרה סופית:</span><strong class="num"><bdi dir="ltr">' + A.fmt(mainRes.endBalance) + '</bdi> ← <bdi dir="ltr">' + A.fmt(simRes.endBalance) + '</bdi> (' + A.fmtSigned(bDiff) + ')</strong></div>' +
-          '<div class="between"><span>סה״כ השקעה:</span><strong class="num">' + A.fmt(mainRes.totalInvest) + ' ← ' + A.fmt(simRes.totalInvest) + ' (' + A.fmtSigned(iDiff) + ')</strong></div>' +
-          '<div class="between"><span>סה״כ הוצאות:</span><strong class="num">' + A.fmt(mainRes.totalExpenses) + ' ← ' + A.fmt(simRes.totalExpenses) + ' (' + A.fmtSigned(eDiff) + ')</strong></div>' +
-          '<div class="between"><span>מבנה הטבלה:</span><strong class="num">' + s.rows.length + ' חודשים · ' + (s.loans || []).length + ' הלוואות</strong></div>' +
-        '</div>' +
-        '<div style="font-size:12px;">ניתן לבטל את הפעולה מיד בלחיצה על <strong>↶ ביטול</strong> (או Ctrl+Z).</div>' +
-      '</div>';
-
-    A.openConfirmModal(
-      '✅ החלת הסימולטור על הדף הראשי',
-      summaryHtml,
-      'החל על הדף הראשי',
-      function () {
-        A.pushUndo('main', 'החלת סימולטור על הדף הראשי' + scenTitleSuffix);
-        var now = new Date().toISOString();
-        m.v2StartBalance = Number(s.startBalance) || 0;
-        m.v2Rows = A.clone(s.rows);
-        m.v2Loans = A.clone(s.loans || []);
-        m.lastModifiedAt = now;
-        A.ensureMainSettings(m);
-
-        s.syncedFromMainAt = now;
-        s.isCustomized = false;
-        S.expandedNotes.main = {};
-        A.updateSimulatorOutdatedIndicators();
-
-        if (A.switchTab) A.switchTab('main');
-        else if (A.renderAll) A.renderAll();
-        if (A.persistState) A.persistState();
-        A.showToast('התרחיש הוחל על הדף הראשי ✓', '↶ בטל', A.performUndo, 6500);
-      },
-      { isHtml: true, tone: 'primary' }
-    );
-  }
-
   // ==================== SIMULATOR RENDERING ====================
   function computeSimulatorVisuals(m, s) {
     var novAdj = m.v2NovRoundingAdj != null ? Number(m.v2NovRoundingAdj) : 0;
@@ -303,7 +247,6 @@
     var startMonthLabel = startRow ? startRow.month : 'החודש הראשון';
     var presets = A.getOngoingPresets(m);
 
-    document.getElementById('simStartBalance').value = s.startBalance;
     var applySel = document.getElementById('simApplyFromRow');
     if (applySel) {
       applySel.innerHTML = s.rows.map(function (r) {
@@ -776,11 +719,6 @@
       A.showToast('הסימולטור אופס לפי הדף הראשי ✓');
     });
 
-    var applyMainBtn = document.getElementById('applySimToMainBtn');
-    if (applyMainBtn) {
-      applyMainBtn.addEventListener('click', applySimulatorToMain);
-    }
-
     // Saved Scenarios handlers
     var saveScenBtn = document.getElementById('saveSimScenarioBtn');
     var scenNameInp = document.getElementById('simScenarioNameInput');
@@ -931,16 +869,6 @@
       if (gnCard && gnCard.scrollIntoView) {
         gnCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-    });
-
-    document.getElementById('simStartBalance').addEventListener('change', function (e) {
-      var nextVal = Number(e.target.value) || 0;
-      if (nextVal === (Number(S.appPayload.simulatorData.startBalance) || 0)) return;
-      A.pushUndo('simulator', 'יתרת פתיחה בסימולטור');
-      S.appPayload.simulatorData.startBalance = nextVal;
-      S.appPayload.simulatorData.isCustomized = true;
-      renderSimulator();
-      if (A.persistState) A.persistState();
     });
 
     document.getElementById('simApplyFromRow').addEventListener('change', function (e) {

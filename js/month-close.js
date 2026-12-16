@@ -72,12 +72,16 @@
     S.monthCloseState.autoSwitchedToManual = false;
 
     var prevBal = rowIdx === 0 ? (Number(m.v2StartBalance) || 0) : series.rows[rowIdx - 1].endBalance;
-    var chips = [
-      '<span class="kpi-chip num">פתיחה: ' + A.fmt(prevBal) + '</span>',
+    var chips = [];
+    if (rowIdx > 0) {
+      var prevName = (rows[rowIdx - 1] && rows[rowIdx - 1].month) ? ('יתרת ' + rows[rowIdx - 1].month) : 'יתרה קודמת';
+      chips.push('<span class="kpi-chip num">' + A.esc(prevName) + ': ' + A.fmt(prevBal) + '</span>');
+    }
+    chips.push(
       '<span class="kpi-chip num">הכנסות: ' + A.fmt(comp.income) + '</span>',
       '<span class="kpi-chip num">השקעה: ' + A.fmt(comp.invest) + '</span>',
       '<span class="kpi-chip num">שוטפות מתוכנן: ' + A.fmt(comp.ongoing) + '</span>'
-    ];
+    );
     if (comp.special > 0) chips.push('<span class="kpi-chip num">מיוחדות: ' + A.fmt(comp.special) + '</span>');
     if (comp.loanReturn > 0) chips.push('<span class="kpi-chip num" style="color:var(--c-loan-in);">הלוואה נכנסת: +' + A.fmt(comp.loanReturn) + '</span>');
     if (comp.loanGiven > 0) chips.push('<span class="kpi-chip num" style="color:var(--c-loan-out);">הלוואה יוצאת: -' + A.fmt(comp.loanGiven) + '</span>');

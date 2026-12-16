@@ -153,8 +153,8 @@
       <div id="mainInsightsCard" class="card stack">
         <div class="between">
           <div>
-            <h2>🧠 תובנות חכמות ותכנון מול ביצוע</h2>
-            <div class="muted">ניתוח שוטפות בפועל מסגירות חודש, שיעור חיסכון אמיתי וחודשי ביטחון בעו״ש</div>
+            <h2>🧠 תובנות חכמות מהנתונים שלך</h2>
+            <div class="muted">חודשי ביטחון, כמה מותר להוציא עכשיו, זיהוי חודשי לחץ, מגמות הוצאות, אשראי מול דביט, הלוואות ואבני דרך</div>
           </div>
           <div class="row">
             <div id="mainInsightsSummary" class="row" style="gap: 6px;"></div>
@@ -226,7 +226,7 @@
         <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
           <div>
             <h2>טבלת החשבון העדכני</h2>
-            <div class="muted">כל שינוי נשמר אוטומטית וניתן לביטול/חזרה בכפתורי ↶ / ↷</div>
+            <div class="muted">כל שינוי נשמר אוטומטית · ניתן להחיל עדכון שורה על כל החודשים הפתוחים הבאים בלחיצה</div>
           </div>
           <div class="row table-header-actions">
             <div class="search-box">
@@ -238,6 +238,7 @@
             <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
           </div>
         </div>
+        <div id="mainPropagateBar" class="propagate-bar hidden" aria-live="polite"></div>
         <div id="mainSearchStatus" class="search-status-bar hidden"></div>
         <div class="table-wrap desktop-table-wrap sticky-table-wrap">
           <table>
@@ -271,10 +272,7 @@
           <span>🧪 מצב סימולטור מבודד: כל שינוי שתעשה כאן נשאר בסימולטור בלבד ולא משנה את הדף הראשי.</span>
           <span id="simOutdatedHint" class="hidden" style="font-size: 12px; opacity: 0.9;">ℹ️ הדף הראשי עודכן מאז הסינכרון האחרון — הסימולטור שלך נשמר כמו שהגדרת עד שתלחץ על איפוס.</span>
         </div>
-        <div class="sim-banner-actions">
-          <button id="applySimToMainBtn" type="button" class="btn btn-primary" title="החל את התרחיש הנוכחי מהסימולטור על הדף הראשי (עם אפשרות ביטול)">✅ החל על הדף הראשי</button>
-          <button id="syncSimFromMainBtn" type="button" class="btn">↺ אפס לדף הראשי</button>
-        </div>
+        <button id="syncSimFromMainBtn" type="button" class="btn">↺ אפס סימולטור לדף הראשי</button>
       </div>
 
       <div class="range-filter-bar">
@@ -310,15 +308,9 @@
       <div class="card stack">
         <h2>פרמטרים לבדיקה בסימולטור</h2>
         <div class="grid-2">
-          <div class="sim-pair-row">
-            <div>
-              <label for="simStartBalance" class="muted" style="display:block; margin-bottom:4px;">יתרת פתיחה בסימולטור (₪)</label>
-              <input id="simStartBalance" type="number" inputmode="numeric" step="100" class="input num" style="width:100%;" />
-            </div>
-            <div>
-              <label for="simApplyFromRow" class="muted" style="display:block; margin-bottom:4px;">החל שינויים גורפים החל מחודש</label>
-              <select id="simApplyFromRow" class="input" style="width:100%;" aria-label="החל שינויי סימולטור מחודש"></select>
-            </div>
+          <div>
+            <label for="simApplyFromRow" class="muted" style="display:block; margin-bottom:4px;">החל שינויים גורפים החל מחודש</label>
+            <select id="simApplyFromRow" class="input" style="width:100%;" aria-label="החל שינויי סימולטור מחודש"></select>
           </div>
 
           <div>

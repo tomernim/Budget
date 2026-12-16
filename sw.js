@@ -1,4 +1,4 @@
-const CACHE_NAME = 'budget-app-shell-v13';
+const CACHE_NAME = 'budget-app-shell-v14';
 const SHELL_ASSETS = [
   './',
   './index.html',

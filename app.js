@@ -52,6 +52,29 @@
     return true;
   }
 
+  function jumpToRow(scope, origIdx) {
+    var isMain = scope !== 'simulator';
+    var qKey = isMain ? 'main' : 'simulator';
+    var idxNum = Number(origIdx);
+    if (isNaN(idxNum) || idxNum < 0) return;
+
+    if (S.searchQueries[qKey]) {
+      S.searchQueries[qKey] = '';
+      var sInp = document.getElementById(isMain ? 'mainSearchInput' : 'simSearchInput');
+      if (sInp) sInp.value = '';
+      if (isMain) renderMain();
+      else if (A.renderSimulator) A.renderSimulator();
+    }
+
+    if (!spotlightRowElement(qKey, idxNum)) {
+      S.rangeFilters[qKey] = 'all';
+      A.safeLocSet(isMain ? C.RANGE_FILTER_MAIN_KEY : C.RANGE_FILTER_SIM_KEY, 'all');
+      if (isMain) renderMain();
+      else if (A.renderSimulator) A.renderSimulator();
+      spotlightRowElement(qKey, idxNum);
+    }
+  }
+
   function jumpToCurrentMonth(scope) {
     var isMain = scope !== 'simulator';
     var rows = isMain ? S.appPayload.mainData.v2Rows : S.appPayload.simulatorData.rows;
@@ -60,28 +83,7 @@
       A.showToast('החודש הנוכחי לא נמצא בטבלה');
       return;
     }
-
-    var needsRender = false;
-    var qKey = isMain ? 'main' : 'simulator';
-    if (S.searchQueries[qKey]) {
-      S.searchQueries[qKey] = '';
-      var sInp = document.getElementById(isMain ? 'mainSearchInput' : 'simSearchInput');
-      if (sInp) sInp.value = '';
-      needsRender = true;
-    }
-
-    if (needsRender) {
-      if (isMain) renderMain();
-      else if (A.renderSimulator) A.renderSimulator();
-    }
-
-    if (!spotlightRowElement(qKey, curIdx)) {
-      S.rangeFilters[qKey] = 'all';
-      A.safeLocSet(isMain ? C.RANGE_FILTER_MAIN_KEY : C.RANGE_FILTER_SIM_KEY, 'all');
-      if (isMain) renderMain();
-      else if (A.renderSimulator) A.renderSimulator();
-      spotlightRowElement(qKey, curIdx);
-    }
+    jumpToRow(scope, curIdx);
   }
 
   // ==================== MAIN KPI, ALERTS & ALLOCATION ====================
@@ -212,12 +214,9 @@
       (viewData.totalLoanGiven > 0 ? '<span class="kpi-chip" style="color:var(--c-loan-out);">הלוואות ' + A.fmt(viewData.totalLoanGiven) + '</span>' : '');
 
     S.lastMainEndBalance = viewData.endBalance;
-    var startBal = Number(S.appPayload.mainData.v2StartBalance) || 0;
     var cushion = Math.max(0, Number(safetyCushion) || 0);
-    var growthLbl = viewData.isFiltered
-      ? (viewData.netGrowth >= 0 ? 'עלייה בטווח: ' : 'ירידה בטווח: ')
-      : (viewData.netGrowth >= 0 ? 'עלייה מהפתיחה: ' : 'ירידה מהפתיחה: ');
-    var endSub = '<span class="kpi-chip">' + growthLbl + A.fmt(Math.abs(viewData.netGrowth)) + '</span>';
+    var growthLbl = viewData.isFiltered ? 'שינוי נטו בטווח: ' : 'שינוי נטו בתקופה: ';
+    var endSub = '<span class="kpi-chip">' + growthLbl + A.fmtSigned(viewData.netGrowth) + '</span>';
     var cushionLabel = cushion > 0 ? ('🛡️ כרית: ' + A.fmt(cushion) + ' ✎') : '🛡️ כרית ביטחון ✎';
     endSub += '<button type="button" class="kpi-chip kpi-chip-btn num" data-edit-safety-cushion title="לחץ להגדרת סף כרית ביטחון להתראות">' + cushionLabel + '</button>';
     if (S.gnWhatIfEnabled && A.computeGeneralNotesWhatIf) {
@@ -229,18 +228,8 @@
       }
     }
 
-    var startTopBadge = viewData.isFiltered && viewData.rows.length && viewData.rows[0].origIdx > 0
-      ? '<button type="button" class="kpi-chip kpi-chip-btn num" data-edit-start-balance title="יתרת פתיחת הטווח מחושבת מהחודש הקודם · לחץ לעריכת יתרת הפתיחה הכוללת (' + A.esc(A.fmt(startBal)) + ')">פתיחת טווח ' + A.fmt(viewData.periodStartBalance) + '</button>'
-      : '<button type="button" class="kpi-chip kpi-chip-btn num" data-edit-start-balance title="לחץ לעריכת יתרת הפתיחה">פתיחה ' + A.fmt(startBal) + ' ✎</button>';
-
     var heroInlineEditor = '';
-    if (S.isEditingStartBalance) {
-      heroInlineEditor = '<div class="start-bal-inline">' +
-        '<input id="mainStartBalanceInput" type="number" inputmode="numeric" step="100" class="input num" value="' + startBal + '" aria-label="יתרת פתיחה בשקלים" />' +
-        '<button type="button" class="btn btn-primary" data-save-start-balance title="שמור">✓</button>' +
-        '<button type="button" class="btn btn-outlined" data-cancel-start-balance title="ביטול">✕</button>' +
-      '</div>';
-    } else if (S.isEditingSafetyCushion) {
+    if (S.isEditingSafetyCushion) {
       heroInlineEditor = '<div class="start-bal-inline">' +
         '<input id="mainSafetyCushionInput" type="number" inputmode="numeric" step="500" min="0" class="input num" value="' + cushion + '" placeholder="כרית ביטחון ₪" aria-label="כרית ביטחון בשקלים" />' +
         '<button type="button" class="btn btn-primary" data-save-safety-cushion title="שמור">✓</button>' +
@@ -256,12 +245,9 @@
       A.kpiCard('סה״כ הכנסות צפויות', A.fmt(viewData.totalIncome), incSub, 'var(--c1)', false, '<span class="kpi-chip num">' + monthCountChip + '</span>') +
       A.kpiCard('סה״כ הפרשה להשקעה', A.fmt(viewData.totalInvest), invSub, 'var(--c2)', false, '<span class="kpi-chip num">' + invPct + '%</span>') +
       A.kpiCard('סה״כ הוצאות', A.fmt(viewData.totalExpenses), expSub, 'var(--c3)', false, '<span class="kpi-chip num">ממוצע ' + A.fmt(avgExp) + '/ח׳</span>') +
-      A.kpiCard('כסף בחשבון בסוף התקופה', A.fmt(viewData.endBalance), endSub, viewData.endBalance >= 0 ? 'var(--success)' : 'var(--error)', true, startTopBadge, heroInlineEditor);
+      A.kpiCard('כסף בחשבון בסוף התקופה', A.fmt(viewData.endBalance), endSub, viewData.endBalance >= 0 ? 'var(--success)' : 'var(--error)', true, '', heroInlineEditor);
 
-    if (S.isEditingStartBalance) {
-      var inp = document.getElementById('mainStartBalanceInput');
-      if (inp) { inp.focus(); inp.select(); }
-    } else if (S.isEditingSafetyCushion) {
+    if (S.isEditingSafetyCushion) {
       var cInp = document.getElementById('mainSafetyCushionInput');
       if (cInp) { cInp.focus(); cInp.select(); }
     }
@@ -294,6 +280,7 @@
     updateMainRangeFilterBar(fullData.rows, filterResult, currentMonthFullIdx);
     renderMainSummaryVisuals(fullData, viewData, filterResult.currentMonthViewIdx, currentMonthFullIdx, safetyCushion);
     if (A.renderLoansSection) A.renderLoansSection('main');
+    renderMainPropagateBar();
     renderMainTable(viewData, fullData, currentMonthFullIdx, safetyCushion);
     if (A.renderGeneralNotesWhatIfBanner) A.renderGeneralNotesWhatIfBanner();
     A.updateSimulatorOutdatedIndicators();
@@ -580,6 +567,130 @@
     updateMainInvestRowInPlace(idx, pct, el);
   }
 
+  // ==================== PROPAGATE FORWARD (8א — החל מכאן והלאה ↴) ====================
+  var PROPAGATE_FIELD_META = {
+    income: { label: 'הכנסות צפויות', itemsField: 'incomeItems' },
+    ongoing: { label: 'הוצאות שוטפות', itemsField: 'ongoingItems' },
+    special: { label: 'הוצאות מיוחדות', itemsField: 'specialItems' },
+    investPct: { label: 'אחוז השקעה', itemsField: null },
+    invest: { label: 'הפרשה להשקעה', itemsField: null }
+  };
+
+  function getPropagateTargetIndices(rowIdx, field) {
+    var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
+    var meta = PROPAGATE_FIELD_META[field];
+    if (!meta) return [];
+    var targets = [];
+    for (var j = rowIdx + 1; j < rows.length; j++) {
+      var r = rows[j];
+      if (!r || r.locked) continue;
+      if (meta.itemsField && A.getRowSubItems(r, meta.itemsField).length > 0) continue;
+      targets.push(j);
+    }
+    return targets;
+  }
+
+  function renderMainPropagateBar() {
+    var bar = document.getElementById('mainPropagateBar');
+    if (!bar) return;
+    var spec = S.pendingMainPropagate;
+    if (!spec) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    var targets = getPropagateTargetIndices(spec.rowIdx, spec.field);
+    if (!targets.length) {
+      S.pendingMainPropagate = null;
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    var cntLabel = targets.length === 1 ? 'חודש פתוח אחד הבא' : (targets.length + ' החודשים הפתוחים הבאים');
+    bar.classList.remove('hidden');
+    bar.innerHTML =
+      '<div class="propagate-bar-text">' +
+        '<span>↴ עדכנת ב<strong>' + A.esc(spec.monthName) + '</strong> את <strong>' + A.esc(spec.fieldLabel) + '</strong> ל-<strong class="num">' + A.esc(spec.valueDisplay) + '</strong></span>' +
+      '</div>' +
+      '<div class="propagate-bar-actions">' +
+        '<button type="button" class="btn btn-primary propagate-apply-btn" data-propagate-apply="1">↴ החל על ' + cntLabel + '</button>' +
+        '<button type="button" class="btn btn-outlined propagate-dismiss-btn" data-propagate-dismiss="1" aria-label="סגור הצעה">✕</button>' +
+      '</div>';
+  }
+
+  function applyMainPropagateForward(specOverride) {
+    var spec = specOverride || S.pendingMainPropagate;
+    if (!spec) return;
+    var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
+    var targets = getPropagateTargetIndices(spec.rowIdx, spec.field);
+    if (!targets.length) {
+      S.pendingMainPropagate = null;
+      renderMainPropagateBar();
+      A.showToast('אין חודשים פתוחים נוספים להחלה');
+      return;
+    }
+
+    A.pushUndo('main', 'החלת ' + spec.fieldLabel + ' מ-' + spec.monthName + ' והלאה');
+    targets.forEach(function (j) {
+      var r = rows[j];
+      if (spec.field === 'income') {
+        r.income = spec.value;
+        r.investPct = A.getRowInvestPct(r);
+        r.invest = Math.round(spec.value * (r.investPct / 100));
+      } else if (spec.field === 'ongoing') {
+        r.ongoing = spec.value;
+      } else if (spec.field === 'special') {
+        r.special = spec.value;
+      } else if (spec.field === 'investPct') {
+        r.investPct = spec.value;
+        r.invest = Math.round((Number(r.income) || 0) * (spec.value / 100));
+      } else if (spec.field === 'invest') {
+        r.invest = spec.value;
+        var inc = Number(r.income) || 0;
+        r.investPct = inc > 0 ? Math.min(100, Math.max(0, Math.round((spec.value / inc) * 100))) : 0;
+      }
+    });
+
+    S.pendingMainPropagate = null;
+    A.onMainDataChanged();
+    renderMain();
+    if (A.persistState) A.persistState();
+    var appliedTxt = targets.length === 1 ? 'חודש פתוח אחד' : (targets.length + ' חודשים פתוחים');
+    A.showToast('הוחל (' + spec.fieldLabel + ': ' + spec.valueDisplay + ') על ' + appliedTxt + ' ✓', '↶ בטל', A.performUndo, 6000);
+  }
+
+  function offerMainPropagateForward(rowIdx, field, value, prefixToast) {
+    var meta = PROPAGATE_FIELD_META[field];
+    if (!meta) return;
+    var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
+    var row = rows[rowIdx];
+    var targets = getPropagateTargetIndices(rowIdx, field);
+    if (!row || !targets.length) {
+      S.pendingMainPropagate = null;
+      renderMainPropagateBar();
+      if (prefixToast) A.showToast(prefixToast);
+      return;
+    }
+
+    var valDisplay = field === 'investPct' ? (value + '%') : A.fmt(value);
+    var spec = {
+      rowIdx: rowIdx,
+      monthName: row.month || ('חודש ' + (rowIdx + 1)),
+      field: field,
+      fieldLabel: meta.label,
+      value: value,
+      valueDisplay: valDisplay
+    };
+    S.pendingMainPropagate = spec;
+    renderMainPropagateBar();
+
+    var toastMsg = prefixToast
+      ? (prefixToast + ' · להחיל על ' + targets.length + ' הבאים?')
+      : (meta.label + ' ב' + spec.monthName + ': ' + valDisplay);
+    var btnLbl = targets.length === 1 ? '↴ החל על הבא' : ('↴ החל על ' + targets.length + ' הבאים');
+    A.showToast(toastMsg, btnLbl, function () { applyMainPropagateForward(spec); }, 7000);
+  }
+
   function handleMainChange(e) {
     if (A.handleSharedSubItemChange(e)) return;
     var el = e.target;
@@ -600,6 +711,7 @@
       A.onMainDataChanged();
       renderMain();
       if (A.persistState) A.persistState();
+      offerMainPropagateForward(sIdx, 'investPct', pct, null);
       return;
     }
 
@@ -612,6 +724,8 @@
     A.pushUndo('main', 'עריכת ' + (row.month || 'חודש'));
 
     var mathToast = null;
+    var propField = null;
+    var propVal = null;
     if (field === 'month') {
       row.month = el.value;
     } else if (A.isCommentField(field)) {
@@ -645,9 +759,16 @@
       if (field === 'income') {
         row.investPct = A.getRowInvestPct(row);
         row.invest = Math.round(numVal * (row.investPct / 100));
+        propField = 'income';
+        propVal = numVal;
       } else if (field === 'invest') {
         var inc = Number(row.income) || 0;
         row.investPct = inc > 0 ? Math.min(100, Math.max(0, Math.round((numVal / inc) * 100))) : 0;
+        propField = 'invest';
+        propVal = numVal;
+      } else if (field === 'ongoing' || field === 'special') {
+        propField = field;
+        propVal = numVal;
       }
     }
 
@@ -656,7 +777,11 @@
     renderMain();
     A.restoreFocusedField(refocus);
     if (A.persistState) A.persistState();
-    if (mathToast) A.showToast(mathToast);
+    if (propField) {
+      offerMainPropagateForward(idx, propField, propVal, mathToast);
+    } else if (mathToast) {
+      A.showToast(mathToast);
+    }
   }
 
   function deleteMainRowAt(idx) {
@@ -672,6 +797,7 @@
         if (loan.returnMonthId === removed.id) loan.returnMonthId = '';
       });
     }
+    S.pendingMainPropagate = null;
     A.onMainDataChanged();
     renderMain();
     if (A.persistState) A.persistState();
@@ -716,6 +842,7 @@
       var tmp = rows[mIdx];
       rows[mIdx] = rows[targetIdx];
       rows[targetIdx] = tmp;
+      S.pendingMainPropagate = null;
       A.onMainDataChanged();
       renderMain();
       if (A.persistState) A.persistState();
@@ -736,10 +863,12 @@
       if (!r || r.locked || A.getRowSubItems(r, 'ongoingItems').length > 0) return;
       var presets = A.getOngoingPresets();
       A.pushUndo('main', 'שינוי מפתח שוטפות');
-      r.ongoing = Number(r.ongoing) === presets[1].amount ? presets[0].amount : presets[1].amount;
+      var nextOngoing = Number(r.ongoing) === presets[1].amount ? presets[0].amount : presets[1].amount;
+      r.ongoing = nextOngoing;
       A.onMainDataChanged();
       renderMain();
       if (A.persistState) A.persistState();
+      offerMainPropagateForward(i, 'ongoing', nextOngoing, null);
     } else if (btn.dataset.mainResetEnd != null) {
       var rIdx = Number(btn.dataset.mainResetEnd);
       if (!S.appPayload.mainData.v2Rows[rIdx] || S.appPayload.mainData.v2Rows[rIdx].locked) return;
@@ -810,39 +939,11 @@
       renderMain();
     });
 
-    // Hero KPI inline opening balance & safety cushion editors
+    // Hero KPI inline safety cushion editor
     document.getElementById('mainKpis').addEventListener('click', function (e) {
-      var editBtn = e.target.closest ? e.target.closest('[data-edit-start-balance]') : null;
-      if (editBtn) {
-        S.isEditingStartBalance = !S.isEditingStartBalance;
-        if (S.isEditingStartBalance) S.isEditingSafetyCushion = false;
-        renderMain();
-        return;
-      }
-      var saveBtn = e.target.closest ? e.target.closest('[data-save-start-balance]') : null;
-      if (saveBtn) {
-        var inp = document.getElementById('mainStartBalanceInput');
-        if (inp) {
-          A.pushUndo('main', 'עריכת יתרת פתיחה');
-          S.appPayload.mainData.v2StartBalance = Number(inp.value) || 0;
-          S.isEditingStartBalance = false;
-          A.onMainDataChanged();
-          renderMain();
-          if (A.persistState) A.persistState();
-          A.showToast('יתרת הפתיחה עודכנה ✓');
-        }
-        return;
-      }
-      var cancelBtn = e.target.closest ? e.target.closest('[data-cancel-start-balance]') : null;
-      if (cancelBtn) {
-        S.isEditingStartBalance = false;
-        renderMain();
-        return;
-      }
       var editCushion = e.target.closest ? e.target.closest('[data-edit-safety-cushion]') : null;
       if (editCushion) {
         S.isEditingSafetyCushion = !S.isEditingSafetyCushion;
-        if (S.isEditingSafetyCushion) S.isEditingStartBalance = false;
         renderMain();
         return;
       }
@@ -881,34 +982,18 @@
     });
 
     document.getElementById('mainKpis').addEventListener('keydown', function (e) {
-      if (!e.target) return;
-      if (e.target.id === 'mainStartBalanceInput') {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          A.pushUndo('main', 'עריכת יתרת פתיחה');
-          S.appPayload.mainData.v2StartBalance = Number(e.target.value) || 0;
-          S.isEditingStartBalance = false;
-          A.onMainDataChanged();
-          renderMain();
-          if (A.persistState) A.persistState();
-          A.showToast('יתרת הפתיחה עודכנה ✓');
-        } else if (e.key === 'Escape') {
-          S.isEditingStartBalance = false;
-          renderMain();
-        }
-      } else if (e.target.id === 'mainSafetyCushionInput') {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          A.pushUndo('main', 'עדכון כרית ביטחון');
-          S.appPayload.mainData.v2SafetyCushion = Math.max(0, Math.round(Number(e.target.value) || 0));
-          S.isEditingSafetyCushion = false;
-          renderMain();
-          if (A.persistState) A.persistState();
-          A.showToast(S.appPayload.mainData.v2SafetyCushion > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(S.appPayload.mainData.v2SafetyCushion) + ' ✓') : 'כרית הביטחון כובתה ✓');
-        } else if (e.key === 'Escape') {
-          S.isEditingSafetyCushion = false;
-          renderMain();
-        }
+      if (!e.target || e.target.id !== 'mainSafetyCushionInput') return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        A.pushUndo('main', 'עדכון כרית ביטחון');
+        S.appPayload.mainData.v2SafetyCushion = Math.max(0, Math.round(Number(e.target.value) || 0));
+        S.isEditingSafetyCushion = false;
+        renderMain();
+        if (A.persistState) A.persistState();
+        A.showToast(S.appPayload.mainData.v2SafetyCushion > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(S.appPayload.mainData.v2SafetyCushion) + ' ✓') : 'כרית הביטחון כובתה ✓');
+      } else if (e.key === 'Escape') {
+        S.isEditingSafetyCushion = false;
+        renderMain();
       }
     });
 
@@ -916,20 +1001,25 @@
     document.getElementById('mainCashflowAlerts').addEventListener('click', function (e) {
       var chip = e.target.closest ? e.target.closest('[data-jump-row]') : null;
       if (!chip) return;
-      var targetIdx = chip.dataset.jumpRow;
-      if (S.searchQueries.main) {
-        S.searchQueries.main = '';
-        var sInp = document.getElementById('mainSearchInput');
-        if (sInp) sInp.value = '';
-        renderMain();
-      }
-      if (!spotlightRowElement('main', targetIdx)) {
-        S.rangeFilters.main = 'all';
-        A.safeLocSet(C.RANGE_FILTER_MAIN_KEY, 'all');
-        renderMain();
-        spotlightRowElement('main', targetIdx);
-      }
+      jumpToRow('main', chip.dataset.jumpRow);
     });
+
+    // Propagate-forward inline bar (8א)
+    var propBar = document.getElementById('mainPropagateBar');
+    if (propBar) {
+      propBar.addEventListener('click', function (e) {
+        var applyBtn = e.target.closest ? e.target.closest('[data-propagate-apply]') : null;
+        if (applyBtn) {
+          applyMainPropagateForward();
+          return;
+        }
+        var dismissBtn = e.target.closest ? e.target.closest('[data-propagate-dismiss]') : null;
+        if (dismissBtn) {
+          S.pendingMainPropagate = null;
+          renderMainPropagateBar();
+        }
+      });
+    }
 
     // Search inputs (Main + Simulator)
     function bindSearch(scope, inputId, clearId, statusId) {
@@ -1065,6 +1155,7 @@
   A.renderMain = renderMain;
   A.renderAll = renderAll;
   A.switchTab = switchTab;
+  A.jumpToRow = jumpToRow;
   A.jumpToCurrentMonth = jumpToCurrentMonth;
 
   // ==================== BOOTSTRAP ====================
