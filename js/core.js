@@ -1,0 +1,1823 @@
+(function () {
+  'use strict';
+
+  var BudgetApp = window.BudgetApp = window.BudgetApp || {};
+
+  // ==================== CONSTANTS ====================
+  var CONSTANTS = {
+    STORAGE_KEY: 'budget_v2_account_state_v2',
+    FIREBASE_CFG_STORAGE_KEY: 'budget_v2_firebase_config',
+    LOCAL_ONLY_KEY: 'budget_v2_local_only_mode',
+    THEME_KEY: 'budget_v2_theme',
+    CHART_MODE_KEY: 'budget_v2_chart_mode',
+    CLIENT_ID_KEY: 'budget_v2_client_id',
+    RANGE_FILTER_MAIN_KEY: 'budget_v2_range_filter_main',
+    RANGE_FILTER_SIM_KEY: 'budget_v2_range_filter_sim',
+    HEBREW_MONTHS: [
+      'ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
+      'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'
+    ],
+    DEFAULT_ONGOING_PRESETS: [
+      { label: 'בסיסי', amount: 1600 },
+      { label: 'מורחב', amount: 3200 }
+    ],
+    DEFAULT_MAIN_DATA: {
+      v2StartBalance: 5000,
+      ongoingPresets: [
+        { label: 'בסיסי', amount: 1600 },
+        { label: 'מורחב', amount: 3200 }
+      ],
+      v2Rows: [
+        { id: 'r1', month: 'ינואר', income: 8000, invest: 2400, investPct: 30, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+        { id: 'r2', month: 'פברואר', income: 8000, invest: 2400, investPct: 30, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' },
+        { id: 'r3', month: 'מרץ', income: 8000, invest: 3200, investPct: 40, special: 500, ongoing: 3200, incomeComment: '', ongoingComment: '', specialComment: '' }
+      ],
+      v2Loans: [],
+      v2LoansCollapsed: false,
+      v2InsightsCollapsed: false,
+      v2SafetyCushion: 0
+    },
+    NOTE_CATEGORIES: [
+      { field: 'incomeComment', itemsField: 'incomeItems', valueField: 'income', label: 'הכנסות', short: 'הכנסות', dot: 'var(--c1)', placeholder: 'הערה חופשית להכנסות...', itemPlaceholder: 'לדוגמה: משכורת / אבטחה' },
+      { field: 'ongoingComment', itemsField: 'ongoingItems', valueField: 'ongoing', label: 'הוצאות שוטפות', short: 'שוטפות', dot: 'var(--c4)', placeholder: 'הערה חופשית לשוטפות...', itemPlaceholder: 'לדוגמה: אוכל / בילויים' },
+      { field: 'specialComment', itemsField: 'specialItems', valueField: 'special', label: 'הוצאות מיוחדות', short: 'מיוחדות', dot: 'var(--c3)', placeholder: 'הערה חופשית למיוחדות...', itemPlaceholder: 'לדוגמה: טיסה / סקי' }
+    ]
+  };
+
+  // ==================== SAFE STORAGE & FORMAT HELPERS ====================
+  function safeSessGet(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
+  function safeSessSet(k, v) { try { window.sessionStorage.setItem(k, v); } catch (e) {} }
+  function safeSessDel(k) { try { window.sessionStorage.removeItem(k); } catch (e) {} }
+  function safeLocGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function safeLocSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
+  function safeLocDel(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + '\u00A0₪'; }
+
+  function fmtSigned(n) {
+    var val = Math.round(Number(n) || 0);
+    return '<bdi dir="ltr" class="num nowrap">' + (val >= 0 ? '+' : '-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪</bdi>';
+  }
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function highlightMatch(text, query) {
+    var safeText = esc(text);
+    var q = String(query || '').trim();
+    if (!q) return safeText;
+    var escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    try {
+      return safeText.replace(new RegExp('(' + escapedQ + ')', 'gi'), '<mark class="search-highlight">$1</mark>');
+    } catch (e) {
+      return safeText;
+    }
+  }
+
+  function loadSavedRangeFilter(key) {
+    var val = safeLocGet(key);
+    if (val === 'fromCurrent' || val === 'currentYear' || val === 'unlocked') return val;
+    return 'all';
+  }
+
+  // ==================== SHARED RUNTIME STATE ====================
+  var state = {
+    appPayload: null,
+    activeTab: 'main',
+    undoStacks: { main: [], simulator: [] },
+    redoStacks: { main: [], simulator: [] },
+    expandedNotes: { main: {}, simulator: {} },
+    searchQueries: { main: '', simulator: '' },
+    rangeFilters: {
+      main: loadSavedRangeFilter(CONSTANTS.RANGE_FILTER_MAIN_KEY),
+      simulator: loadSavedRangeFilter(CONSTANTS.RANGE_FILTER_SIM_KEY)
+    },
+    gnWhatIfEnabled: false,
+    gnWhatIfExcluded: {},
+    gnOpenScheduleId: null,
+    lastMainEndBalance: 0,
+    lastSimEndBalance: 0,
+    mainChartMode: safeLocGet(CONSTANTS.CHART_MODE_KEY) === 'stacked' ? 'stacked' : 'grouped',
+    isEditingStartBalance: false,
+    isEditingSafetyCushion: false,
+    mainSliderUndoSnapshot: null,
+    simSliderUndoSnapshot: null,
+    simParamUndoSnapshot: null,
+    renamingScenarioId: null,
+
+    // Firebase Auth & Firestore state
+    fbApp: null,
+    fbAuth: null,
+    fbDb: null,
+    currentUser: null,
+    firestoreUnsubscribe: null,
+    cloudSaveTimer: null,
+    isCloudRequestInFlight: false,
+    lastLocalSentToken: '',
+
+    // Modals & Toast state
+    pendingConfirmCallback: null,
+    monthCloseState: { rowIdx: -1, timing: 'end', autoSwitchedToManual: false },
+    toastTimer: null,
+    toastActionCallback: null
+  };
+
+  window.onerror = function (msg) {
+    var label = document.getElementById('saveStatusText');
+    var dot = document.getElementById('saveStatusDot');
+    if (label) label.textContent = 'שגיאה: ' + msg;
+    if (dot) dot.style.background = 'var(--error)';
+  };
+
+  // ==================== THEME TOGGLE ====================
+  function getEffectiveTheme() {
+    var attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'dark' || attr === 'light') return attr;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+    return 'light';
+  }
+
+  function applyTheme(theme) {
+    if (theme === 'dark' || theme === 'light') {
+      document.documentElement.setAttribute('data-theme', theme);
+      safeLocSet(CONSTANTS.THEME_KEY, theme);
+    }
+    var effective = getEffectiveTheme();
+    var meta = document.getElementById('themeColorMeta');
+    if (meta) meta.setAttribute('content', effective === 'dark' ? '#170b14' : '#b818c9');
+    var btn = document.getElementById('themeToggleBtn');
+    if (btn) {
+      btn.textContent = effective === 'dark' ? '☀️' : '🌙';
+      btn.title = effective === 'dark' ? 'עבור למצב בהיר' : 'עבור למצב כהה';
+    }
+  }
+
+  // ==================== TOAST / SNACKBAR ====================
+  function hideToast() {
+    var bar = document.getElementById('toastBar');
+    if (bar) bar.classList.add('hidden');
+    state.toastActionCallback = null;
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+  }
+
+  function showToast(message, actionLabel, onAction, durationMs) {
+    var bar = document.getElementById('toastBar');
+    var msgEl = document.getElementById('toastMessage');
+    var btnEl = document.getElementById('toastActionBtn');
+    if (!bar || !msgEl || !btnEl) return;
+
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    msgEl.textContent = message;
+    if (actionLabel && typeof onAction === 'function') {
+      btnEl.textContent = actionLabel;
+      btnEl.classList.remove('hidden');
+      state.toastActionCallback = onAction;
+    } else {
+      btnEl.classList.add('hidden');
+      state.toastActionCallback = null;
+    }
+    bar.classList.remove('hidden');
+    state.toastTimer = setTimeout(hideToast, durationMs || (actionLabel ? 6000 : 3200));
+  }
+
+  // ==================== CONFIRM MODAL ====================
+  function openConfirmModal(title, bodyText, okLabel, onConfirm, options) {
+    var opts = options || {};
+    var modal = document.getElementById('confirmModal');
+    var titleEl = document.getElementById('confirmModalTitle');
+    var bodyEl = document.getElementById('confirmModalBody');
+    var okBtn = document.getElementById('confirmOkBtn');
+    if (titleEl) titleEl.textContent = title || 'אישור פעולה';
+    if (bodyEl) {
+      if (opts.isHtml) bodyEl.innerHTML = bodyText || '';
+      else bodyEl.textContent = bodyText || '';
+    }
+    if (okBtn) {
+      okBtn.textContent = okLabel || 'מחק';
+      okBtn.classList.toggle('btn-primary', opts.tone === 'primary');
+      okBtn.classList.toggle('btn-danger', opts.tone !== 'primary');
+    }
+    state.pendingConfirmCallback = onConfirm;
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeConfirmModal() {
+    var modal = document.getElementById('confirmModal');
+    if (modal) modal.classList.add('hidden');
+    state.pendingConfirmCallback = null;
+  }
+
+  // ==================== DATA NORMALIZATION ====================
+  function getRowInvestPct(row) {
+    if (row && typeof row.investPct === 'number' && !isNaN(row.investPct)) {
+      return Math.min(100, Math.max(0, Math.round(row.investPct)));
+    }
+    var inc = Number(row && row.income) || 0;
+    var inv = Number(row && row.invest) || 0;
+    if (inc <= 0) return 0;
+    return Math.min(100, Math.max(0, Math.round((inv / inc) * 100)));
+  }
+
+  function getOngoingPresets(mainData) {
+    var m = mainData || (state.appPayload && state.appPayload.mainData);
+    var src = m && Array.isArray(m.ongoingPresets) && m.ongoingPresets.length >= 2
+      ? m.ongoingPresets
+      : CONSTANTS.DEFAULT_ONGOING_PRESETS;
+    return [
+      { label: String(src[0].label || CONSTANTS.DEFAULT_ONGOING_PRESETS[0].label), amount: Math.max(0, Number(src[0].amount) || 0) },
+      { label: String(src[1].label || CONSTANTS.DEFAULT_ONGOING_PRESETS[1].label), amount: Math.max(0, Number(src[1].amount) || 0) }
+    ];
+  }
+
+  function normalizeLoansList(loans) {
+    if (!Array.isArray(loans)) return [];
+    return loans.filter(function (l) { return l && typeof l === 'object'; }).map(function (l, idx) {
+      if (!l.id) l.id = 'loan-' + idx + '-' + Date.now();
+      l.direction = l.direction === 'borrowed' ? 'borrowed' : 'lent';
+      l.installments = Math.min(24, Math.max(1, Math.round(Number(l.installments) || 1)));
+      l.repaid = !!l.repaid;
+      l.amount = Math.max(0, Math.round(Number(l.amount) || 0));
+      if (typeof l.note !== 'string') l.note = '';
+      if (typeof l.giveMonthId !== 'string') l.giveMonthId = '';
+      if (typeof l.returnMonthId !== 'string') l.returnMonthId = '';
+      return l;
+    });
+  }
+
+  function ensureMainSettings(mainData) {
+    if (!mainData || typeof mainData !== 'object') return mainData;
+    (mainData.v2Rows || []).forEach(function (r, idx) {
+      if (!r.id) r.id = 'r-' + idx + '-' + Date.now();
+      r.investPct = getRowInvestPct(r);
+    });
+    mainData.v2Loans = normalizeLoansList(mainData.v2Loans);
+    if (typeof mainData.v2LoansCollapsed !== 'boolean') mainData.v2LoansCollapsed = false;
+    if (typeof mainData.v2InsightsCollapsed !== 'boolean') mainData.v2InsightsCollapsed = false;
+    mainData.v2SafetyCushion = Math.max(0, Math.round(Number(mainData.v2SafetyCushion) || 0));
+    if (!Array.isArray(mainData.ongoingPresets) || mainData.ongoingPresets.length < 2) {
+      mainData.ongoingPresets = clone(CONSTANTS.DEFAULT_ONGOING_PRESETS);
+    }
+    return mainData;
+  }
+
+  function getFirstUnlockedRowId(rows) {
+    if (!Array.isArray(rows) || !rows.length) return '';
+    for (var i = 0; i < rows.length; i++) {
+      if (!rows[i].locked) return rows[i].id || '';
+    }
+    return rows[0].id || '';
+  }
+
+  function getSimApplyStartIndex(simData) {
+    var rows = (simData && simData.rows) || [];
+    if (!rows.length) return 0;
+    if (simData.applyFromRowId) {
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].id === simData.applyFromRowId) return i;
+      }
+    }
+    for (var j = 0; j < rows.length; j++) {
+      if (!rows[j].locked) return j;
+    }
+    return 0;
+  }
+
+  function createDefaultSimulatorFromMain(mainData) {
+    ensureMainSettings(mainData);
+    var rowsCopy = clone(mainData.v2Rows);
+    return {
+      startBalance: mainData.v2StartBalance,
+      investPct: 40,
+      autoSyncInvest: true,
+      annualReturn: 7,
+      horizonYears: 5,
+      postJulyInvest: 3200,
+      applyFromRowId: getFirstUnlockedRowId(rowsCopy),
+      isCustomized: false,
+      syncedFromMainAt: mainData.lastModifiedAt || new Date().toISOString(),
+      rows: rowsCopy,
+      loans: clone(mainData.v2Loans || []),
+      loansCollapsed: !!mainData.v2LoansCollapsed,
+      activeScenarioId: ''
+    };
+  }
+
+  function normalizeSimulatorState(simData, mainData) {
+    if (!simData || !Array.isArray(simData.rows)) {
+      return createDefaultSimulatorFromMain(mainData);
+    }
+    simData.rows.forEach(function (r, idx) {
+      if (!r.id) r.id = 'sim-' + idx + '-' + Date.now();
+      r.investPct = getRowInvestPct(r);
+    });
+    if (!Array.isArray(simData.loans)) {
+      simData.loans = clone((mainData && mainData.v2Loans) || []);
+    } else {
+      simData.loans = normalizeLoansList(simData.loans);
+    }
+    if (typeof simData.loansCollapsed !== 'boolean') simData.loansCollapsed = false;
+    if (!simData.applyFromRowId) simData.applyFromRowId = getFirstUnlockedRowId(simData.rows);
+    if (typeof simData.isCustomized !== 'boolean') simData.isCustomized = false;
+    if (typeof simData.activeScenarioId !== 'string') simData.activeScenarioId = '';
+    if (simData.startBalance == null || isNaN(Number(simData.startBalance))) {
+      simData.startBalance = mainData ? (Number(mainData.v2StartBalance) || 0) : 0;
+    }
+    if (simData.investPct == null || isNaN(Number(simData.investPct))) simData.investPct = 40;
+    if (typeof simData.autoSyncInvest !== 'boolean') simData.autoSyncInvest = true;
+    if (simData.annualReturn == null || isNaN(Number(simData.annualReturn))) simData.annualReturn = 7;
+    if (simData.horizonYears == null || isNaN(Number(simData.horizonYears))) simData.horizonYears = 5;
+    if (simData.postJulyInvest == null || isNaN(Number(simData.postJulyInvest))) simData.postJulyInvest = 3200;
+    return simData;
+  }
+
+  function normalizeSimulatorScenarios(list, mainData) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (sc) {
+      return sc && typeof sc === 'object' && sc.data && Array.isArray(sc.data.rows);
+    }).map(function (sc, idx) {
+      if (!sc.id) sc.id = 'scen-' + idx + '-' + Date.now();
+      sc.name = String(sc.name || ('תרחיש ' + (idx + 1))).trim() || ('תרחיש ' + (idx + 1));
+      sc.savedAt = sc.savedAt || new Date().toISOString();
+      sc.data = normalizeSimulatorState(sc.data, mainData);
+      return sc;
+    });
+  }
+
+  function createDefaultGeneralNotes() {
+    return { collapsed: false, freeText: '', items: [] };
+  }
+
+  function ensurePayloadIntegrity(payload) {
+    if (!payload || typeof payload !== 'object') return createDefaultPayload();
+    if (!payload.mainData || !Array.isArray(payload.mainData.v2Rows)) {
+      payload.mainData = clone(CONSTANTS.DEFAULT_MAIN_DATA);
+    }
+    ensureMainSettings(payload.mainData);
+    payload.simulatorData = normalizeSimulatorState(payload.simulatorData, payload.mainData);
+    payload.simulatorScenarios = normalizeSimulatorScenarios(payload.simulatorScenarios, payload.mainData);
+
+    // Clear dangling activeScenarioId if scenario was deleted
+    if (payload.simulatorData.activeScenarioId) {
+      var exists = payload.simulatorScenarios.some(function (sc) { return sc.id === payload.simulatorData.activeScenarioId; });
+      if (!exists) payload.simulatorData.activeScenarioId = '';
+    }
+
+    if (!payload.generalNotes || typeof payload.generalNotes !== 'object') {
+      payload.generalNotes = createDefaultGeneralNotes();
+    }
+    if (typeof payload.generalNotes.freeText !== 'string') payload.generalNotes.freeText = '';
+    if (!Array.isArray(payload.generalNotes.items)) payload.generalNotes.items = [];
+    if (typeof payload.generalNotes.collapsed !== 'boolean') payload.generalNotes.collapsed = false;
+    return payload;
+  }
+
+  function createDefaultPayload() {
+    var mainCopy = clone(CONSTANTS.DEFAULT_MAIN_DATA);
+    var now = new Date().toISOString();
+    mainCopy.lastModifiedAt = now;
+    return {
+      version: 2,
+      updatedAt: now,
+      mainData: mainCopy,
+      simulatorData: createDefaultSimulatorFromMain(mainCopy),
+      simulatorScenarios: [],
+      generalNotes: createDefaultGeneralNotes()
+    };
+  }
+
+  function loadLocalPayload() {
+    try {
+      var raw = safeLocGet(CONSTANTS.STORAGE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
+          return ensurePayloadIntegrity(parsed);
+        }
+      }
+    } catch (e) {}
+    return createDefaultPayload();
+  }
+
+  state.appPayload = loadLocalPayload();
+
+  function onMainDataChanged() {
+    var payload = state.appPayload;
+    var now = new Date().toISOString();
+    payload.mainData.lastModifiedAt = now;
+    if (!payload.simulatorData || !payload.simulatorData.isCustomized) {
+      payload.simulatorData = createDefaultSimulatorFromMain(payload.mainData);
+    }
+    updateSimulatorOutdatedIndicators();
+  }
+
+  function isSimulatorOutdated() {
+    var s = state.appPayload.simulatorData;
+    var m = state.appPayload.mainData;
+    if (!s || !s.isCustomized || !m.lastModifiedAt) return false;
+    if (!s.syncedFromMainAt) return true;
+    return m.lastModifiedAt > s.syncedFromMainAt;
+  }
+
+  function updateSimulatorOutdatedIndicators() {
+    var outdated = isSimulatorOutdated();
+    var dot = document.getElementById('simOutdatedDot');
+    var hint = document.getElementById('simOutdatedHint');
+    if (dot) dot.classList.toggle('hidden', !outdated);
+    if (hint) hint.classList.toggle('hidden', !outdated);
+  }
+
+  // ==================== UNDO / REDO HISTORY ====================
+  function makeHistorySnapshot(scope, label) {
+    var payload = state.appPayload;
+    var snap = {
+      snapshot: scope === 'main' ? clone(payload.mainData) : clone(payload.simulatorData),
+      generalNotes: clone(payload.generalNotes),
+      label: label || 'פעולה'
+    };
+    if (scope === 'simulator') {
+      snap.simulatorScenarios = clone(payload.simulatorScenarios || []);
+    }
+    return snap;
+  }
+
+  function pushUndo(scope, label) {
+    var stack = state.undoStacks[scope];
+    stack.push(makeHistorySnapshot(scope, label));
+    if (stack.length > 50) stack.shift();
+    state.redoStacks[scope] = [];
+    updateHistoryButtons();
+  }
+
+  function pushPreCapturedUndo(scope, entry) {
+    var stack = state.undoStacks[scope];
+    stack.push(entry);
+    if (stack.length > 50) stack.shift();
+    state.redoStacks[scope] = [];
+    updateHistoryButtons();
+  }
+
+  function updateHistoryButtons() {
+    var uStack = state.undoStacks[state.activeTab];
+    var rStack = state.redoStacks[state.activeTab];
+    var uBtn = document.getElementById('undoBtn');
+    var uBadge = document.getElementById('undoCountBadge');
+    var rBtn = document.getElementById('redoBtn');
+    var rBadge = document.getElementById('redoCountBadge');
+
+    if (uBtn && uBadge) {
+      uBtn.disabled = uStack.length === 0;
+      if (uStack.length > 0) {
+        uBadge.textContent = uStack.length;
+        uBadge.classList.remove('hidden');
+        uBtn.title = 'ביטול: ' + (uStack[uStack.length - 1].label || 'פעולה') + ' (Ctrl+Z)';
+      } else {
+        uBadge.classList.add('hidden');
+        uBtn.title = 'אין פעולות לביטול';
+      }
+    }
+
+    if (rBtn && rBadge) {
+      rBtn.disabled = rStack.length === 0;
+      if (rStack.length > 0) {
+        rBadge.textContent = rStack.length;
+        rBadge.classList.remove('hidden');
+        rBtn.title = 'בצע מחדש: ' + (rStack[rStack.length - 1].label || 'פעולה') + ' (Ctrl+Shift+Z)';
+      } else {
+        rBadge.classList.add('hidden');
+        rBtn.title = 'אין פעולות לביצוע מחדש';
+      }
+    }
+  }
+
+  function performUndo() {
+    var tab = state.activeTab;
+    var uStack = state.undoStacks[tab];
+    if (!uStack.length) return;
+    var entry = uStack.pop();
+    state.redoStacks[tab].push(makeHistorySnapshot(tab, entry.label));
+    if (state.redoStacks[tab].length > 50) state.redoStacks[tab].shift();
+
+    if (tab === 'main') {
+      state.appPayload.mainData = entry.snapshot;
+      onMainDataChanged();
+    } else {
+      state.appPayload.simulatorData = entry.snapshot;
+      if (Array.isArray(entry.simulatorScenarios)) {
+        state.appPayload.simulatorScenarios = entry.simulatorScenarios;
+      }
+    }
+    if (entry.generalNotes) state.appPayload.generalNotes = entry.generalNotes;
+
+    updateHistoryButtons();
+    if (BudgetApp.renderAll) BudgetApp.renderAll();
+    if (BudgetApp.persistState) BudgetApp.persistState();
+    showToast('בוטל: ' + (entry.label || 'פעולה'), '↷ בצע מחדש', performRedo, 4000);
+  }
+
+  function performRedo() {
+    var tab = state.activeTab;
+    var rStack = state.redoStacks[tab];
+    if (!rStack.length) return;
+    var entry = rStack.pop();
+    state.undoStacks[tab].push(makeHistorySnapshot(tab, entry.label));
+    if (state.undoStacks[tab].length > 50) state.undoStacks[tab].shift();
+
+    if (tab === 'main') {
+      state.appPayload.mainData = entry.snapshot;
+      onMainDataChanged();
+    } else {
+      state.appPayload.simulatorData = entry.snapshot;
+      if (Array.isArray(entry.simulatorScenarios)) {
+        state.appPayload.simulatorScenarios = entry.simulatorScenarios;
+      }
+    }
+    if (entry.generalNotes) state.appPayload.generalNotes = entry.generalNotes;
+
+    updateHistoryButtons();
+    if (BudgetApp.renderAll) BudgetApp.renderAll();
+    if (BudgetApp.persistState) BudgetApp.persistState();
+    showToast('בוצע מחדש: ' + (entry.label || 'פעולה'));
+  }
+
+  // ==================== INLINE MATH EVALUATOR & SUB-ITEMS ====================
+  function parseMathAmount(raw) {
+    var str = String(raw == null ? '' : raw).trim();
+    if (!str) return null;
+    var cleaned = str
+      .replace(/₪/g, '')
+      .replace(/,/g, '')
+      .replace(/×/g, '*')
+      .replace(/÷/g, '/')
+      .replace(/\s+/g, '');
+    if (!cleaned) return null;
+    if (!/^[0-9+\-*/().]+$/.test(cleaned)) {
+      var fallback = Number(cleaned);
+      return isNaN(fallback) ? null : { value: Math.round(fallback), wasExpression: false, raw: str };
+    }
+
+    var hasOperator = /[+\-*/]/.test(cleaned.slice(1));
+    var pos = 0;
+
+    function parseExpr() {
+      var left = parseTerm();
+      while (pos < cleaned.length && (cleaned[pos] === '+' || cleaned[pos] === '-')) {
+        var op = cleaned[pos++];
+        var right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+      }
+      return left;
+    }
+
+    function parseTerm() {
+      var left = parseFactor();
+      while (pos < cleaned.length && (cleaned[pos] === '*' || cleaned[pos] === '/')) {
+        var op = cleaned[pos++];
+        var right = parseFactor();
+        if (op === '*') left *= right;
+        else left = right === 0 ? 0 : left / right;
+      }
+      return left;
+    }
+
+    function parseFactor() {
+      if (cleaned[pos] === '+') { pos++; return parseFactor(); }
+      if (cleaned[pos] === '-') { pos++; return -parseFactor(); }
+      if (cleaned[pos] === '(') {
+        pos++;
+        var val = parseExpr();
+        if (cleaned[pos] === ')') pos++;
+        return val;
+      }
+      var start = pos;
+      while (pos < cleaned.length && ((cleaned[pos] >= '0' && cleaned[pos] <= '9') || cleaned[pos] === '.')) {
+        pos++;
+      }
+      if (start === pos) return NaN;
+      return parseFloat(cleaned.slice(start, pos));
+    }
+
+    var result = parseExpr();
+    if (pos !== cleaned.length || !isFinite(result) || isNaN(result)) return null;
+    return { value: Math.round(result), wasExpression: hasOperator, raw: str };
+  }
+
+  function getCategoryByValueField(valueField) {
+    for (var i = 0; i < CONSTANTS.NOTE_CATEGORIES.length; i++) {
+      if (CONSTANTS.NOTE_CATEGORIES[i].valueField === valueField) return CONSTANTS.NOTE_CATEGORIES[i];
+    }
+    return null;
+  }
+
+  function getRowSubItems(row, itemsField) {
+    if (!row || !Array.isArray(row[itemsField])) return [];
+    return row[itemsField];
+  }
+
+  function sumSubItems(items) {
+    var total = 0;
+    (items || []).forEach(function (it) {
+      total += Number(it && it.amount) || 0;
+    });
+    return Math.round(total);
+  }
+
+  function formatSubItemsSummary(items) {
+    return (items || []).map(function (it) {
+      var lbl = String(it && it.label || '').trim();
+      var amt = Math.round(Number(it && it.amount) || 0);
+      if (lbl) return lbl + ' (' + amt.toLocaleString('he-IL') + '\u00A0₪)';
+      return amt.toLocaleString('he-IL') + '\u00A0₪';
+    }).join(' · ');
+  }
+
+  function parseNoteIntoSubItems(text) {
+    var raw = String(text || '').trim();
+    if (!raw) return [];
+    var parts = raw.split(/\s*[·+\n;]\s*|,(?!\d{3}\b)/).map(function (p) { return p.trim(); }).filter(Boolean);
+    var parsed = [];
+    parts.forEach(function (seg, i) {
+      var numMatch = seg.match(/~?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:₪|ש["״']?ח)/);
+      if (!numMatch) {
+        numMatch = seg.match(/~?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)/);
+      }
+      if (!numMatch) return;
+      var amt = Math.round(parseFloat(numMatch[1].replace(/,/g, '')) || 0);
+      if (amt <= 0) return;
+      var label = seg.replace(numMatch[0], ' ')
+        .replace(/[~₪:–—\-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      parsed.push({
+        id: 'it-' + Date.now() + '-' + i + '-' + Math.random().toString(36).slice(2, 5),
+        label: label || 'פריט',
+        amount: amt
+      });
+    });
+    return parsed;
+  }
+
+  function canParseNoteToSubItems(text) {
+    return parseNoteIntoSubItems(text).length > 0;
+  }
+
+  function syncRowCategoryFromSubItems(row, cat, scope, rowIdx) {
+    var items = getRowSubItems(row, cat.itemsField);
+    var total = sumSubItems(items);
+    row[cat.valueField] = total;
+    if (cat.valueField === 'income') {
+      if (scope === 'simulator') {
+        var simData = state.appPayload.simulatorData;
+        var startIdx = getSimApplyStartIndex(simData);
+        if (simData.autoSyncInvest && rowIdx >= startIdx) {
+          row.investPct = simData.investPct;
+          row.invest = Math.round(total * (simData.investPct / 100));
+        } else {
+          row.investPct = getRowInvestPct(row);
+          row.invest = Math.round(total * (row.investPct / 100));
+        }
+      } else {
+        row.investPct = getRowInvestPct(row);
+        row.invest = Math.round(total * (row.investPct / 100));
+      }
+    }
+  }
+
+  // ==================== LOANS & SERIES CALCULATIONS ====================
+  function getLoanInstallmentSchedule(loan, rows) {
+    var amt = Math.max(0, Math.round(Number(loan && loan.amount) || 0));
+    var n = Math.min(24, Math.max(1, Math.round(Number(loan && loan.installments) || 1)));
+    var list = Array.isArray(rows) ? rows : [];
+    if (!loan || !loan.returnMonthId) {
+      return { parts: [], totalCount: n, scheduledCount: 0, startIdx: -1 };
+    }
+    var startIdx = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === loan.returnMonthId) { startIdx = i; break; }
+    }
+    if (startIdx < 0) {
+      if (!list.length) {
+        return {
+          parts: [{ rowId: loan.returnMonthId, month: '', amount: amt, index: 1, total: 1, locked: false }],
+          totalCount: 1,
+          scheduledCount: 1,
+          startIdx: 0
+        };
+      }
+      return { parts: [], totalCount: n, scheduledCount: 0, startIdx: -1 };
+    }
+    var base = Math.floor(amt / n);
+    var rem = amt - base * n;
+    var parts = [];
+    for (var k = 0; k < n; k++) {
+      if (startIdx + k >= list.length) break;
+      var r = list[startIdx + k];
+      parts.push({
+        rowId: r.id,
+        month: r.month || '',
+        amount: base + (k < rem ? 1 : 0),
+        index: k + 1,
+        total: n,
+        locked: !!r.locked
+      });
+    }
+    return { parts: parts, totalCount: n, scheduledCount: parts.length, startIdx: startIdx };
+  }
+
+  function buildLoanMaps(loans, rows) {
+    var returnById = {}, givenById = {};
+    var returnNotesById = {}, givenNotesById = {};
+    (loans || []).forEach(function (loan) {
+      var amt = Math.max(0, Math.round(Number(loan && loan.amount) || 0));
+      if (amt <= 0) return;
+      var isBorrowed = loan.direction === 'borrowed';
+      var baseName = (loan.note && loan.note.trim()) ? loan.note.trim() : (isBorrowed ? 'הלוואה שלקחתי' : 'הלוואה שנתתי');
+
+      if (loan.giveMonthId) {
+        if (isBorrowed) {
+          returnById[loan.giveMonthId] = (returnById[loan.giveMonthId] || 0) + amt;
+          if (!returnNotesById[loan.giveMonthId]) returnNotesById[loan.giveMonthId] = [];
+          returnNotesById[loan.giveMonthId].push('קבלה (' + baseName + '): +' + fmt(amt));
+        } else {
+          givenById[loan.giveMonthId] = (givenById[loan.giveMonthId] || 0) + amt;
+          if (!givenNotesById[loan.giveMonthId]) givenNotesById[loan.giveMonthId] = [];
+          givenNotesById[loan.giveMonthId].push('מתן (' + baseName + '): ' + fmt(amt));
+        }
+      }
+
+      if (loan.returnMonthId) {
+        var sched = getLoanInstallmentSchedule(loan, rows);
+        sched.parts.forEach(function (part) {
+          if (part.amount <= 0) return;
+          var instSuffix = part.total > 1 ? ' (' + part.index + '/' + part.total + ')' : '';
+          if (isBorrowed) {
+            givenById[part.rowId] = (givenById[part.rowId] || 0) + part.amount;
+            if (!givenNotesById[part.rowId]) givenNotesById[part.rowId] = [];
+            givenNotesById[part.rowId].push('החזר שלי (' + baseName + instSuffix + '): ' + fmt(part.amount));
+          } else {
+            returnById[part.rowId] = (returnById[part.rowId] || 0) + part.amount;
+            if (!returnNotesById[part.rowId]) returnNotesById[part.rowId] = [];
+            returnNotesById[part.rowId].push('החזר אליי (' + baseName + instSuffix + '): +' + fmt(part.amount));
+          }
+        });
+      }
+    });
+    return {
+      returnById: returnById,
+      givenById: givenById,
+      returnNotesById: returnNotesById,
+      givenNotesById: givenNotesById
+    };
+  }
+
+  function computeSeries(startBalance, rows, novAdj, loans) {
+    var balance = Number(startBalance) || 0;
+    var loanMaps = buildLoanMaps(loans, rows);
+    var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
+
+    var computedRows = (rows || []).map(function (row, idx) {
+      var incomeItems = getRowSubItems(row, 'incomeItems');
+      var ongoingItems = getRowSubItems(row, 'ongoingItems');
+      var specialItems = getRowSubItems(row, 'specialItems');
+
+      var inc = incomeItems.length > 0 ? sumSubItems(incomeItems) : (Number(row.income) || 0);
+      var linkedRet = row.id ? (loanMaps.returnById[row.id] || 0) : 0;
+      var linkedGive = row.id ? (loanMaps.givenById[row.id] || 0) : 0;
+      var lRet = (Number(row.loanReturn) || 0) + linkedRet;
+      var inv = Number(row.invest) || 0;
+      var spec = specialItems.length > 0 ? sumSubItems(specialItems) : (Number(row.special) || 0);
+      var ong = ongoingItems.length > 0 ? sumSubItems(ongoingItems) : (Number(row.ongoing) || 0);
+      var lGive = (Number(row.loanGiven) || 0) + linkedGive;
+      var net = inc + lRet - inv - spec - ong - lGive;
+
+      // Keep legacy rounding adjustment compatibility if present in loaded cloud payload
+      var adj = (novAdj && idx === 0 && Number(startBalance) === 5500 && inc === 360 && inv === 0 && spec === 0 && ong === 1000 && lRet === 0 && lGive === 0) ? novAdj : 0;
+      var calcEndBalance = balance + net + adj;
+      var hasManualEnd = row.manualEndBalance !== null && row.manualEndBalance !== undefined && row.manualEndBalance !== '' && !isNaN(Number(row.manualEndBalance));
+      balance = hasManualEnd ? Number(row.manualEndBalance) : calcEndBalance;
+
+      totalIncome += inc;
+      totalLoanReturn += lRet;
+      totalInvest += inv;
+      totalSpecial += spec;
+      totalOngoing += ong;
+      totalLoanGiven += lGive;
+
+      return {
+        origIdx: idx,
+        id: row.id,
+        month: row.month,
+        income: inc,
+        incomeItems: incomeItems,
+        loanReturn: lRet,
+        linkedLoanReturn: linkedRet,
+        loanReturnNotes: row.id ? (loanMaps.returnNotesById[row.id] || []) : [],
+        invest: inv,
+        investPct: getRowInvestPct(row),
+        special: spec,
+        specialItems: specialItems,
+        ongoing: ong,
+        ongoingItems: ongoingItems,
+        loanGiven: lGive,
+        linkedLoanGiven: linkedGive,
+        loanGivenNotes: row.id ? (loanMaps.givenNotesById[row.id] || []) : [],
+        incomeComment: row.incomeComment || '',
+        ongoingComment: row.ongoingComment || '',
+        specialComment: row.specialComment || '',
+        net: net,
+        endBalance: balance,
+        calcEndBalance: calcEndBalance,
+        isManualEndBalance: hasManualEnd,
+        manualGap: hasManualEnd ? Math.round(balance - calcEndBalance) : 0,
+        locked: !!row.locked,
+        bankCloseMeta: row.bankCloseMeta || null
+      };
+    });
+
+    var totalExpenses = totalSpecial + totalOngoing;
+    var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
+    return {
+      rows: computedRows,
+      periodStartBalance: Number(startBalance) || 0,
+      isFiltered: false,
+      totalRowCount: computedRows.length,
+      totalIncome: totalIncome,
+      totalLoanReturn: totalLoanReturn,
+      totalInvest: totalInvest,
+      totalSpecial: totalSpecial,
+      totalOngoing: totalOngoing,
+      totalLoanGiven: totalLoanGiven,
+      totalExpenses: totalExpenses,
+      totalOutflows: totalOutflows,
+      endBalance: balance,
+      netGrowth: balance - (Number(startBalance) || 0)
+    };
+  }
+
+  // ==================== SMART MONTH NAMING, YEAR INFERENCE & RANGE FILTERING ====================
+  function parseMonthMeta(rawLabel) {
+    var raw = String(rawLabel || '').trim();
+    var monthIdx = -1;
+    for (var i = 0; i < CONSTANTS.HEBREW_MONTHS.length; i++) {
+      if (raw.indexOf(CONSTANTS.HEBREW_MONTHS[i]) !== -1) {
+        monthIdx = i;
+        break;
+      }
+    }
+    var explicitYear = null;
+    var yr4 = raw.match(/\b(20\d{2})\b/);
+    if (yr4) {
+      explicitYear = Number(yr4[1]);
+    } else {
+      var yr2 = raw.match(/['׳\-/\s](\d{2})(?:\s|$)/);
+      if (yr2) explicitYear = 2000 + Number(yr2[1]);
+    }
+    return { monthIdx: monthIdx, explicitYear: explicitYear };
+  }
+
+  function findCurrentMonthIndex(rows) {
+    if (!Array.isArray(rows) || !rows.length) return -1;
+    var now = new Date();
+    var curMonthIdx = now.getMonth();
+    var curYear = now.getFullYear();
+    var matches = [];
+    rows.forEach(function (r, idx) {
+      var meta = parseMonthMeta(r && r.month);
+      if (meta.monthIdx !== curMonthIdx) return;
+      if (meta.explicitYear !== null && meta.explicitYear !== curYear) return;
+      matches.push({ idx: idx, locked: !!r.locked });
+    });
+    if (!matches.length) return -1;
+    for (var i = 0; i < matches.length; i++) {
+      if (!matches[i].locked) return matches[i].idx;
+    }
+    return matches[matches.length - 1].idx;
+  }
+
+  function inferRowYears(rows, currentMonthIdx) {
+    var list = Array.isArray(rows) ? rows : [];
+    var metas = list.map(function (r) { return parseMonthMeta(r && r.month); });
+    var years = metas.map(function (m) { return m.explicitYear; });
+    var nowYear = new Date().getFullYear();
+
+    // Anchor at current month if known and missing explicit year
+    if (currentMonthIdx >= 0 && currentMonthIdx < years.length && years[currentMonthIdx] === null) {
+      years[currentMonthIdx] = nowYear;
+    }
+
+    // Find any anchor index (prefer currentMonthIdx, else first explicit year)
+    var anchorIdx = currentMonthIdx >= 0 ? currentMonthIdx : -1;
+    if (anchorIdx < 0) {
+      for (var i = 0; i < years.length; i++) {
+        if (years[i] !== null) { anchorIdx = i; break; }
+      }
+    }
+    if (anchorIdx < 0 && list.length > 0) {
+      // Fallback: anchor first recognizable month in current year
+      for (var k = 0; k < metas.length; k++) {
+        if (metas[k].monthIdx >= 0) {
+          years[k] = nowYear;
+          anchorIdx = k;
+          break;
+        }
+      }
+    }
+
+    if (anchorIdx >= 0) {
+      // Walk forward
+      for (var f = anchorIdx + 1; f < list.length; f++) {
+        if (years[f] !== null) continue;
+        var prevY = years[f - 1];
+        if (prevY === null) continue;
+        var prevM = metas[f - 1].monthIdx;
+        var curM = metas[f].monthIdx;
+        years[f] = (prevM >= 0 && curM >= 0 && curM < prevM) ? (prevY + 1) : prevY;
+      }
+      // Walk backward
+      for (var b = anchorIdx - 1; b >= 0; b--) {
+        if (years[b] !== null) continue;
+        var nextY = years[b + 1];
+        if (nextY === null) continue;
+        var nextM = metas[b + 1].monthIdx;
+        var curMb = metas[b].monthIdx;
+        years[b] = (nextM >= 0 && curMb >= 0 && curMb > nextM) ? (nextY - 1) : nextY;
+      }
+    }
+    return years;
+  }
+
+  function filterComputedSeriesByRange(fullSeries, rangeMode, currentMonthIdx) {
+    var mode = rangeMode || 'all';
+    var allRows = fullSeries.rows || [];
+    if (mode === 'all' || !allRows.length) {
+      return {
+        series: fullSeries,
+        mode: 'all',
+        fallbackNote: '',
+        currentMonthViewIdx: currentMonthIdx
+      };
+    }
+
+    var selected = [];
+    var fallbackNote = '';
+    var nowYear = new Date().getFullYear();
+
+    if (mode === 'fromCurrent') {
+      if (currentMonthIdx >= 0) {
+        selected = allRows.slice(currentMonthIdx);
+      } else {
+        selected = allRows.filter(function (r) { return !r.locked; });
+        if (!selected.length) selected = allRows.slice();
+        fallbackNote = 'החודש הנוכחי לא זוהה — מוצגים חודשים פתוחים';
+      }
+    } else if (mode === 'currentYear') {
+      var years = inferRowYears(allRows, currentMonthIdx);
+      selected = allRows.filter(function (r, idx) { return years[idx] === nowYear; });
+      if (!selected.length) {
+        selected = allRows.slice();
+        fallbackNote = 'לא נמצאו חודשים לשנת ' + nowYear + ' — מוצגים כל החודשים';
+      }
+    } else if (mode === 'unlocked') {
+      selected = allRows.filter(function (r) { return !r.locked; });
+      if (!selected.length) {
+        selected = allRows.slice();
+        fallbackNote = 'כל החודשים נעולים — מוצגים כל החודשים';
+      }
+    } else {
+      selected = allRows.slice();
+    }
+
+    var firstOrigIdx = selected.length ? selected[0].origIdx : 0;
+    var periodStartBalance = firstOrigIdx > 0
+      ? allRows[firstOrigIdx - 1].endBalance
+      : fullSeries.periodStartBalance;
+
+    var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
+    selected.forEach(function (r) {
+      totalIncome += r.income;
+      totalLoanReturn += r.loanReturn;
+      totalInvest += r.invest;
+      totalSpecial += r.special;
+      totalOngoing += r.ongoing;
+      totalLoanGiven += r.loanGiven;
+    });
+    var totalExpenses = totalSpecial + totalOngoing;
+    var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
+    var endBalance = selected.length ? selected[selected.length - 1].endBalance : periodStartBalance;
+
+    var viewCurIdx = -1;
+    for (var i = 0; i < selected.length; i++) {
+      if (selected[i].origIdx === currentMonthIdx) {
+        viewCurIdx = i;
+        break;
+      }
+    }
+
+    return {
+      series: {
+        rows: selected,
+        periodStartBalance: periodStartBalance,
+        isFiltered: selected.length !== allRows.length,
+        filterMode: mode,
+        totalRowCount: allRows.length,
+        totalIncome: totalIncome,
+        totalLoanReturn: totalLoanReturn,
+        totalInvest: totalInvest,
+        totalSpecial: totalSpecial,
+        totalOngoing: totalOngoing,
+        totalLoanGiven: totalLoanGiven,
+        totalExpenses: totalExpenses,
+        totalOutflows: totalOutflows,
+        endBalance: endBalance,
+        netGrowth: endBalance - periodStartBalance
+      },
+      mode: mode,
+      fallbackNote: fallbackNote,
+      currentMonthViewIdx: viewCurIdx
+    };
+  }
+
+  function suggestNextMonthName(rows) {
+    if (!rows || !rows.length) {
+      return CONSTANTS.HEBREW_MONTHS[new Date().getMonth()];
+    }
+    var lastMonth = String(rows[rows.length - 1].month || '').trim();
+    for (var i = 0; i < CONSTANTS.HEBREW_MONTHS.length; i++) {
+      var mName = CONSTANTS.HEBREW_MONTHS[i];
+      if (lastMonth.indexOf(mName) !== -1) {
+        var nextIdx = (i + 1) % 12;
+        var nextName = CONSTANTS.HEBREW_MONTHS[nextIdx];
+        var yearMatch = lastMonth.match(/(\d{2,4})/);
+        if (yearMatch) {
+          var yr = Number(yearMatch[1]);
+          if (i === 11) yr += 1;
+          return nextName + ' ' + yr;
+        }
+        return nextName;
+      }
+    }
+    return 'חודש ' + (rows.length + 1);
+  }
+
+  function buildNewRowFromPrevious(rows, idPrefix, fallbackInvestPct) {
+    var prev = rows && rows.length ? rows[rows.length - 1] : null;
+    var presets = getOngoingPresets();
+    var income = prev ? (Number(prev.income) || 8000) : 8000;
+    var investPct = prev ? getRowInvestPct(prev) : (fallbackInvestPct != null ? fallbackInvestPct : 40);
+    var invest = Math.round(income * (investPct / 100));
+    var special = prev ? (Number(prev.special) || 0) : 500;
+    var ongoing = prev ? (Number(prev.ongoing) || presets[1].amount) : presets[1].amount;
+    return {
+      id: idPrefix + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+      month: suggestNextMonthName(rows),
+      income: income,
+      invest: invest,
+      investPct: investPct,
+      special: special,
+      ongoing: ongoing,
+      incomeComment: '',
+      ongoingComment: '',
+      specialComment: ''
+    };
+  }
+
+  function rowMatchesSearch(r, query) {
+    var q = String(query || '').trim().toLowerCase();
+    if (!q) return true;
+    var subLabels = [];
+    CONSTANTS.NOTE_CATEGORIES.forEach(function (cat) {
+      getRowSubItems(r, cat.itemsField).forEach(function (it) {
+        if (it && it.label) subLabels.push(it.label);
+      });
+    });
+    var haystack = [
+      r.month,
+      r.incomeComment,
+      r.ongoingComment,
+      r.specialComment,
+      subLabels.join(' '),
+      (r.loanReturnNotes || []).join(' '),
+      (r.loanGivenNotes || []).join(' ')
+    ].join(' ').toLowerCase();
+    return haystack.indexOf(q) !== -1;
+  }
+
+  function isRowNonEmpty(r) {
+    return (
+      (Number(r.income) || 0) > 0 ||
+      (Number(r.invest) || 0) > 0 ||
+      (Number(r.special) || 0) > 0 ||
+      (Number(r.ongoing) || 0) > 0 ||
+      (Number(r.loanReturn) || 0) > 0 ||
+      (Number(r.loanGiven) || 0) > 0 ||
+      getRowSubItems(r, 'incomeItems').length > 0 ||
+      getRowSubItems(r, 'ongoingItems').length > 0 ||
+      getRowSubItems(r, 'specialItems').length > 0 ||
+      !!(r.incomeComment && r.incomeComment.trim()) ||
+      !!(r.ongoingComment && r.ongoingComment.trim()) ||
+      !!(r.specialComment && r.specialComment.trim())
+    );
+  }
+
+  // ==================== SHARED UI & NOTES / SUB-ITEMS HELPERS ====================
+  function kpiCard(label, value, sub, color, isHero, topBadgeHtml, extraBodyHtml) {
+    return '<div class="card kpi-card' + (isHero ? ' kpi-hero' : '') + '">' +
+      '<div class="kpi-top">' +
+        '<span class="muted">' + label + '</span>' +
+        (topBadgeHtml || '') +
+      '</div>' +
+      '<div class="num kpi-val" style="font-size:21px;font-weight:800;margin:2px 0;color:' + (isHero ? 'var(--on-primary-container)' : (color || 'var(--text)')) + '">' + value + '</div>' +
+      (extraBodyHtml || '') +
+      '<div class="kpi-sub kpi-sub-chips">' + sub + '</div></div>';
+  }
+
+  function getRowKey(r, idx) {
+    return r && r.id ? String(r.id) : ('idx-' + idx);
+  }
+
+  function isRowNotesExpanded(scope, r, idx) {
+    return !!state.expandedNotes[scope][getRowKey(r, idx)];
+  }
+
+  function areAllNotesExpanded(scope, rows) {
+    return rows.length > 0 && rows.every(function (r, idx) {
+      var origIdx = typeof r.origIdx === 'number' ? r.origIdx : idx;
+      return isRowNotesExpanded(scope, r, origIdx);
+    });
+  }
+
+  function updateToggleAllNotesBtn(scope, rows) {
+    var btn = document.getElementById(scope === 'main' ? 'toggleAllMainNotesBtn' : 'toggleAllSimNotesBtn');
+    if (!btn) return;
+    btn.textContent = areAllNotesExpanded(scope, rows) ? '📝 סגור כל הפירוטים' : '📝 הצג כל הפירוטים';
+  }
+
+  function toggleAllNotesForScope(scope, rows) {
+    var openAll = !areAllNotesExpanded(scope, rows);
+    state.expandedNotes[scope] = {};
+    if (openAll) {
+      rows.forEach(function (r, idx) {
+        var origIdx = typeof r.origIdx === 'number' ? r.origIdx : idx;
+        state.expandedNotes[scope][getRowKey(r, origIdx)] = true;
+      });
+    }
+  }
+
+  function isCommentField(field) {
+    return field === 'incomeComment' || field === 'ongoingComment' || field === 'specialComment';
+  }
+
+  function getCategoryPreviewText(r, cat) {
+    var items = getRowSubItems(r, cat.itemsField);
+    var itemsText = items.length ? formatSubItemsSummary(items) : '';
+    var commentText = String(r[cat.field] || '').trim();
+    if (itemsText && commentText) return itemsText + ' · ' + commentText;
+    return itemsText || commentText;
+  }
+
+  function countRowDetails(r) {
+    var count = 0;
+    CONSTANTS.NOTE_CATEGORIES.forEach(function (cat) {
+      var items = getRowSubItems(r, cat.itemsField);
+      if (items.length) count += items.length;
+      else if (r[cat.field] && String(r[cat.field]).trim()) count += 1;
+    });
+    return count;
+  }
+
+  function renderNotesPreviewCell(scope, r, idx, isOpen) {
+    var key = getRowKey(r, idx);
+    var query = state.searchQueries[scope];
+    var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
+    var lines = CONSTANTS.NOTE_CATEGORIES.map(function (cat) {
+      var val = getCategoryPreviewText(r, cat);
+      if (!val) return '';
+      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
+        '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
+        '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
+      '</div>';
+    }).filter(Boolean).join('');
+
+    if (r.locked) {
+      if (!lines) return '<span class="muted" style="font-size:12px;">—</span>';
+      return '<div class="notes-cell-wrap"><div class="notes-preview-list">' + lines + '</div>' +
+        (isOpen ? '<button type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>סגור ▴</button>' : '') +
+      '</div>';
+    }
+
+    var btnLabel = isOpen ? 'סגור פירוט ▴' : (lines ? 'עריכת פירוט ▾' : '+ פירוט / שורות');
+    return '<div class="notes-cell-wrap">' +
+      (lines ? '<div class="notes-preview-list">' + lines + '</div>' : '') +
+      '<button type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + btnLabel + '</button>' +
+    '</div>';
+  }
+
+  function renderLockedNotesChips(r, scope) {
+    var query = scope ? state.searchQueries[scope] : '';
+    var lines = CONSTANTS.NOTE_CATEGORIES.map(function (cat) {
+      var val = getCategoryPreviewText(r, cat);
+      if (!val) return '';
+      return '<div class="note-chip-line">' +
+        '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
+        '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
+      '</div>';
+    }).filter(Boolean).join('');
+    return lines ? ('<div class="m-locked-notes">' + lines + '</div>') : '';
+  }
+
+  function renderNotesEditors(scope, r, idx) {
+    var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
+    var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
+    var disAttr = r.locked ? ' disabled' : '';
+
+    return CONSTANTS.NOTE_CATEGORIES.map(function (cat) {
+      var val = r[cat.field] || '';
+      var items = getRowSubItems(r, cat.itemsField);
+      var subTotal = sumSubItems(items);
+      var canParse = !r.locked && items.length === 0 && canParseNoteToSubItems(val);
+
+      var itemsHtml = items.length
+        ? '<div class="subitems-list">' + items.map(function (it, itIdx) {
+            return '<div class="subitem-row">' +
+              '<input class="subitem-input" type="text" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="label" value="' + esc(it.label || '') + '" placeholder="תיאור"' + disAttr + '/>' +
+              '<input class="subitem-input num" type="text" inputmode="decimal" data-math-cell="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="amount" value="' + (Number(it.amount) || 0) + '" placeholder="₪"' + disAttr + '/>' +
+              (r.locked ? '' : '<button type="button" class="btn subitem-btn" data-subitem-del="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" aria-label="מחק פריט">✕</button>') +
+            '</div>';
+          }).join('') + '</div>'
+        : '';
+
+      var addRowHtml = r.locked ? '' :
+        '<div class="subitem-add-row">' +
+          '<input class="subitem-input" type="text" data-subadd-label="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="' + esc(cat.itemPlaceholder) + '"/>' +
+          '<input class="subitem-input num" type="text" inputmode="decimal" data-math-cell="1" data-subadd-amount="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="₪ / חישוב"/>' +
+          '<button type="button" class="btn btn-primary subitem-btn" data-subadd-btn="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" title="הוסף שורה לחישוב אוטומטי">+</button>' +
+        '</div>';
+
+      var parseBtnHtml = canParse
+        ? '<button type="button" class="btn btn-outlined parse-note-btn" data-parse-note="1" data-parse-scope="' + scope + '" data-parse-row="' + idx + '" data-parse-cat="' + cat.valueField + '">✨ פצל הערה לפריטים אוטומטיים</button>'
+        : '';
+
+      return '<div class="note-editor-card">' +
+        '<div class="note-editor-head">' +
+          '<span class="note-editor-head-title">' +
+            '<span class="dot" style="background:' + cat.dot + ';"></span>' +
+            '<span>' + cat.label + '</span>' +
+          '</span>' +
+          (items.length > 0 ? '<span class="note-tag num" style="color:var(--primary);">∑ ' + fmt(subTotal) + '</span>' : '') +
+        '</div>' +
+        itemsHtml +
+        addRowHtml +
+        parseBtnHtml +
+        '<textarea class="note-textarea" rows="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + cat.field + '" placeholder="' + cat.placeholder + '"' + disAttr + '>' + esc(val) + '</textarea>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderMobileNotesBox(scope, r, idx, isOpen) {
+    var key = getRowKey(r, idx);
+    var query = state.searchQueries[scope];
+    var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
+    var detailCount = countRowDetails(r);
+    var badgeText = detailCount > 0 ? (detailCount + ' פריטים/הערות') : 'ללא פירוט';
+    var previewLines = !isOpen ? CONSTANTS.NOTE_CATEGORIES.map(function (cat) {
+      var val = getCategoryPreviewText(r, cat);
+      if (!val) return '';
+      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
+        '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
+        '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
+      '</div>';
+    }).filter(Boolean).join('') : '';
+
+    return '<div class="m-notes-box">' +
+      '<div class="between">' +
+        '<div class="row" style="gap:6px;">' +
+          '<span class="m-field-label" style="font-size:12px;">פירוט שורות והערות</span>' +
+          '<span class="note-tag">' + badgeText + '</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-outlined notes-toggle-btn" ' + attrToggle + '>' + (isOpen ? 'סגור ▴' : 'פירוט נפרד ▾') + '</button>' +
+      '</div>' +
+      previewLines +
+      (isOpen ? '<div class="m-notes-editors">' + renderNotesEditors(scope, r, idx) + '</div>' : '') +
+    '</div>';
+  }
+
+  function refreshNotesPreviewInPlace(scope, row, idx) {
+    var key = getRowKey(row, idx);
+    var query = state.searchQueries[scope];
+    var attrToggle = 'data-toggle-notes="' + scope + '" data-row-key="' + esc(key) + '"';
+    var linesHtml = CONSTANTS.NOTE_CATEGORIES.map(function (cat) {
+      var val = getCategoryPreviewText(row, cat);
+      if (!val) return '';
+      return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
+        '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
+        '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
+      '</div>';
+    }).filter(Boolean).join('');
+
+    var tbody = document.getElementById(scope === 'main' ? 'mainTableBody' : 'simTableBody');
+    if (tbody) {
+      var toggleBtn = tbody.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
+      if (toggleBtn && toggleBtn.parentElement) {
+        var wrap = toggleBtn.parentElement;
+        var existingList = wrap.querySelector('.notes-preview-list');
+        if (linesHtml) {
+          if (!existingList) {
+            existingList = document.createElement('div');
+            existingList.className = 'notes-preview-list';
+            wrap.insertBefore(existingList, toggleBtn);
+          }
+          existingList.innerHTML = linesHtml;
+        } else if (existingList) {
+          existingList.remove();
+        }
+      }
+    }
+
+    var mobile = document.getElementById(scope === 'main' ? 'mainMobileList' : 'simMobileList');
+    if (mobile) {
+      var mBtn = mobile.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
+      var box = mBtn && mBtn.closest ? mBtn.closest('.m-notes-box') : null;
+      if (box) {
+        var detailCount = countRowDetails(row);
+        var badge = box.querySelector('.note-tag');
+        if (badge) badge.textContent = detailCount > 0 ? (detailCount + ' פריטים/הערות') : 'ללא פירוט';
+      }
+    }
+  }
+
+  function captureFocusedField() {
+    var el = document.activeElement;
+    if (!el || !el.dataset) return null;
+    if (el.dataset.field == null && el.dataset.simField == null) return null;
+    var container = el.closest ? el.closest('#mainTableBody, #mainMobileList, #simTableBody, #simMobileList') : null;
+    if (!container) return null;
+    return {
+      containerId: container.id,
+      idx: el.dataset.idx,
+      field: el.dataset.field,
+      simIdx: el.dataset.simIdx,
+      simField: el.dataset.simField
+    };
+  }
+
+  function restoreFocusedField(meta) {
+    if (!meta) return;
+    var container = document.getElementById(meta.containerId);
+    if (!container) return;
+    var selector = meta.field != null
+      ? '[data-idx="' + meta.idx + '"][data-field="' + meta.field + '"]'
+      : '[data-sim-idx="' + meta.simIdx + '"][data-sim-field="' + meta.simField + '"]';
+    var target = container.querySelector(selector);
+    if (target && typeof target.focus === 'function') target.focus();
+  }
+
+  function renderDesktopCatCell(scope, r, idx, valueField, itemsField, extraRightHtml) {
+    var items = getRowSubItems(r, itemsField);
+    var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
+    var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
+    var key = getRowKey(r, idx);
+    if (items.length > 0) {
+      var title = 'מחושב אוטומטית מ-' + items.length + ' פריטים — לחץ לעריכת הפירוט';
+      return '<div>' +
+        '<input class="cell-input cell-input-auto" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '" title="' + esc(title) + '"/>' +
+        '<button type="button" class="subitems-pill-btn" data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '">∑ ' + items.length + ' פריטים</button>' +
+      '</div>';
+    }
+    var inp = '<input class="cell-input" type="text" inputmode="decimal" data-math-cell="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '" title="ניתן להקליד גם חישוב (למשל 1200+500)"/>';
+    if (extraRightHtml) {
+      return '<div class="row" style="flex-wrap:nowrap;">' + inp + extraRightHtml + '</div>';
+    }
+    return inp;
+  }
+
+  function renderMobileCatField(scope, r, idx, label, valueField, itemsField) {
+    var items = getRowSubItems(r, itemsField);
+    var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
+    var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
+    var key = getRowKey(r, idx);
+    if (items.length > 0) {
+      return '<div class="m-field">' +
+        '<div class="between" style="gap:4px;"><label class="m-field-label">' + label + '</label>' +
+          '<button type="button" class="subitems-pill-btn" style="margin-top:0;" data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '">∑ ' + items.length + ' פריטים</button>' +
+        '</div>' +
+        '<input class="m-field-input m-field-input-auto" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
+      '</div>';
+    }
+    return '<div class="m-field"><label class="m-field-label">' + label + '</label>' +
+      '<input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
+    '</div>';
+  }
+
+  function renderEndBalanceMetaHtml(scope, r, idx, safetyCushion) {
+    var tags = [];
+    if (r.endBalance < 0) {
+      tags.push('<span class="end-alert-pill is-danger">🔴 מינוס</span>');
+    } else if (safetyCushion > 0 && r.endBalance < safetyCushion) {
+      tags.push('<span class="end-alert-pill is-warn" title="נמוך ב-' + esc(fmt(safetyCushion - r.endBalance)) + ' מכרית הביטחון">🛡️ מתחת לכרית</span>');
+    }
+    if (r.isManualEndBalance && r.manualGap !== 0) {
+      var isNeg = r.manualGap < 0;
+      var cls = isNeg ? 'is-neg' : 'is-pos';
+      var diffAbs = fmt(Math.abs(r.manualGap));
+      var tip = isNeg
+        ? ('יתרה ידנית נמוכה ב-' + diffAbs + ' מהחישוב (' + fmt(r.calcEndBalance) + ') — כנראה הוצאה שלא נרשמה')
+        : ('יתרה ידנית גבוהה ב-' + diffAbs + ' מהחישוב (' + fmt(r.calcEndBalance) + ') — כנראה הכנסה שלא נרשמה');
+      if (r.locked) {
+        tags.push('<span class="gap-pill ' + cls + '" title="' + esc(tip) + '">פער: ' + fmtSigned(r.manualGap) + '</span>');
+      } else {
+        tags.push('<button type="button" class="gap-pill ' + cls + '" data-reconcile-gap="' + scope + '" data-gap-idx="' + idx + '" title="' + esc(tip + ' · לחץ להשלמת הפער אוטומטית') + '">פער: ' + fmtSigned(r.manualGap) + '</button>');
+      }
+    }
+    return tags.length ? '<div class="end-meta-row">' + tags.join('') + '</div>' : '';
+  }
+
+  function reconcileManualGap(scope, idx) {
+    var payload = state.appPayload;
+    var rows = scope === 'main' ? payload.mainData.v2Rows : payload.simulatorData.rows;
+    var loans = scope === 'main' ? payload.mainData.v2Loans : payload.simulatorData.loans;
+    var startBal = scope === 'main' ? payload.mainData.v2StartBalance : payload.simulatorData.startBalance;
+    var novAdj = scope === 'main' && payload.mainData.v2NovRoundingAdj != null ? Number(payload.mainData.v2NovRoundingAdj) : 0;
+    var row = rows[idx];
+    if (!row || row.locked) return;
+
+    var series = computeSeries(startBal, rows, novAdj, loans);
+    var comp = series.rows[idx];
+    if (!comp || !comp.isManualEndBalance || comp.manualGap === 0) return;
+
+    var gap = comp.manualGap;
+    var absGap = Math.abs(gap);
+    var isNeg = gap < 0;
+    var targetCat = isNeg ? getCategoryByValueField('special') : getCategoryByValueField('income');
+    if (!targetCat) return;
+
+    var desc = isNeg
+      ? ('נוסיף ' + fmt(absGap) + ' ל"הוצאות מיוחדות" (כפריט "השלמת פער") ונחזיר את היתרה לחישוב אוטומטי — יתרת סוף ' + (row.month || 'החודש') + ' תישאר בדיוק ' + fmt(comp.endBalance) + '.')
+      : ('נוסיף ' + fmt(absGap) + ' ל"הכנסות צפויות" (כפריט "השלמת פער", בלי לשנות את סכום ההשקעה) ונחזיר את היתרה לחישוב אוטומטי — יתרת סוף ' + (row.month || 'החודש') + ' תישאר בדיוק ' + fmt(comp.endBalance) + '.');
+
+    openConfirmModal('השלמת פער לא מוסבר (' + (gap > 0 ? '+' : '-') + fmt(absGap) + ')', desc, 'השלם פער', function () {
+      pushUndo(scope, 'השלמת פער ב-' + (row.month || 'חודש'));
+      var existingItems = getRowSubItems(row, targetCat.itemsField);
+      var existingVal = Math.max(0, Math.round(Number(row[targetCat.valueField]) || 0));
+      var prevInvest = Number(row.invest) || 0;
+
+      if (existingItems.length > 0 || existingVal === 0) {
+        if (!Array.isArray(row[targetCat.itemsField])) row[targetCat.itemsField] = [];
+        row[targetCat.itemsField].push({
+          id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          label: 'השלמת פער',
+          amount: absGap
+        });
+      } else {
+        var existingComment = String(row[targetCat.field] || '').trim();
+        var existingLbl = existingComment && existingComment.length <= 42
+          ? existingComment
+          : (targetCat.valueField === 'income' ? 'הכנסה קיימת' : 'סכום קודם');
+        if (existingComment && existingComment.length <= 42) row[targetCat.field] = '';
+        row[targetCat.itemsField] = [
+          { id: 'it-' + Date.now() + '-a-' + Math.random().toString(36).slice(2, 5), label: existingLbl, amount: existingVal },
+          { id: 'it-' + Date.now() + '-b-' + Math.random().toString(36).slice(2, 5), label: 'השלמת פער', amount: absGap }
+        ];
+      }
+
+      var newTotal = sumSubItems(row[targetCat.itemsField]);
+      row[targetCat.valueField] = newTotal;
+      if (targetCat.valueField === 'income') {
+        row.invest = prevInvest;
+        row.investPct = newTotal > 0 ? Math.min(100, Math.max(0, Math.round((prevInvest / newTotal) * 100))) : 0;
+      }
+
+      delete row.manualEndBalance;
+      state.expandedNotes[scope][getRowKey(row, idx)] = true;
+
+      if (scope === 'main') {
+        onMainDataChanged();
+        if (BudgetApp.renderMain) BudgetApp.renderMain();
+      } else {
+        payload.simulatorData.isCustomized = true;
+        if (BudgetApp.renderSimulator) BudgetApp.renderSimulator();
+      }
+      if (BudgetApp.persistState) BudgetApp.persistState();
+      showToast('הפער הושלם ב-' + (row.month || 'חודש') + ' ✓', '↶ בטל', performUndo);
+    }, { tone: 'primary' });
+  }
+
+  function getOngoingModeLabel(ongoingVal) {
+    var presets = getOngoingPresets();
+    if (Number(ongoingVal) === presets[0].amount) return presets[0].label;
+    if (Number(ongoingVal) === presets[1].amount) return presets[1].label;
+    return 'מותאם';
+  }
+
+  function updateSearchStatusBar(scope, shownCount, totalCount) {
+    var q = String(state.searchQueries[scope] || '').trim();
+    var bar = document.getElementById(scope === 'main' ? 'mainSearchStatus' : 'simSearchStatus');
+    var clr = document.getElementById(scope === 'main' ? 'mainSearchClear' : 'simSearchClear');
+    if (clr) clr.classList.toggle('hidden', !q);
+    if (!bar) return;
+    if (!q) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    bar.classList.remove('hidden');
+    bar.innerHTML = '<span>מציג <strong>' + shownCount + '</strong> מתוך <strong>' + totalCount + '</strong> חודשים עבור "' + esc(q) + '"</span>' +
+      '<button type="button" class="btn btn-outlined" style="padding:3px 10px;min-height:0;font-size:11px;" data-clear-search="' + scope + '">נקה סינון</button>';
+  }
+
+  // ==================== SHARED SUB-ITEMS INTERACTION HELPERS ====================
+  function getScopeRows(scope) {
+    return scope === 'main' ? state.appPayload.mainData.v2Rows : state.appPayload.simulatorData.rows;
+  }
+
+  function commitScopeMutation(scope) {
+    if (scope === 'main') {
+      onMainDataChanged();
+      if (BudgetApp.renderMain) BudgetApp.renderMain();
+    } else {
+      state.appPayload.simulatorData.isCustomized = true;
+      if (BudgetApp.renderSimulator) BudgetApp.renderSimulator();
+    }
+    if (BudgetApp.persistState) BudgetApp.persistState();
+  }
+
+  function openSubItemsDrawerFor(scope, rowKey, rowIdx, catValueField, sourceEl) {
+    state.expandedNotes[scope][rowKey] = true;
+    if (scope === 'main') {
+      if (BudgetApp.renderMain) BudgetApp.renderMain();
+    } else {
+      if (BudgetApp.renderSimulator) BudgetApp.renderSimulator();
+    }
+    var containerId = (sourceEl && sourceEl.closest && sourceEl.closest('#mainMobileList, #simMobileList'))
+      ? (scope === 'main' ? 'mainMobileList' : 'simMobileList')
+      : (scope === 'main' ? 'mainTableBody' : 'simTableBody');
+    var container = document.getElementById(containerId);
+    if (!container) return;
+    var target = container.querySelector('[data-subadd-label="1"][data-subadd-scope="' + scope + '"][data-subadd-row="' + rowIdx + '"][data-subadd-cat="' + catValueField + '"]');
+    if (target && typeof target.focus === 'function') target.focus();
+  }
+
+  function addSubItemFromDrawer(scope, rowIdx, catValueField, triggerEl) {
+    var rows = getScopeRows(scope);
+    var row = rows[rowIdx];
+    var cat = getCategoryByValueField(catValueField);
+    if (!row || row.locked || !cat) return;
+
+    var addRowEl = triggerEl && triggerEl.closest ? triggerEl.closest('.subitem-add-row') : null;
+    if (!addRowEl) return;
+    var labelEl = addRowEl.querySelector('[data-subadd-label="1"]');
+    var amtEl = addRowEl.querySelector('[data-subadd-amount="1"]');
+    var label = labelEl ? labelEl.value.trim() : '';
+    var parsedAmt = amtEl ? parseMathAmount(amtEl.value) : null;
+    var amount = parsedAmt ? Math.max(0, parsedAmt.value) : 0;
+
+    if (!label && amount <= 0) {
+      if (labelEl) labelEl.focus();
+      return;
+    }
+
+    pushUndo(scope, 'הוספת פריט ל' + cat.label);
+    if (!Array.isArray(row[cat.itemsField])) row[cat.itemsField] = [];
+    row[cat.itemsField].push({
+      id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+      label: label || 'פריט',
+      amount: amount
+    });
+    syncRowCategoryFromSubItems(row, cat, scope, rowIdx);
+
+    var container = addRowEl.closest('#mainTableBody, #mainMobileList, #simTableBody, #simMobileList');
+    var containerId = container ? container.id : (scope === 'main' ? 'mainTableBody' : 'simTableBody');
+    commitScopeMutation(scope);
+
+    var afterContainer = document.getElementById(containerId);
+    var nextLabelEl = afterContainer && afterContainer.querySelector('[data-subadd-label="1"][data-subadd-scope="' + scope + '"][data-subadd-row="' + rowIdx + '"][data-subadd-cat="' + catValueField + '"]');
+    if (nextLabelEl && typeof nextLabelEl.focus === 'function') nextLabelEl.focus();
+
+    if (parsedAmt && parsedAmt.wasExpression) {
+      showToast(parsedAmt.raw + ' = ' + fmt(parsedAmt.value));
+    }
+  }
+
+  function handleSharedSubItemChange(e) {
+    var el = e.target;
+    if (!el || !el.dataset || el.dataset.subitemProp == null) return false;
+    var scope = el.dataset.subitemScope;
+    var rowIdx = Number(el.dataset.subitemRow);
+    var catValueField = el.dataset.subitemCat;
+    var itemIdx = Number(el.dataset.subitemIdx);
+    var prop = el.dataset.subitemProp;
+    var rows = getScopeRows(scope);
+    var row = rows[rowIdx];
+    var cat = getCategoryByValueField(catValueField);
+    if (!row || row.locked || !cat) return true;
+    var items = getRowSubItems(row, cat.itemsField);
+    var item = items[itemIdx];
+    if (!item) return true;
+
+    pushUndo(scope, 'עריכת פריט ב' + cat.label);
+    if (prop === 'label') {
+      item.label = el.value;
+    } else if (prop === 'amount') {
+      var parsed = parseMathAmount(el.value);
+      var amt = parsed ? Math.max(0, parsed.value) : 0;
+      item.amount = amt;
+      if (parsed && parsed.wasExpression) {
+        showToast(parsed.raw + ' = ' + fmt(amt));
+      }
+    }
+    syncRowCategoryFromSubItems(row, cat, scope, rowIdx);
+    commitScopeMutation(scope);
+    return true;
+  }
+
+  function handleSharedSubItemClick(e) {
+    var openEl = e.target.closest ? e.target.closest('[data-open-subitems]') : null;
+    if (openEl) {
+      openSubItemsDrawerFor(
+        openEl.dataset.openSubitems,
+        openEl.dataset.rowKey,
+        Number(openEl.dataset.rowIdx),
+        openEl.dataset.subcat,
+        openEl
+      );
+      return true;
+    }
+
+    var addBtn = e.target.closest ? e.target.closest('[data-subadd-btn="1"]') : null;
+    if (addBtn) {
+      addSubItemFromDrawer(
+        addBtn.dataset.subaddScope,
+        Number(addBtn.dataset.subaddRow),
+        addBtn.dataset.subaddCat,
+        addBtn
+      );
+      return true;
+    }
+
+    var delBtn = e.target.closest ? e.target.closest('[data-subitem-del="1"]') : null;
+    if (delBtn) {
+      var scope = delBtn.dataset.subitemScope;
+      var rowIdx = Number(delBtn.dataset.subitemRow);
+      var catValueField = delBtn.dataset.subitemCat;
+      var itemIdx = Number(delBtn.dataset.subitemIdx);
+      var rows = getScopeRows(scope);
+      var row = rows[rowIdx];
+      var cat = getCategoryByValueField(catValueField);
+      if (!row || row.locked || !cat) return true;
+      var items = getRowSubItems(row, cat.itemsField);
+      if (!items[itemIdx]) return true;
+      pushUndo(scope, 'מחיקת פריט מ' + cat.label);
+      items.splice(itemIdx, 1);
+      syncRowCategoryFromSubItems(row, cat, scope, rowIdx);
+      commitScopeMutation(scope);
+      showToast('הפריט נמחק', '↶ בטל', performUndo);
+      return true;
+    }
+
+    var parseBtn = e.target.closest ? e.target.closest('[data-parse-note="1"]') : null;
+    if (parseBtn) {
+      var pScope = parseBtn.dataset.parseScope;
+      var pRowIdx = Number(parseBtn.dataset.parseRow);
+      var pCatField = parseBtn.dataset.parseCat;
+      var pRows = getScopeRows(pScope);
+      var pRow = pRows[pRowIdx];
+      var pCat = getCategoryByValueField(pCatField);
+      if (!pRow || pRow.locked || !pCat) return true;
+      var extracted = parseNoteIntoSubItems(pRow[pCat.field]);
+      if (!extracted.length) return true;
+      pushUndo(pScope, 'פיצול הערה לפריטים');
+      pRow[pCat.itemsField] = extracted;
+      pRow[pCat.field] = '';
+      syncRowCategoryFromSubItems(pRow, pCat, pScope, pRowIdx);
+      commitScopeMutation(pScope);
+      showToast('נוצרו ' + extracted.length + ' פריטים (' + fmt(sumSubItems(extracted)) + ')', '↶ בטל', performUndo);
+      return true;
+    }
+
+    return false;
+  }
+
+  function handleTableKeydown(e) {
+    if (e.key !== 'Enter') return;
+    var el = e.target;
+    if (!el || !el.dataset) return;
+
+    if (el.dataset.subaddLabel === '1' || el.dataset.subaddAmount === '1') {
+      e.preventDefault();
+      addSubItemFromDrawer(el.dataset.subaddScope, Number(el.dataset.subaddRow), el.dataset.subaddCat, el);
+      return;
+    }
+
+    if (el.dataset.mathCell === '1') {
+      e.preventDefault();
+      el.blur();
+    }
+  }
+
+  // ==================== EXPORT TO NAMESPACE ====================
+  BudgetApp.CONSTANTS = CONSTANTS;
+  BudgetApp.state = state;
+
+  BudgetApp.safeSessGet = safeSessGet;
+  BudgetApp.safeSessSet = safeSessSet;
+  BudgetApp.safeSessDel = safeSessDel;
+  BudgetApp.safeLocGet = safeLocGet;
+  BudgetApp.safeLocSet = safeLocSet;
+  BudgetApp.safeLocDel = safeLocDel;
+  BudgetApp.clone = clone;
+  BudgetApp.fmt = fmt;
+  BudgetApp.fmtSigned = fmtSigned;
+  BudgetApp.esc = esc;
+  BudgetApp.highlightMatch = highlightMatch;
+
+  BudgetApp.getEffectiveTheme = getEffectiveTheme;
+  BudgetApp.applyTheme = applyTheme;
+  BudgetApp.hideToast = hideToast;
+  BudgetApp.showToast = showToast;
+  BudgetApp.openConfirmModal = openConfirmModal;
+  BudgetApp.closeConfirmModal = closeConfirmModal;
+
+  BudgetApp.getRowInvestPct = getRowInvestPct;
+  BudgetApp.getOngoingPresets = getOngoingPresets;
+  BudgetApp.normalizeLoansList = normalizeLoansList;
+  BudgetApp.ensureMainSettings = ensureMainSettings;
+  BudgetApp.getFirstUnlockedRowId = getFirstUnlockedRowId;
+  BudgetApp.getSimApplyStartIndex = getSimApplyStartIndex;
+  BudgetApp.createDefaultSimulatorFromMain = createDefaultSimulatorFromMain;
+  BudgetApp.normalizeSimulatorState = normalizeSimulatorState;
+  BudgetApp.normalizeSimulatorScenarios = normalizeSimulatorScenarios;
+  BudgetApp.createDefaultGeneralNotes = createDefaultGeneralNotes;
+  BudgetApp.ensurePayloadIntegrity = ensurePayloadIntegrity;
+  BudgetApp.createDefaultPayload = createDefaultPayload;
+  BudgetApp.loadLocalPayload = loadLocalPayload;
+  BudgetApp.onMainDataChanged = onMainDataChanged;
+  BudgetApp.isSimulatorOutdated = isSimulatorOutdated;
+  BudgetApp.updateSimulatorOutdatedIndicators = updateSimulatorOutdatedIndicators;
+
+  BudgetApp.makeHistorySnapshot = makeHistorySnapshot;
+  BudgetApp.pushUndo = pushUndo;
+  BudgetApp.pushPreCapturedUndo = pushPreCapturedUndo;
+  BudgetApp.updateHistoryButtons = updateHistoryButtons;
+  BudgetApp.performUndo = performUndo;
+  BudgetApp.performRedo = performRedo;
+
+  BudgetApp.parseMathAmount = parseMathAmount;
+  BudgetApp.getCategoryByValueField = getCategoryByValueField;
+  BudgetApp.getRowSubItems = getRowSubItems;
+  BudgetApp.sumSubItems = sumSubItems;
+  BudgetApp.formatSubItemsSummary = formatSubItemsSummary;
+  BudgetApp.parseNoteIntoSubItems = parseNoteIntoSubItems;
+  BudgetApp.canParseNoteToSubItems = canParseNoteToSubItems;
+  BudgetApp.syncRowCategoryFromSubItems = syncRowCategoryFromSubItems;
+
+  BudgetApp.getLoanInstallmentSchedule = getLoanInstallmentSchedule;
+  BudgetApp.buildLoanMaps = buildLoanMaps;
+  BudgetApp.computeSeries = computeSeries;
+  BudgetApp.parseMonthMeta = parseMonthMeta;
+  BudgetApp.findCurrentMonthIndex = findCurrentMonthIndex;
+  BudgetApp.inferRowYears = inferRowYears;
+  BudgetApp.filterComputedSeriesByRange = filterComputedSeriesByRange;
+  BudgetApp.suggestNextMonthName = suggestNextMonthName;
+  BudgetApp.buildNewRowFromPrevious = buildNewRowFromPrevious;
+  BudgetApp.rowMatchesSearch = rowMatchesSearch;
+  BudgetApp.isRowNonEmpty = isRowNonEmpty;
+
+  BudgetApp.kpiCard = kpiCard;
+  BudgetApp.getRowKey = getRowKey;
+  BudgetApp.isRowNotesExpanded = isRowNotesExpanded;
+  BudgetApp.areAllNotesExpanded = areAllNotesExpanded;
+  BudgetApp.updateToggleAllNotesBtn = updateToggleAllNotesBtn;
+  BudgetApp.toggleAllNotesForScope = toggleAllNotesForScope;
+  BudgetApp.isCommentField = isCommentField;
+  BudgetApp.getCategoryPreviewText = getCategoryPreviewText;
+  BudgetApp.countRowDetails = countRowDetails;
+  BudgetApp.renderNotesPreviewCell = renderNotesPreviewCell;
+  BudgetApp.renderLockedNotesChips = renderLockedNotesChips;
+  BudgetApp.renderNotesEditors = renderNotesEditors;
+  BudgetApp.renderMobileNotesBox = renderMobileNotesBox;
+  BudgetApp.refreshNotesPreviewInPlace = refreshNotesPreviewInPlace;
+  BudgetApp.captureFocusedField = captureFocusedField;
+  BudgetApp.restoreFocusedField = restoreFocusedField;
+  BudgetApp.renderDesktopCatCell = renderDesktopCatCell;
+  BudgetApp.renderMobileCatField = renderMobileCatField;
+  BudgetApp.renderEndBalanceMetaHtml = renderEndBalanceMetaHtml;
+  BudgetApp.reconcileManualGap = reconcileManualGap;
+  BudgetApp.getOngoingModeLabel = getOngoingModeLabel;
+  BudgetApp.updateSearchStatusBar = updateSearchStatusBar;
+
+  BudgetApp.getScopeRows = getScopeRows;
+  BudgetApp.commitScopeMutation = commitScopeMutation;
+  BudgetApp.openSubItemsDrawerFor = openSubItemsDrawerFor;
+  BudgetApp.addSubItemFromDrawer = addSubItemFromDrawer;
+  BudgetApp.handleSharedSubItemChange = handleSharedSubItemChange;
+  BudgetApp.handleSharedSubItemClick = handleSharedSubItemClick;
+  BudgetApp.handleTableKeydown = handleTableKeydown;
+})();

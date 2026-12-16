@@ -111,6 +111,19 @@
 
     <!-- MAIN TAB -->
     <section id="panel-main" class="stack">
+      <div class="range-filter-bar">
+        <div class="range-filter-group">
+          <div id="mainRangeFilterBar" class="segmented-mini" role="group" aria-label="סינון טווח חודשים">
+            <button type="button" class="seg-btn" data-range-filter="all" aria-pressed="true">הכל</button>
+            <button type="button" class="seg-btn" data-range-filter="fromCurrent" aria-pressed="false">מהחודש והלאה</button>
+            <button type="button" class="seg-btn" data-range-filter="currentYear" aria-pressed="false">שנה נוכחית</button>
+            <button type="button" class="seg-btn" data-range-filter="unlocked" aria-pressed="false">פתוחים בלבד</button>
+          </div>
+          <span id="mainRangeStatusText" class="range-status-pill hidden"></span>
+        </div>
+        <button id="mainJumpCurrentBtn" type="button" class="btn btn-outlined range-jump-btn" title="קפוץ לחודש הנוכחי בטבלה">🎯 קפוץ לחודש הנוכחי</button>
+      </div>
+
       <div id="mainKpis" class="grid-4"></div>
       <div id="mainCashflowAlerts" class="alerts-strip hidden" aria-live="polite"></div>
 
@@ -135,6 +148,20 @@
           <h2>חלוקת הכסף בחשבון</h2>
           <div id="mainAllocationBreakdown" class="stack" style="gap: 10px;"></div>
         </div>
+      </div>
+
+      <div id="mainInsightsCard" class="card stack">
+        <div class="between">
+          <div>
+            <h2>🧠 תובנות חכמות ותכנון מול ביצוע</h2>
+            <div class="muted">ניתוח שוטפות בפועל מסגירות חודש, שיעור חיסכון אמיתי וחודשי ביטחון בעו״ש</div>
+          </div>
+          <div class="row">
+            <div id="mainInsightsSummary" class="row" style="gap: 6px;"></div>
+            <button id="toggleMainInsightsBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
+          </div>
+        </div>
+        <div id="mainInsightsBody"></div>
       </div>
 
       <div id="mainLoansCard" class="card stack">
@@ -244,10 +271,41 @@
           <span>🧪 מצב סימולטור מבודד: כל שינוי שתעשה כאן נשאר בסימולטור בלבד ולא משנה את הדף הראשי.</span>
           <span id="simOutdatedHint" class="hidden" style="font-size: 12px; opacity: 0.9;">ℹ️ הדף הראשי עודכן מאז הסינכרון האחרון — הסימולטור שלך נשמר כמו שהגדרת עד שתלחץ על איפוס.</span>
         </div>
-        <button id="syncSimFromMainBtn" type="button" class="btn">אפס סימולטור לדף הראשי</button>
+        <div class="sim-banner-actions">
+          <button id="applySimToMainBtn" type="button" class="btn btn-primary" title="החל את התרחיש הנוכחי מהסימולטור על הדף הראשי (עם אפשרות ביטול)">✅ החל על הדף הראשי</button>
+          <button id="syncSimFromMainBtn" type="button" class="btn">↺ אפס לדף הראשי</button>
+        </div>
+      </div>
+
+      <div class="range-filter-bar">
+        <div class="range-filter-group">
+          <div id="simRangeFilterBar" class="segmented-mini" role="group" aria-label="סינון טווח חודשים בסימולטור">
+            <button type="button" class="seg-btn" data-range-filter="all" aria-pressed="true">הכל</button>
+            <button type="button" class="seg-btn" data-range-filter="fromCurrent" aria-pressed="false">מהחודש והלאה</button>
+            <button type="button" class="seg-btn" data-range-filter="currentYear" aria-pressed="false">שנה נוכחית</button>
+            <button type="button" class="seg-btn" data-range-filter="unlocked" aria-pressed="false">פתוחים בלבד</button>
+          </div>
+          <span id="simRangeStatusText" class="range-status-pill hidden"></span>
+        </div>
+        <button id="simJumpCurrentBtn" type="button" class="btn btn-outlined range-jump-btn" title="קפוץ לחודש הנוכחי בסימולטור">🎯 קפוץ לחודש הנוכחי</button>
       </div>
 
       <div id="simComparisonKpis" class="grid-4"></div>
+
+      <div id="simScenariosCard" class="card stack">
+        <div class="between">
+          <div>
+            <h2>🗂️ תרחישים שמורים להשוואה</h2>
+            <div class="muted">שמור כמה תרחישי "מה אם" שונים, השווה ביניהם וטען כל תרחיש בלחיצה</div>
+          </div>
+          <span id="simScenariosCount" class="note-tag hidden"></span>
+        </div>
+        <div class="scen-save-row">
+          <input id="simScenarioNameInput" type="text" class="input scen-save-input" placeholder="שם לתרחיש (לדוגמה: דירה לבד / העלאה בשכר / טיול גדול)..." aria-label="שם לתרחיש חדש" />
+          <button id="saveSimScenarioBtn" type="button" class="btn btn-primary">💾 שמור תרחיש נוכחי</button>
+        </div>
+        <div id="simScenariosList" class="scen-grid"></div>
+      </div>
 
       <div class="card stack">
         <h2>פרמטרים לבדיקה בסימולטור</h2>
@@ -661,6 +719,13 @@
   <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js" defer></script>
   <script src="firebase-config.js" defer></script>
   <script src="charts.js" defer></script>
+  <script src="js/core.js" defer></script>
+  <script src="js/sync.js" defer></script>
+  <script src="js/insights.js" defer></script>
+  <script src="js/month-close.js" defer></script>
+  <script src="js/loans.js" defer></script>
+  <script src="js/general-notes.js" defer></script>
+  <script src="js/simulator.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>
