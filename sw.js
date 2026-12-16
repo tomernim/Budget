@@ -1,4 +1,4 @@
-const CACHE_NAME = 'budget-app-shell-v11';
+const CACHE_NAME = 'budget-app-shell-v12';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -7,9 +7,11 @@ const SHELL_ASSETS = [
   './charts.js',
   './app.js',
   './manifest.json',
-  './icons/favicon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/favicon.svg?v=2',
+  './icons/icon-192.png?v=2',
+  './icons/icon-512.png?v=2',
+  './icons/icon-maskable-512.png?v=2',
+  './icons/apple-touch-icon.png?v=2'
 ];
 
 self.addEventListener('install', (event) => {

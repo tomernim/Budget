@@ -1,20 +1,67 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#d946ef"/>
-      <stop offset="55%" stop-color="#b818c9"/>
-      <stop offset="100%" stop-color="#7a008c"/>
+      <stop offset="0%" stop-color="#ff48b8"/>
+      <stop offset="52%" stop-color="#f0108e"/>
+      <stop offset="100%" stop-color="#c4006d"/>
     </linearGradient>
-    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
-      <stop offset="100%" stop-color="#fdd8ff" stop-opacity="0.9"/>
+    <radialGradient id="glow" cx="28%" cy="20%" r="65%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="billFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7cd17f"/>
+      <stop offset="100%" stop-color="#58b35c"/>
     </linearGradient>
+    <linearGradient id="bandTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff4c2"/>
+      <stop offset="100%" stop-color="#ffe184"/>
+    </linearGradient>
+    <clipPath id="stackClip">
+      <rect x="0" y="34" width="360" height="202" rx="18"/>
+    </clipPath>
+    <filter id="billShadow" x="-16%" y="-16%" width="132%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#5a0032" flood-opacity="0.34"/>
+    </filter>
   </defs>
+
   <rect width="512" height="512" rx="124" fill="url(#bg)"/>
-  <rect x="96" y="294" width="66" height="114" rx="22" fill="url(#bar)" opacity="0.72"/>
-  <rect x="190" y="232" width="66" height="176" rx="22" fill="url(#bar)" opacity="0.86"/>
-  <rect x="284" y="168" width="66" height="240" rx="22" fill="url(#bar)"/>
-  <path d="M126 244 L222 184 L318 134 L404 114" fill="none" stroke="#ffd8ec" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="404" cy="114" r="26" fill="#ffffff"/>
-  <circle cx="404" cy="114" r="12" fill="#b818c9"/>
+  <rect width="512" height="512" rx="124" fill="url(#glow)"/>
+
+  <g filter="url(#billShadow)" transform="translate(256 256) scale(1.0400) translate(-180 -118)">
+    <!-- Bottom stacked bills thickness (clipped to clean rounded corners) -->
+    <g clip-path="url(#stackClip)">
+      <rect x="0" y="34" width="360" height="202" fill="#2d7a31"/>
+      <rect x="0" y="198" width="360" height="8" fill="#3a913e" opacity="0.55"/>
+      <rect x="0" y="214" width="360" height="6" fill="#226026" opacity="0.5"/>
+    </g>
+
+    <!-- Top bill surface -->
+    <rect x="0" y="0" width="360" height="196" rx="18" fill="url(#billFace)"/>
+
+    <!-- Inner decorative banknote border with scalloped corners -->
+    <path d="M 48 18 H 312 A 30 30 0 0 0 342 48 V 148 A 30 30 0 0 0 312 178 H 48 A 30 30 0 0 0 18 148 V 48 A 30 30 0 0 0 48 18 Z"
+          fill="none" stroke="#2f7d32" stroke-width="8.5" stroke-linejoin="round"/>
+
+    <!-- Right-side green circular seal -->
+    <circle cx="276" cy="98" r="42" fill="#429c46"/>
+    <circle cx="276" cy="98" r="30" fill="none" stroke="#5cc061" stroke-width="3.5" opacity="0.5"/>
+
+    <!-- Left-side crisp white Dollar Sign ($) -->
+    <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="83" y1="44" x2="83" y2="152" stroke-width="11"/>
+      <path d="M 106 72 C 106 58, 94 54, 83 54 C 69 54, 60 62, 60 73 C 60 86, 71 91, 84 95 C 98 99, 108 105, 108 120 C 108 134, 97 142, 82 142 C 69 142, 59 135, 57 123"
+            stroke-width="13"/>
+    </g>
+
+    <!-- Center currency paper band (top face + bottom stack fold) -->
+    <rect x="144" y="0" width="72" height="196" fill="url(#bandTop)"/>
+    <path d="M 144 196 H 216 V 236 H 144 Z" fill="#f7b249"/>
+    <rect x="144" y="196" width="72" height="6" fill="#e59c34" opacity="0.45"/>
+    <line x1="144" y1="0" x2="144" y2="236" stroke="#2f7d32" stroke-opacity="0.16" stroke-width="2"/>
+    <line x1="216" y1="0" x2="216" y2="236" stroke="#2f7d32" stroke-opacity="0.16" stroke-width="2"/>
+
+    <!-- Subtle top edge highlight -->
+    <rect x="2" y="2" width="356" height="192" rx="16" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="3"/>
+  </g>
 </svg>
