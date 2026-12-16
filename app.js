@@ -576,18 +576,52 @@
     invest: { label: 'הפרשה להשקעה', itemsField: null }
   };
 
-  function getPropagateTargetIndices(rowIdx, field) {
+  function analyzePropagateTargets(rowIdx, field) {
     var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
     var meta = PROPAGATE_FIELD_META[field];
-    if (!meta) return [];
-    var targets = [];
+    var res = { open: [], locked: [], subItems: [] };
+    if (!meta) return res;
     for (var j = rowIdx + 1; j < rows.length; j++) {
       var r = rows[j];
-      if (!r || r.locked) continue;
-      if (meta.itemsField && A.getRowSubItems(r, meta.itemsField).length > 0) continue;
-      targets.push(j);
+      if (!r) continue;
+      var label = r.month || ('חודש ' + (j + 1));
+      if (meta.itemsField && A.getRowSubItems(r, meta.itemsField).length > 0) {
+        res.subItems.push({ idx: j, month: label, locked: !!r.locked });
+        continue;
+      }
+      if (r.locked) {
+        res.locked.push({ idx: j, month: label, bankClosed: !!r.bankCloseMeta });
+      } else {
+        res.open.push({ idx: j, month: label });
+      }
     }
-    return targets;
+    return res;
+  }
+
+  function formatPropagateMonthList(items, maxShow) {
+    if (!items || !items.length) return '';
+    var limit = maxShow || 3;
+    var shown = items.slice(0, limit).map(function (it) { return it.month; });
+    var rest = items.length - shown.length;
+    return shown.join(', ') + (rest > 0 ? (' ועוד ' + rest) : '');
+  }
+
+  function renderPropagateMonthChips(items, maxShow, isLocked) {
+    var limit = maxShow || 5;
+    var shown = items.slice(0, limit);
+    var rest = items.slice(limit);
+    var html = shown.map(function (it) {
+      var icon = isLocked ? (it.bankClosed ? '🔒🏦 ' : '🔒 ') : '';
+      var tip = isLocked
+        ? (it.bankClosed ? 'חודש סגור מול הבנק ונעול — לחץ לקפיצה לשורה' : 'חודש נעול — לחץ לקפיצה לשורה')
+        : 'שורה עם פירוט סעיפים — לחץ לקפיצה לשורה';
+      return '<button type="button" class="propagate-month-chip' + (isLocked ? ' is-locked' : '') + '" data-propagate-jump="' + it.idx + '" title="' + tip + '">' + icon + A.esc(it.month) + '</button>';
+    }).join('');
+    if (rest.length > 0) {
+      var restNames = rest.map(function (it) { return it.month; }).join(', ');
+      html += '<span class="propagate-month-more" title="' + A.esc(restNames) + '">+' + rest.length + ' נוספים</span>';
+    }
+    return html;
   }
 
   function renderMainPropagateBar() {
@@ -596,67 +630,214 @@
     var spec = S.pendingMainPropagate;
     if (!spec) {
       bar.classList.add('hidden');
+      bar.classList.remove('is-warning');
       bar.innerHTML = '';
       return;
     }
-    var targets = getPropagateTargetIndices(spec.rowIdx, spec.field);
-    if (!targets.length) {
+
+    var analysis = analyzePropagateTargets(spec.rowIdx, spec.field);
+    var openCount = analysis.open.length;
+    var lockedCount = analysis.locked.length;
+    var subCount = analysis.subItems.length;
+
+    // Follow-up state after applying only to open months when locked months were skipped
+    if (spec.mode === 'skippedLocked') {
+      if (lockedCount === 0) {
+        S.pendingMainPropagate = null;
+        bar.classList.add('hidden');
+        bar.classList.remove('is-warning');
+        bar.innerHTML = '';
+        return;
+      }
+      var skippedTitle = lockedCount === 1
+        ? 'חודש אחד לא עודכן כי הוא נעול:'
+        : (lockedCount + ' חודשים לא עודכנו כי הם נעולים:');
+      var applyLockedLbl = lockedCount === 1
+        ? '🔓 החל גם על הנעול (ויישאר נעול)'
+        : ('🔓 החל גם על ' + lockedCount + ' הנעולים (ויישארו נעולים)');
+      bar.classList.remove('hidden');
+      bar.classList.add('is-warning');
+      bar.innerHTML =
+        '<div class="propagate-bar-body">' +
+          '<div class="propagate-bar-text">' +
+            '<span>✓ הוחל (<strong>' + A.esc(spec.fieldLabel) + ': ' + A.esc(spec.valueDisplay) + '</strong>) על הפתוחים</span>' +
+          '</div>' +
+          '<div class="propagate-locked-warn">' +
+            '<span class="propagate-locked-label">🔒 <strong>' + skippedTitle + '</strong></span>' +
+            '<div class="propagate-chips">' + renderPropagateMonthChips(analysis.locked, 5, true) + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="propagate-bar-actions">' +
+          '<button type="button" class="btn btn-outlined propagate-locked-btn" data-propagate-apply="locked">' + applyLockedLbl + '</button>' +
+          '<button type="button" class="btn btn-outlined propagate-dismiss-btn" data-propagate-dismiss="1" aria-label="סגור הודעה">✕</button>' +
+        '</div>';
+      return;
+    }
+
+    // Normal offer state
+    if (openCount === 0 && lockedCount === 0) {
       S.pendingMainPropagate = null;
       bar.classList.add('hidden');
+      bar.classList.remove('is-warning');
       bar.innerHTML = '';
       return;
     }
-    var cntLabel = targets.length === 1 ? 'חודש פתוח אחד הבא' : (targets.length + ' החודשים הפתוחים הבאים');
+
+    var lockedWarnHtml = '';
+    if (lockedCount > 0) {
+      var warnHeading = openCount === 0
+        ? (lockedCount === 1 ? '🔒 החודש הבא נעול:' : ('🔒 כל ' + lockedCount + ' החודשים הבאים נעולים:'))
+        : (lockedCount === 1 ? '🔒 ידולג כברירת מחדל (חודש נעול):' : ('🔒 ידולגו כברירת מחדל (' + lockedCount + ' נעולים):'));
+      lockedWarnHtml =
+        '<div class="propagate-locked-warn">' +
+          '<span class="propagate-locked-label"><strong>' + warnHeading + '</strong></span>' +
+          '<div class="propagate-chips">' + renderPropagateMonthChips(analysis.locked, 5, true) + '</div>' +
+        '</div>';
+    }
+
+    var subNoteHtml = '';
+    if (subCount > 0) {
+      subNoteHtml =
+        '<div class="propagate-subitems-note">' +
+          '<span>📋 ידולגו (' + (subCount === 1 ? 'חודש עם פירוט סעיפים' : (subCount + ' חודשים עם פירוט סעיפים')) + '):</span>' +
+          '<div class="propagate-chips">' + renderPropagateMonthChips(analysis.subItems, 4, false) + '</div>' +
+        '</div>';
+    }
+
+    var actionsHtml = '';
+    if (openCount > 0) {
+      var openBtnLbl = lockedCount > 0
+        ? (openCount === 1 ? '↴ החל על 1 פתוח' : ('↴ החל על ' + openCount + ' הפתוחים'))
+        : (openCount === 1 ? '↴ החל על חודש פתוח אחד הבא' : ('↴ החל על ' + openCount + ' החודשים הפתוחים הבאים'));
+      actionsHtml += '<button type="button" class="btn btn-primary propagate-apply-btn" data-propagate-apply="open">' + openBtnLbl + '</button>';
+    }
+    if (lockedCount > 0) {
+      var totalWithLocked = openCount + lockedCount;
+      var inclBtnLbl = openCount > 0
+        ? ('🔓 החל גם על הנעולים (' + totalWithLocked + ')')
+        : (lockedCount === 1 ? '🔓 החל על החודש הנעול (ויישאר נעול)' : ('🔓 החל על ' + lockedCount + ' הנעולים (ויישארו נעולים)'));
+      actionsHtml += '<button type="button" class="btn btn-outlined propagate-locked-btn" data-propagate-apply="all" title="יעדכן גם את החודשים הנעולים וישאיר אותם נעולים לאחר מכן">' + inclBtnLbl + '</button>';
+    }
+    actionsHtml += '<button type="button" class="btn btn-outlined propagate-dismiss-btn" data-propagate-dismiss="1" aria-label="סגור הצעה">✕</button>';
+
     bar.classList.remove('hidden');
+    bar.classList.toggle('is-warning', lockedCount > 0);
     bar.innerHTML =
-      '<div class="propagate-bar-text">' +
-        '<span>↴ עדכנת ב<strong>' + A.esc(spec.monthName) + '</strong> את <strong>' + A.esc(spec.fieldLabel) + '</strong> ל-<strong class="num">' + A.esc(spec.valueDisplay) + '</strong></span>' +
+      '<div class="propagate-bar-body">' +
+        '<div class="propagate-bar-text">' +
+          '<span>↴ עדכנת ב<strong>' + A.esc(spec.monthName) + '</strong> את <strong>' + A.esc(spec.fieldLabel) + '</strong> ל-<strong class="num">' + A.esc(spec.valueDisplay) + '</strong></span>' +
+        '</div>' +
+        lockedWarnHtml +
+        subNoteHtml +
       '</div>' +
-      '<div class="propagate-bar-actions">' +
-        '<button type="button" class="btn btn-primary propagate-apply-btn" data-propagate-apply="1">↴ החל על ' + cntLabel + '</button>' +
-        '<button type="button" class="btn btn-outlined propagate-dismiss-btn" data-propagate-dismiss="1" aria-label="סגור הצעה">✕</button>' +
-      '</div>';
+      '<div class="propagate-bar-actions">' + actionsHtml + '</div>';
   }
 
-  function applyMainPropagateForward(specOverride) {
+  function applyPropagateValueToRow(r, spec) {
+    if (spec.field === 'income') {
+      r.income = spec.value;
+      r.investPct = A.getRowInvestPct(r);
+      r.invest = Math.round(spec.value * (r.investPct / 100));
+    } else if (spec.field === 'ongoing') {
+      r.ongoing = spec.value;
+    } else if (spec.field === 'special') {
+      r.special = spec.value;
+    } else if (spec.field === 'investPct') {
+      r.investPct = spec.value;
+      r.invest = Math.round((Number(r.income) || 0) * (spec.value / 100));
+    } else if (spec.field === 'invest') {
+      r.invest = spec.value;
+      var inc = Number(r.income) || 0;
+      r.investPct = inc > 0 ? Math.min(100, Math.max(0, Math.round((spec.value / inc) * 100))) : 0;
+    }
+  }
+
+  function applyMainPropagateForward(specOverride, applyMode) {
     var spec = specOverride || S.pendingMainPropagate;
     if (!spec) return;
+    var mode = applyMode || 'open';
     var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
-    var targets = getPropagateTargetIndices(spec.rowIdx, spec.field);
-    if (!targets.length) {
+    var analysis = analyzePropagateTargets(spec.rowIdx, spec.field);
+
+    var targetItems = [];
+    if (mode === 'all') {
+      targetItems = analysis.open.concat(analysis.locked).sort(function (a, b) { return a.idx - b.idx; });
+    } else if (mode === 'locked') {
+      targetItems = analysis.locked;
+    } else {
+      targetItems = analysis.open;
+    }
+
+    if (!targetItems.length) {
       S.pendingMainPropagate = null;
       renderMainPropagateBar();
-      A.showToast('אין חודשים פתוחים נוספים להחלה');
+      A.showToast('אין חודשים נוספים להחלה');
       return;
     }
 
-    A.pushUndo('main', 'החלת ' + spec.fieldLabel + ' מ-' + spec.monthName + ' והלאה');
-    targets.forEach(function (j) {
-      var r = rows[j];
-      if (spec.field === 'income') {
-        r.income = spec.value;
-        r.investPct = A.getRowInvestPct(r);
-        r.invest = Math.round(spec.value * (r.investPct / 100));
-      } else if (spec.field === 'ongoing') {
-        r.ongoing = spec.value;
-      } else if (spec.field === 'special') {
-        r.special = spec.value;
-      } else if (spec.field === 'investPct') {
-        r.investPct = spec.value;
-        r.invest = Math.round((Number(r.income) || 0) * (spec.value / 100));
-      } else if (spec.field === 'invest') {
-        r.invest = spec.value;
-        var inc = Number(r.income) || 0;
-        r.investPct = inc > 0 ? Math.min(100, Math.max(0, Math.round((spec.value / inc) * 100))) : 0;
-      }
+    var undoTitle = mode === 'all'
+      ? ('החלת ' + spec.fieldLabel + ' מ-' + spec.monthName + ' והלאה (כולל נעולים)')
+      : (mode === 'locked'
+        ? ('החלת ' + spec.fieldLabel + ' גם על הנעולים מ-' + spec.monthName)
+        : ('החלת ' + spec.fieldLabel + ' מ-' + spec.monthName + ' והלאה'));
+
+    A.pushUndo('main', undoTitle);
+    // Note: locked rows intentionally keep r.locked = true so accidental-touch protection stays intact
+    targetItems.forEach(function (item) {
+      var r = rows[item.idx];
+      if (r) applyPropagateValueToRow(r, spec);
     });
 
-    S.pendingMainPropagate = null;
+    var skippedLocked = mode === 'open' ? analysis.locked : [];
+    if (skippedLocked.length > 0) {
+      S.pendingMainPropagate = {
+        rowIdx: spec.rowIdx,
+        monthName: spec.monthName,
+        field: spec.field,
+        fieldLabel: spec.fieldLabel,
+        value: spec.value,
+        valueDisplay: spec.valueDisplay,
+        mode: 'skippedLocked'
+      };
+    } else {
+      S.pendingMainPropagate = null;
+    }
+
     A.onMainDataChanged();
     renderMain();
     if (A.persistState) A.persistState();
-    var appliedTxt = targets.length === 1 ? 'חודש פתוח אחד' : (targets.length + ' חודשים פתוחים');
-    A.showToast('הוחל (' + spec.fieldLabel + ': ' + spec.valueDisplay + ') על ' + appliedTxt + ' ✓', '↶ בטל', A.performUndo, 6000);
+
+    var toastMsg = '';
+    var toastDuration = 6500;
+    if (mode === 'open') {
+      var appliedOpenTxt = targetItems.length === 1 ? 'חודש פתוח אחד' : (targetItems.length + ' חודשים פתוחים');
+      if (skippedLocked.length > 0) {
+        var skippedTxt = skippedLocked.length === 1
+          ? ('🔒 דולג נעול: ' + skippedLocked[0].month)
+          : ('🔒 דולגו ' + skippedLocked.length + ' נעולים: ' + formatPropagateMonthList(skippedLocked, 2));
+        toastMsg = 'הוחל על ' + appliedOpenTxt + ' ✓ · ' + skippedTxt;
+        toastDuration = 8500;
+      } else {
+        toastMsg = 'הוחל (' + spec.fieldLabel + ': ' + spec.valueDisplay + ') על ' + appliedOpenTxt + ' ✓';
+      }
+    } else if (mode === 'locked') {
+      var lockedOnlyNames = formatPropagateMonthList(targetItems, 3);
+      var stayWord = targetItems.length === 1 ? 'נשאר נעול' : 'נשארו נעולים';
+      toastMsg = 'הוחל גם על ' + lockedOnlyNames + ' (' + stayWord + ') ✓';
+      toastDuration = 7000;
+    } else {
+      var totalCnt = targetItems.length;
+      var lockedInAll = analysis.locked;
+      if (analysis.open.length > 0 && lockedInAll.length > 0) {
+        var stayAllWord = lockedInAll.length === 1 ? 'נשאר נעול' : 'נשארו נעולים';
+        toastMsg = 'הוחל על ' + totalCnt + ' חודשים (כולל ' + formatPropagateMonthList(lockedInAll, 2) + ' — ' + stayAllWord + ') ✓';
+      } else {
+        var stayOnlyWord = totalCnt === 1 ? 'נשאר נעול' : 'נשארו נעולים';
+        toastMsg = 'הוחל על ' + (totalCnt === 1 ? 'חודש נעול אחד' : (totalCnt + ' חודשים נעולים')) + ' (' + formatPropagateMonthList(targetItems, 2) + ' — ' + stayOnlyWord + ') ✓';
+      }
+      toastDuration = 7500;
+    }
+    A.showToast(toastMsg, '↶ בטל', A.performUndo, toastDuration);
   }
 
   function offerMainPropagateForward(rowIdx, field, value, prefixToast) {
@@ -664,8 +845,8 @@
     if (!meta) return;
     var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
     var row = rows[rowIdx];
-    var targets = getPropagateTargetIndices(rowIdx, field);
-    if (!row || !targets.length) {
+    var analysis = analyzePropagateTargets(rowIdx, field);
+    if (!row || (analysis.open.length === 0 && analysis.locked.length === 0)) {
       S.pendingMainPropagate = null;
       renderMainPropagateBar();
       if (prefixToast) A.showToast(prefixToast);
@@ -679,16 +860,43 @@
       field: field,
       fieldLabel: meta.label,
       value: value,
-      valueDisplay: valDisplay
+      valueDisplay: valDisplay,
+      mode: 'offer'
     };
     S.pendingMainPropagate = spec;
     renderMainPropagateBar();
 
-    var toastMsg = prefixToast
-      ? (prefixToast + ' · להחיל על ' + targets.length + ' הבאים?')
-      : (meta.label + ' ב' + spec.monthName + ': ' + valDisplay);
-    var btnLbl = targets.length === 1 ? '↴ החל על הבא' : ('↴ החל על ' + targets.length + ' הבאים');
-    A.showToast(toastMsg, btnLbl, function () { applyMainPropagateForward(spec); }, 7000);
+    var openCnt = analysis.open.length;
+    var lockedCnt = analysis.locked.length;
+    var baseMsg = prefixToast ? prefixToast : (meta.label + ' ב' + spec.monthName + ': ' + valDisplay);
+    var toastMsg = '';
+    var btnLbl = '';
+    var toastApplyMode = 'open';
+    var toastDuration = 7000;
+
+    if (openCnt > 0 && lockedCnt === 0) {
+      toastMsg = prefixToast ? (prefixToast + ' · להחיל על ' + openCnt + ' הבאים?') : baseMsg;
+      btnLbl = openCnt === 1 ? '↴ החל על הבא' : ('↴ החל על ' + openCnt + ' הבאים');
+      toastApplyMode = 'open';
+    } else if (openCnt > 0 && lockedCnt > 0) {
+      var lockedWarn = lockedCnt === 1
+        ? ('🔒 ידולג נעול: ' + analysis.locked[0].month)
+        : ('🔒 ידולגו ' + lockedCnt + ' נעולים: ' + formatPropagateMonthList(analysis.locked, 2));
+      toastMsg = baseMsg + ' · ' + lockedWarn;
+      btnLbl = openCnt === 1 ? '↴ החל על 1 פתוח' : ('↴ החל על ' + openCnt + ' פתוחים');
+      toastApplyMode = 'open';
+      toastDuration = 8500;
+    } else {
+      var allLockedWarn = lockedCnt === 1
+        ? ('🔒 החודש הבא נעול (' + analysis.locked[0].month + ')')
+        : ('🔒 כל ' + lockedCnt + ' הבאים נעולים (' + formatPropagateMonthList(analysis.locked, 2) + ')');
+      toastMsg = baseMsg + ' · ' + allLockedWarn;
+      btnLbl = lockedCnt === 1 ? '🔓 החל על הנעול' : ('🔓 החל על ' + lockedCnt + ' נעולים');
+      toastApplyMode = 'all';
+      toastDuration = 8500;
+    }
+
+    A.showToast(toastMsg, btnLbl, function () { applyMainPropagateForward(spec, toastApplyMode); }, toastDuration);
   }
 
   function handleMainChange(e) {
@@ -1008,9 +1216,15 @@
     var propBar = document.getElementById('mainPropagateBar');
     if (propBar) {
       propBar.addEventListener('click', function (e) {
+        var jumpChip = e.target.closest ? e.target.closest('[data-propagate-jump]') : null;
+        if (jumpChip) {
+          jumpToRow('main', Number(jumpChip.dataset.propagateJump));
+          return;
+        }
         var applyBtn = e.target.closest ? e.target.closest('[data-propagate-apply]') : null;
         if (applyBtn) {
-          applyMainPropagateForward();
+          var mode = applyBtn.dataset.propagateApply || 'open';
+          applyMainPropagateForward(null, mode);
           return;
         }
         var dismissBtn = e.target.closest ? e.target.closest('[data-propagate-dismiss]') : null;

@@ -509,6 +509,7 @@
 
     if (tab === 'main') {
       state.appPayload.mainData = entry.snapshot;
+      state.pendingMainPropagate = null;
       onMainDataChanged();
     } else {
       state.appPayload.simulatorData = entry.snapshot;
@@ -534,6 +535,7 @@
 
     if (tab === 'main') {
       state.appPayload.mainData = entry.snapshot;
+      state.pendingMainPropagate = null;
       onMainDataChanged();
     } else {
       state.appPayload.simulatorData = entry.snapshot;
