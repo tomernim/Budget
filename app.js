@@ -1380,6 +1380,7 @@
   var fbReady = A.initFirebaseIfConfigured ? A.initFirebaseIfConfigured() : false;
   if (!fbReady) {
     if (A.isLocalOnlyMode && A.isLocalOnlyMode()) {
+      A.state.appPayload = A.loadLocalPayload();
       if (A.unlockAndStartApp) A.unlockAndStartApp();
     } else if (A.showLockScreen) {
       A.showLockScreen();

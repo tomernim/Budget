@@ -140,6 +140,7 @@
     firestoreUnsubscribe: null,
     cloudSaveTimer: null,
     isCloudRequestInFlight: false,
+    isCloudHydrated: false,
     lastLocalSentToken: '',
 
     // Modals & Toast state
@@ -428,7 +429,7 @@
     return createDefaultPayload();
   }
 
-  state.appPayload = loadLocalPayload();
+  state.appPayload = createDefaultPayload();
 
   function onMainDataChanged() {
     var payload = state.appPayload;

@@ -86,7 +86,7 @@
       label.textContent = text || (isCloudConfigured() ? ('נשמר ב-Firebase (' + t + ')') : ('נשמר מקומית (' + t + ')'));
     } else {
       dot.style.background = 'var(--error)';
-      label.textContent = text || 'שגיאת סנכרון (נשמר מקומית)';
+      label.textContent = text || 'שגיאת סנכרון מול Firebase';
     }
   }
 
@@ -96,20 +96,14 @@
   }
 
   function detachFirestoreListener() {
+    if (S.cloudSaveTimer) {
+      clearTimeout(S.cloudSaveTimer);
+      S.cloudSaveTimer = null;
+    }
+    S.isCloudHydrated = false;
     if (typeof S.firestoreUnsubscribe === 'function') {
       try { S.firestoreUnsubscribe(); } catch (e) {}
       S.firestoreUnsubscribe = null;
-    }
-  }
-
-  function hasExistingLocalData() {
-    try {
-      var raw = A.safeLocGet(C.STORAGE_KEY);
-      if (!raw) return false;
-      var parsed = JSON.parse(raw);
-      return !!(parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows) && parsed.mainData.v2Rows.length > 0);
-    } catch (e) {
-      return false;
     }
   }
 
@@ -123,48 +117,67 @@
     if (!docRef) return;
 
     var isInitialSnapshot = true;
+    var lastAppliedRemoteSig = '';
     setSaveStatus('saving', 'מתחבר ל-Firebase...');
 
     S.firestoreUnsubscribe = docRef.onSnapshot(
+      { includeMetadataChanges: true },
       function (snap) {
+        var isFromCache = !!(snap.metadata && snap.metadata.fromCache);
+
         if (!snap.exists) {
-          isInitialSnapshot = false;
-          if (hasExistingLocalData()) {
-            persistState();
-            A.showToast('הנתונים הקיימים שלך הועברו אוטומטית ל-Firebase ✓');
-          } else {
-            persistState();
+          // Wait for server confirmation before treating an absent cached doc as a brand-new account.
+          if (isFromCache) {
+            setSaveStatus('saving', 'ממתין לנתונים מ-Firebase...');
+            return;
           }
+          // Server confirmed there is no cloud document yet: never auto-upload localStorage or defaults.
+          isInitialSnapshot = false;
+          S.isCloudHydrated = true;
+          lastAppliedRemoteSig = '';
+          S.appPayload = A.createDefaultPayload();
+          if (A.renderAll) A.renderAll();
           setSaveStatus('saved', 'מחובר ל-Firebase');
           return;
         }
 
-        if (snap.metadata && snap.metadata.hasPendingWrites) {
+        if (!isInitialSnapshot && snap.metadata && snap.metadata.hasPendingWrites) {
+          S.isCloudHydrated = true;
           return;
         }
 
         var remote = snap.data();
         if (!remote || !remote.mainData || !Array.isArray(remote.mainData.v2Rows)) {
           isInitialSnapshot = false;
-          setSaveStatus('saved', 'מחובר ל-Firebase');
+          setSaveStatus('error', 'מבנה נתונים לא תקין ב-Firebase');
           return;
         }
 
+        S.isCloudHydrated = true;
         var remoteToken = String(remote.syncToken || '');
+        var remoteSig = remoteToken || String(remote.updatedAt || '') || JSON.stringify(remote);
+
         if (!isInitialSnapshot && remoteToken && remoteToken === S.lastLocalSentToken) {
+          lastAppliedRemoteSig = remoteSig;
           setSaveStatus('saved');
           return;
         }
 
+        // Ignore metadata-only duplicate snapshots (e.g. fromCache flipping true -> false with identical data).
+        if (!isInitialSnapshot && remoteSig === lastAppliedRemoteSig) {
+          if (!isFromCache) setSaveStatus('saved', 'מסונכרן בזמן אמת');
+          return;
+        }
+
+        lastAppliedRemoteSig = remoteSig;
         var refocus = A.captureFocusedField();
         S.appPayload = A.ensurePayloadIntegrity(remote);
-        A.safeLocSet(C.STORAGE_KEY, JSON.stringify(S.appPayload));
         if (A.renderAll) A.renderAll();
         A.restoreFocusedField(refocus);
 
         if (isInitialSnapshot) {
           isInitialSnapshot = false;
-          setSaveStatus('saved', 'מסונכרן בזמן אמת');
+          setSaveStatus('saved', isFromCache ? 'טעון ממטמון Firebase (מסתנכרן...)' : 'מסונכרן בזמן אמת');
         } else {
           setSaveStatus('saved', 'עודכן בזמן אמת');
           A.showToast('הנתונים עודכנו בזמן אמת ממכשיר אחר ✓');
@@ -176,7 +189,7 @@
           setSaveStatus('error', 'חסרה הרשאת Firestore (בדוק Security Rules)');
           A.showToast('שגיאת הרשאות ב-Firestore — ודא שפרסמת את ה-Security Rules');
         } else {
-          setSaveStatus('error', 'שגיאת חיבור ל-Firebase (נשמר מקומית)');
+          setSaveStatus('error', 'שגיאת חיבור ל-Firebase');
         }
       }
     );
@@ -191,10 +204,17 @@
     payload.syncClientId = cid;
     payload.syncRev = nextRev;
     payload.syncToken = tok;
-    A.safeLocSet(C.STORAGE_KEY, JSON.stringify(payload));
 
     if (!isCloudConfigured()) {
+      A.safeLocSet(C.STORAGE_KEY, JSON.stringify(payload));
       setSaveStatus('saved');
+      return;
+    }
+
+    // Never overwrite Firestore before the initial cloud state has been verified.
+    if (!S.isCloudHydrated) {
+      setSaveStatus('saving', 'ממתין לנתונים מ-Firebase...');
+      A.showToast('ממתין לטעינת הנתונים מ-Firebase לפני שמירה');
       return;
     }
 
@@ -205,7 +225,7 @@
     S.cloudSaveTimer = setTimeout(function () {
       S.cloudSaveTimer = null;
       var docRef = getUserBudgetDocRef(S.currentUser && S.currentUser.uid);
-      if (!docRef) return;
+      if (!docRef || !S.isCloudHydrated) return;
 
       var snapshotToSend = sanitizeForFirestore(S.appPayload);
       S.isCloudRequestInFlight = true;
@@ -220,7 +240,7 @@
           if (code === 'permission-denied') {
             setSaveStatus('error', 'חסרה הרשאת שמירה ב-Firestore');
           } else {
-            setSaveStatus('error', 'שגיאת שמירה (נשמר מקומית)');
+            setSaveStatus('error', 'שגיאת שמירה ב-Firebase');
           }
         });
     }, 350);
@@ -239,17 +259,19 @@
         if (snap.exists) {
           var remote = snap.data();
           if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
+            S.isCloudHydrated = true;
             S.appPayload = A.ensurePayloadIntegrity(remote);
-            A.safeLocSet(C.STORAGE_KEY, JSON.stringify(S.appPayload));
             if (A.renderAll) A.renderAll();
           }
+        } else {
+          S.isCloudHydrated = true;
         }
         setSaveStatus('saved', 'מסונכרן מול Firebase');
         A.showToast('הנתונים מסונכרנים מול Firebase ✓');
       })
       .catch(function () {
-        setSaveStatus('saved', 'נטען מקומית (אין חיבור)');
-        A.showToast('אין חיבור לשרת — מוצגים נתונים מקומיים');
+        setSaveStatus('error', 'אין חיבור לשרת Firebase');
+        A.showToast('אין חיבור לשרת — נסה שוב כשהרשת תחזור');
       });
   }
 
@@ -300,6 +322,8 @@
   function signOutFromFirebase() {
     detachFirestoreListener();
     S.currentUser = null;
+    S.lastLocalSentToken = '';
+    S.appPayload = A.createDefaultPayload();
     A.safeLocDel(C.LOCAL_ONLY_KEY);
     A.safeSessDel(C.LOCAL_ONLY_KEY);
     if (S.fbAuth && S.fbAuth.currentUser) {
@@ -332,19 +356,31 @@
       });
 
       S.fbAuth.onAuthStateChanged(function (user) {
+        var prevUid = S.currentUser ? S.currentUser.uid : null;
+        var nextUid = user ? user.uid : null;
         S.currentUser = user || null;
         if (user) {
           A.safeLocDel(C.LOCAL_ONLY_KEY);
           A.safeSessDel(C.LOCAL_ONLY_KEY);
-          unlockAndStartApp();
-          startFirestoreRealtimeSync(user);
+          if (prevUid !== nextUid || !S.firestoreUnsubscribe) {
+            detachFirestoreListener();
+            S.lastLocalSentToken = '';
+            // Cloud Firestore is the sole source of truth when signed in;
+            // never keep stale localStorage data in memory or auto-upload it.
+            S.appPayload = A.createDefaultPayload();
+            unlockAndStartApp();
+            startFirestoreRealtimeSync(user);
+          }
           renderAccountProfileInModal();
         } else {
           detachFirestoreListener();
+          S.lastLocalSentToken = '';
           renderAccountProfileInModal();
           if (isLocalOnlyMode()) {
+            S.appPayload = A.loadLocalPayload();
             unlockAndStartApp();
           } else {
+            S.appPayload = A.createDefaultPayload();
             showLockScreen();
           }
         }
@@ -507,6 +543,7 @@
     document.getElementById('lockLocalOnlyBtn').addEventListener('click', function () {
       A.safeSessSet(C.LOCAL_ONLY_KEY, '1');
       A.safeLocSet(C.LOCAL_ONLY_KEY, '1');
+      S.appPayload = A.loadLocalPayload();
       unlockAndStartApp();
       A.showToast('נפתח במצב מקומי בלבד');
     });
