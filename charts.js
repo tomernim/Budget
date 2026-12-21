@@ -289,6 +289,8 @@
       svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" fill="' + (isCurrent ? 'var(--primary)' : 'var(--text)') + '" font-size="12" font-weight="' + (isCurrent ? '800' : '500') + '">' + esc(r.month) + (isCurrent ? ' ●' : '') + '</text>';
 
       var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
+      var netWithInv = r.netWithInvest != null ? r.netWithInvest : (r.net + r.invest);
+      var netInvCol = netWithInv >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
       var endTipCol = r.endBalance < 0 ? 'var(--error)' : (safetyCushion > 0 && r.endBalance < safetyCushion ? 'var(--c-loan-out)' : null);
       var gapRow = (r.isManualEndBalance && r.manualGap)
         ? tooltipRow('פער לא מוסבר', fmtSigned(r.manualGap), null, r.manualGap < 0 ? 'var(--error)' : 'var(--c-loan-in)')
@@ -302,6 +304,7 @@
         (r.loanGiven > 0 ? tooltipRow('הלוואה יוצאת', fmt(r.loanGiven), 'var(--c-loan-out)', 'var(--c-loan-out)') : '') +
         '<div style="border-top:1px solid var(--border);margin:5px 0;"></div>' +
         tooltipRow('תזרים נטו', fmtSigned(r.net), null, netCol) +
+        tooltipRow('תזרים נטו + השקעות', fmtSigned(netWithInv), null, netInvCol) +
         tooltipRow('יתרה בסוף חודש', fmt(r.endBalance) + (r.isManualEndBalance ? ' (ידני)' : ''), 'var(--success)', endTipCol) +
         gapRow;
       tooltips.push(tipHtml);

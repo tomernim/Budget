@@ -806,12 +806,13 @@
     var m = S.appPayload.mainData;
     var novAdj = m.v2NovRoundingAdj != null ? Number(m.v2NovRoundingAdj) : 0;
     var d = A.computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
-    var csv = '\uFEFFחודש,הכנסות צפויות,הלוואה נכנסת,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,הלוואה יוצאת,תזרים נטו,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
+    var csv = '\uFEFFחודש,הכנסות צפויות,הלוואה נכנסת,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,הלוואה יוצאת,תזרים נטו,תזרים נטו + השקעות,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
     d.rows.forEach(function (r) {
       var incNote = A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[0]).replace(/"/g, '""');
       var ongNote = A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[1]).replace(/"/g, '""');
       var specNote = A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[2]).replace(/"/g, '""');
-      csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.loanReturn + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.loanGiven + ',' + r.net + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
+      var netWithInv = r.netWithInvest != null ? r.netWithInvest : (r.net + r.invest);
+      csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.loanReturn + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.loanGiven + ',' + r.net + ',' + netWithInv + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
     });
     var loansList = m.v2Loans || [];
     if (loansList.length) {

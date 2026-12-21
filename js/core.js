@@ -74,6 +74,11 @@
     return '<bdi dir="ltr" class="num nowrap">' + (val >= 0 ? '+' : '-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪</bdi>';
   }
 
+  function fmtSignedPlain(n) {
+    var val = Math.round(Number(n) || 0);
+    return (val >= 0 ? '\u200E+' : '\u200E-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪';
+  }
+
   function roundPct1(n) {
     var v = Number(n);
     if (!isFinite(v) || v <= 0) return 0;
@@ -865,6 +870,7 @@
         ongoingComment: row.ongoingComment || '',
         specialComment: row.specialComment || '',
         net: net,
+        netWithInvest: net + inv,
         endBalance: balance,
         calcEndBalance: calcEndBalance,
         isManualEndBalance: hasManualEnd,
@@ -876,6 +882,7 @@
 
     var totalExpenses = totalSpecial + totalOngoing;
     var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
+    var totalNet = totalIncome + totalLoanReturn - totalOutflows;
     return {
       rows: computedRows,
       periodStartBalance: Number(startBalance) || 0,
@@ -889,6 +896,8 @@
       totalLoanGiven: totalLoanGiven,
       totalExpenses: totalExpenses,
       totalOutflows: totalOutflows,
+      totalNet: totalNet,
+      totalNetWithInvest: totalNet + totalInvest,
       endBalance: balance,
       netGrowth: balance - (Number(startBalance) || 0)
     };
@@ -1043,6 +1052,7 @@
     });
     var totalExpenses = totalSpecial + totalOngoing;
     var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
+    var totalNet = totalIncome + totalLoanReturn - totalOutflows;
     var endBalance = selected.length ? selected[selected.length - 1].endBalance : periodStartBalance;
 
     var viewCurIdx = -1;
@@ -1068,6 +1078,8 @@
         totalLoanGiven: totalLoanGiven,
         totalExpenses: totalExpenses,
         totalOutflows: totalOutflows,
+        totalNet: totalNet,
+        totalNetWithInvest: totalNet + totalInvest,
         endBalance: endBalance,
         netGrowth: endBalance - periodStartBalance
       },
@@ -1859,6 +1871,7 @@
   BudgetApp.clone = clone;
   BudgetApp.fmt = fmt;
   BudgetApp.fmtSigned = fmtSigned;
+  BudgetApp.fmtSignedPlain = fmtSignedPlain;
   BudgetApp.esc = esc;
   BudgetApp.highlightMatch = highlightMatch;
 
