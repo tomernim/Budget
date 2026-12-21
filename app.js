@@ -188,12 +188,22 @@
 
     var html = items.map(function (it) {
       var pct = Math.round((it.val / denom) * 100);
-      return '<div><div class="between" style="font-size:12px;margin-bottom:4px;"><span>' + it.label + '</span><strong class="num">' + A.fmt(it.val) + ' (' + pct + '%)</strong></div>' +
-        '<div class="bar-bg"><div class="bar-fill" style="width:' + pct + '%;background:' + it.col + '"></div></div></div>';
+      return '<div class="alloc-row">' +
+        '<div class="alloc-row-head">' +
+          '<span class="alloc-name"><span class="legend-swatch" style="background:' + it.col + '"></span><span>' + it.label + '</span></span>' +
+          '<strong class="num">' + A.fmt(it.val) + ' <span class="muted">(' + pct + '%)</span></strong>' +
+        '</div>' +
+        '<div class="bar-bg"><div class="bar-fill" style="width:' + pct + '%;background:' + it.col + '"></div></div>' +
+      '</div>';
     }).join('');
 
     if (data.totalLoanReturn > 0) {
-      html += '<div class="between" style="padding-top:6px;border-top:1px solid var(--border);font-size:12px;"><span style="color:var(--c-loan-in);font-weight:700;">הלוואות נכנסות בתקופה</span><strong class="num" style="color:var(--c-loan-in);">+' + A.fmt(data.totalLoanReturn) + '</strong></div>';
+      html += '<div class="alloc-row" style="background:var(--md-secondary-container);color:var(--md-on-secondary-container);">' +
+        '<div class="alloc-row-head">' +
+          '<span>הלוואות נכנסות בתקופה</span>' +
+          '<strong class="num">+' + A.fmt(data.totalLoanReturn) + '</strong>' +
+        '</div>' +
+      '</div>';
     }
     document.getElementById('mainAllocationBreakdown').innerHTML = html;
   }
@@ -212,29 +222,32 @@
     var netWithInvestPct = viewData.totalIncome > 0 ? Math.round((totalNetWithInvest / viewData.totalIncome) * 100) : 0;
 
     var incSub = '<span class="kpi-chip">ממוצע ' + A.fmt(avgInc) + '/ח׳</span>' +
-      (viewData.totalLoanReturn > 0 ? '<span class="kpi-chip" style="color:var(--c-loan-in);">הלוואה נכנסת ' + A.fmt(viewData.totalLoanReturn) + '</span>' : '');
-    var invSub = '<span class="kpi-chip">ממוצע ' + A.fmt(avgInv) + '/ח׳</span>' +
-      '<span class="kpi-chip">מתוך הכנסות צפויות</span>';
+      (viewData.totalLoanReturn > 0 ? '<span class="kpi-chip" style="color:var(--c-loan-in);">הלוואה +' + A.fmt(viewData.totalLoanReturn) + '</span>' : '');
+    var invSub = '<span class="kpi-chip">ממוצע ' + A.fmt(avgInv) + '/ח׳</span>';
     var expSub = '<span class="kpi-chip">שוטפות ' + A.fmt(viewData.totalOngoing) + '</span>' +
       '<span class="kpi-chip">מיוחדות ' + A.fmt(viewData.totalSpecial) + '</span>' +
       (viewData.totalLoanGiven > 0 ? '<span class="kpi-chip" style="color:var(--c-loan-out);">הלוואות ' + A.fmt(viewData.totalLoanGiven) + '</span>' : '');
-    var netSub = '<span class="kpi-chip num">ממוצע ' + A.fmtSignedPlain(avgNet) + '/ח׳</span>' +
-      '<span class="kpi-chip">אחרי הוצאות והשקעות</span>';
-    var netInvSub = '<span class="kpi-chip num">ממוצע ' + A.fmtSignedPlain(avgNetWithInvest) + '/ח׳</span>' +
-      '<span class="kpi-chip">הכסף שנותר אצלך</span>';
+    var netSub = '<span class="kpi-chip num">ממוצע ' + A.fmtSignedPlain(avgNet) + '/ח׳</span>';
 
     S.lastMainEndBalance = viewData.endBalance;
     var cushion = Math.max(0, Number(safetyCushion) || 0);
-    var growthLbl = viewData.isFiltered ? 'שינוי נטו בטווח: ' : 'שינוי נטו בתקופה: ';
-    var endSub = '<span class="kpi-chip">' + growthLbl + A.fmtSigned(viewData.netGrowth) + '</span>';
-    var cushionLabel = cushion > 0 ? ('🛡️ כרית: ' + A.fmt(cushion) + ' ✎') : '🛡️ כרית ביטחון ✎';
-    endSub += '<button type="button" class="kpi-chip kpi-chip-btn num" data-edit-safety-cushion title="לחץ להגדרת סף כרית ביטחון להתראות">' + cushionLabel + '</button>';
+    var growthLbl = viewData.isFiltered ? 'שינוי נטו בטווח:' : 'שינוי נטו בתקופה:';
+    var monthCountChip = viewData.isFiltered
+      ? (viewData.rows.length + '/' + fullData.rows.length + ' חודשים')
+      : (viewData.rows.length + ' חודשים');
+
+    var cushionLabel = cushion > 0 ? ('כרית ביטחון: ' + A.fmt(cushion)) : 'הגדר כרית ביטחון';
+    var shieldIcon = A.ICONS ? '<span class="icon icon-sm">' + A.ICONS.shield + '</span>' : '🛡️';
+    var editIcon = A.ICONS ? '<span class="icon" style="width:14px;height:14px;">' + A.ICONS.edit + '</span>' : '✎';
+    var bankIcon = A.ICONS ? '<span class="icon icon-sm">' + A.ICONS.bank + '</span>' : '🏦';
+    var softBurst = A.M3_SHAPES ? A.M3_SHAPES.softBurst : '';
+
+    var whatIfPillHtml = '';
     if (S.gnWhatIfEnabled && A.computeGeneralNotesWhatIf) {
       var wi = A.computeGeneralNotesWhatIf();
       if (wi.pricedCount > 0 && wi.includedCount > 0) {
         var projBal = Math.round(viewData.endBalance + wi.netImpact);
-        var wiCls = projBal < 0 ? 'kpi-chip kpi-chip-btn kpi-chip-danger num' : 'kpi-chip kpi-chip-btn num';
-        endSub += '<button type="button" class="' + wiCls + '" data-jump-gn="1" title="תצוגת מה אם — כולל ' + wi.includedCount + ' פריטים ללא תאריך (' + A.fmtSigned(wi.netImpact).replace(/<[^>]+>/g, '') + ') — לחץ לקפיצה">🔮 כולל אפשריים: ' + A.fmt(projBal) + '</button>';
+        whatIfPillHtml = '<button type="button" class="hero-pill num' + (projBal < 0 ? ' is-danger' : '') + '" data-jump-gn="1" title="תצוגת מה אם — כולל ' + wi.includedCount + ' פריטים ללא תאריך (' + A.fmtSigned(wi.netImpact).replace(/<[^>]+>/g, '') + ')">🔮 כולל אפשריים: ' + A.fmt(projBal) + '</button>';
       }
     }
 
@@ -242,22 +255,90 @@
     if (S.isEditingSafetyCushion) {
       heroInlineEditor = '<div class="start-bal-inline">' +
         '<input id="mainSafetyCushionInput" type="number" inputmode="numeric" step="500" min="0" class="input num" value="' + cushion + '" placeholder="כרית ביטחון ₪" aria-label="כרית ביטחון בשקלים" />' +
-        '<button type="button" class="btn btn-primary" data-save-safety-cushion title="שמור">✓</button>' +
+        '<button type="button" class="btn btn-primary" data-save-safety-cushion title="שמור">✓ שמור</button>' +
         '<button type="button" class="btn btn-outlined" data-cancel-safety-cushion title="ביטול">✕</button>' +
       '</div>';
     }
 
-    var monthCountChip = viewData.isFiltered
-      ? (viewData.rows.length + '/' + fullData.rows.length + ' חוד׳')
-      : (viewData.rows.length + ' חוד׳');
+    // Stacked Proportion Bar segments inside Hero Card (TomerSalary signature)
+    var barDenom = Math.max(1, viewData.totalOutflows + Math.max(0, viewData.netGrowth));
+    var tierSegs = [
+      { label: 'השקעה', val: Math.max(0, viewData.totalInvest), color: 'var(--c2)' },
+      { label: 'שוטפות', val: Math.max(0, viewData.totalOngoing), color: 'var(--c4)' },
+      { label: 'מיוחדות', val: Math.max(0, viewData.totalSpecial), color: 'var(--c3)' },
+      { label: 'הלוואות', val: Math.max(0, viewData.totalLoanGiven), color: 'var(--c-loan-out)' },
+      { label: 'עודף בעו״ש', val: Math.max(0, viewData.netGrowth), color: 'var(--md-primary)' }
+    ].filter(function (seg) { return seg.val > 0; });
+
+    var tierBarHtml = tierSegs.length
+      ? tierSegs.map(function (seg) {
+          var wPct = ((seg.val / barDenom) * 100).toFixed(2);
+          return '<div class="tier-segment" style="width:' + wPct + '%;background:' + seg.color + '" title="' + seg.label + ': ' + A.fmt(seg.val) + ' (' + Math.round((seg.val / barDenom) * 100) + '%)"></div>';
+        }).join('')
+      : '<div class="tier-segment" style="width:100%;background:var(--md-outline-variant);opacity:0.4"></div>';
+
+    var tierLegendHtml = tierSegs.map(function (seg) {
+      var pct = Math.round((seg.val / barDenom) * 100);
+      return '<span class="legend-item">' +
+        '<span class="legend-swatch" style="background:' + seg.color + '"></span>' +
+        '<span>' + seg.label + ' (' + pct + '%)</span>' +
+      '</span>';
+    }).join('');
+
+    var heroCardHtml =
+      '<div class="hero-card">' +
+        '<div class="hero-shape-decor">' + softBurst + '</div>' +
+        '<div class="hero-header-row">' +
+          '<span class="hero-pill num">' + monthCountChip + '</span>' +
+          '<div class="row" style="gap:6px;">' +
+            '<button type="button" class="hero-pill num" data-edit-safety-cushion title="לחץ להגדרת סף כרית ביטחון להתראות">' +
+              shieldIcon + '<span>' + cushionLabel + '</span>' + editIcon +
+            '</button>' +
+            whatIfPillHtml +
+          '</div>' +
+        '</div>' +
+        '<div class="hero-main-block">' +
+          '<div class="hero-eyebrow">כסף בחשבון בסוף התקופה (עו״ש נטו)</div>' +
+          '<div class="hero-amount tabular' + (viewData.endBalance < 0 ? ' is-danger' : '') + '">' + (viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance)) + '</div>' +
+          '<div class="hero-subline tabular">' +
+            '<span>' + growthLbl + ' <strong>' + A.fmtSigned(viewData.netGrowth) + '</strong></span>' +
+            '<span>הכנסות: ' + A.fmt(viewData.totalIncome) + '</span>' +
+            '<span>השקעות: ' + A.fmt(viewData.totalInvest) + ' (' + invPct + '%)</span>' +
+          '</div>' +
+          heroInlineEditor +
+        '</div>' +
+        '<div class="tier-bar-wrap">' +
+          '<div class="tier-bar" role="img" aria-label="התפלגות הכסף בחשבון">' + tierBarHtml + '</div>' +
+          '<div class="tier-legend tabular">' + tierLegendHtml + '</div>' +
+        '</div>' +
+      '</div>';
+
+    var sideHighlightHtml =
+      '<div class="highlight-card">' +
+        '<div class="highlight-card-info">' +
+          '<span class="highlight-card-label">תזרים נטו + השקעות (הכסף שנותר אצלך)</span>' +
+          '<span class="highlight-card-value tabular" style="color:' + (totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)') + '">' + A.fmtSignedPlain(totalNetWithInvest) + '</span>' +
+          '<div class="highlight-card-meta">' +
+            '<span class="kpi-chip num">ממוצע ' + A.fmtSignedPlain(avgNetWithInvest) + '/ח׳</span>' +
+            (viewData.totalIncome > 0 ? '<span class="tag-pill primary num">' + netWithInvestPct + '% מהכנסות</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-tertiary" data-hero-open-mc="1" title="פתח אשף סגירת חודש והתאמה לבנק">' +
+          bankIcon + '<span>סגירת חודש</span>' +
+        '</button>' +
+      '</div>';
+
+    var sideKpisHtml =
+      '<div class="kpi-grid">' +
+        A.kpiCard('סה״כ הכנסות צפויות', A.fmt(viewData.totalIncome), incSub, 'var(--c1)', false, '<span class="tag-pill neutral num">' + viewData.rows.length + ' חוד׳</span>') +
+        A.kpiCard('סה״כ הפרשה להשקעה', A.fmt(viewData.totalInvest), invSub, 'var(--c2)', false, '<span class="tag-pill primary num">' + invPct + '%</span>', '', 'tone-secondary') +
+        A.kpiCard('סה״כ הוצאות', A.fmt(viewData.totalExpenses), expSub, 'var(--c3)', false, '<span class="tag-pill tertiary num">' + A.fmt(avgExp) + '/ח׳</span>', '', 'tone-tertiary') +
+        A.kpiCard('סה״כ תזרים נטו', A.fmtSignedPlain(totalNet), netSub, totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)', false, '<span class="tag-pill secondary num">' + posNetMonths + '/' + viewData.rows.length + ' חיוביים</span>') +
+      '</div>';
 
     document.getElementById('mainKpis').innerHTML =
-      A.kpiCard('סה״כ הכנסות צפויות', A.fmt(viewData.totalIncome), incSub, 'var(--c1)', false, '<span class="kpi-chip num">' + monthCountChip + '</span>') +
-      A.kpiCard('סה״כ הפרשה להשקעה', A.fmt(viewData.totalInvest), invSub, 'var(--c2)', false, '<span class="kpi-chip num">' + invPct + '%</span>') +
-      A.kpiCard('סה״כ הוצאות', A.fmt(viewData.totalExpenses), expSub, 'var(--c3)', false, '<span class="kpi-chip num">ממוצע ' + A.fmt(avgExp) + '/ח׳</span>') +
-      A.kpiCard('סה״כ תזרים נטו', A.fmtSignedPlain(totalNet), netSub, totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)', false, '<span class="kpi-chip num">' + posNetMonths + '/' + viewData.rows.length + ' חיוביים</span>') +
-      A.kpiCard('תזרים נטו + השקעות', A.fmtSignedPlain(totalNetWithInvest), netInvSub, totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)', false, viewData.totalIncome > 0 ? '<span class="kpi-chip num">' + netWithInvestPct + '% מהכנסות</span>' : '') +
-      A.kpiCard('כסף בחשבון בסוף התקופה', A.fmt(viewData.endBalance), endSub, viewData.endBalance >= 0 ? 'var(--success)' : 'var(--error)', true, '', heroInlineEditor);
+      heroCardHtml +
+      '<div class="hero-side">' + sideHighlightHtml + sideKpisHtml + '</div>';
 
     if (S.isEditingSafetyCushion) {
       var cInp = document.getElementById('mainSafetyCushionInput');
@@ -535,10 +616,32 @@
 
   function switchTab(name) {
     S.activeTab = name;
-    document.getElementById('tabMainBtn').setAttribute('aria-selected', name === 'main' ? 'true' : 'false');
-    document.getElementById('tabSimBtn').setAttribute('aria-selected', name === 'simulator' ? 'true' : 'false');
-    document.getElementById('panel-main').classList.toggle('hidden', name !== 'main');
-    document.getElementById('panel-simulator').classList.toggle('hidden', name !== 'simulator');
+    var isMain = name === 'main';
+    var pairs = [
+      ['tabMainBtn', 'tabSimBtn'],
+      ['railTabMain', 'railTabSim'],
+      ['mobileTabMain', 'mobileTabSim']
+    ];
+    pairs.forEach(function (pair) {
+      var mEl = document.getElementById(pair[0]);
+      var sEl = document.getElementById(pair[1]);
+      if (mEl) {
+        mEl.setAttribute('aria-selected', isMain ? 'true' : 'false');
+        mEl.classList.toggle('active', isMain);
+      }
+      if (sEl) {
+        sEl.setAttribute('aria-selected', !isMain ? 'true' : 'false');
+        sEl.classList.toggle('active', !isMain);
+      }
+    });
+    var titleEl = document.getElementById('topBarTitle');
+    if (titleEl) {
+      titleEl.textContent = isMain
+        ? 'ניהול תקציב כי אני אחראי ותותח'
+        : 'סימולטור "מה אם?" · תרחישים והשקעות';
+    }
+    document.getElementById('panel-main').classList.toggle('hidden', !isMain);
+    document.getElementById('panel-simulator').classList.toggle('hidden', isMain);
     renderAll();
   }
 
@@ -1151,17 +1254,96 @@
 
   // ==================== EVENT WIRING & BOOTSTRAP ====================
   function setupEventListeners() {
-    // Header & Theme
-    document.getElementById('undoBtn').addEventListener('click', A.performUndo);
-    document.getElementById('redoBtn').addEventListener('click', A.performRedo);
-    document.getElementById('themeToggleBtn').addEventListener('click', function () {
+    function toggleThemeHandler() {
       var next = A.getEffectiveTheme() === 'dark' ? 'light' : 'dark';
       A.applyTheme(next);
-    });
+    }
 
-    // Tabs
+    function openNotesSection() {
+      A.ensurePayloadIntegrity(S.appPayload);
+      if (S.appPayload.generalNotes.collapsed) {
+        S.appPayload.generalNotes.collapsed = false;
+        if (A.renderGeneralNotes) A.renderGeneralNotes();
+        if (A.persistState) A.persistState();
+      }
+      var gnCard = document.getElementById('generalNotesCard');
+      if (gnCard && gnCard.scrollIntoView) {
+        gnCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    function triggerAddRowForActiveTab() {
+      var targetBtn = document.getElementById(S.activeTab === 'simulator' ? 'addSimRowBtn' : 'addMainRowBtn');
+      if (targetBtn) targetBtn.click();
+    }
+
+    // Header, Rail & Theme / Dynamic Palette Controls
+    document.getElementById('undoBtn').addEventListener('click', A.performUndo);
+    document.getElementById('redoBtn').addEventListener('click', A.performRedo);
+    ['themeToggleBtn', 'railThemeToggleBtn', 'modalThemeSwitch'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', toggleThemeHandler);
+    });
+    ['paletteCycleBtn', 'railPaletteBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', function () {
+        if (A.cyclePalette) A.cyclePalette();
+      });
+    });
+    var paletteGrid = document.getElementById('palettePickerGrid');
+    if (paletteGrid) {
+      paletteGrid.addEventListener('click', function (e) {
+        var opt = e.target.closest ? e.target.closest('[data-select-palette]') : null;
+        if (!opt || !A.applyPalette) return;
+        A.applyPalette(opt.dataset.selectPalette, true);
+      });
+    }
+
+    // Navigation Rail, Mobile Bottom Bar, FABs & Tabs
     document.getElementById('tabMainBtn').addEventListener('click', function () { switchTab('main'); });
     document.getElementById('tabSimBtn').addEventListener('click', function () { switchTab('simulator'); });
+    ['railTabMain', 'mobileTabMain'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', function () {
+        switchTab('main');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+    ['railTabSim', 'mobileTabSim'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', function () {
+        switchTab('simulator');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+    ['railMonthCloseBtn', 'mobileMonthCloseBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', function () {
+        if (A.openMonthCloseModal) A.openMonthCloseModal();
+      });
+    });
+    ['railNotesBtn', 'mobileNotesBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', openNotesSection);
+    });
+    ['railSettingsBtn', 'mobileSettingsBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', function () {
+        var modalBtn = document.getElementById('cloudModalBtn');
+        if (modalBtn) modalBtn.click();
+      });
+    });
+    ['railFabBtn', 'mobileFabBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('click', triggerAddRowForActiveTab);
+    });
+    var railBrand = document.getElementById('railBrandBtn');
+    if (railBrand) {
+      railBrand.addEventListener('click', function () {
+        switchTab('main');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
 
     // Main Range Filter Bar & Jump to Current Month
     var mainRangeBar = document.getElementById('mainRangeFilterBar');
@@ -1194,8 +1376,13 @@
       renderMain();
     });
 
-    // Hero KPI inline safety cushion editor
+    // Hero KPI inline safety cushion editor & Month-Close CTA
     document.getElementById('mainKpis').addEventListener('click', function (e) {
+      var heroMc = e.target.closest ? e.target.closest('[data-hero-open-mc]') : null;
+      if (heroMc) {
+        if (A.openMonthCloseModal) A.openMonthCloseModal();
+        return;
+      }
       var editCushion = e.target.closest ? e.target.closest('[data-edit-safety-cushion]') : null;
       if (editCushion) {
         S.isEditingSafetyCushion = !S.isEditingSafetyCushion;
@@ -1223,16 +1410,7 @@
       }
       var jumpGn = e.target.closest ? e.target.closest('[data-jump-gn]') : null;
       if (jumpGn) {
-        A.ensurePayloadIntegrity(S.appPayload);
-        if (S.appPayload.generalNotes.collapsed) {
-          S.appPayload.generalNotes.collapsed = false;
-          if (A.renderGeneralNotes) A.renderGeneralNotes();
-          if (A.persistState) A.persistState();
-        }
-        var gnCard = document.getElementById('generalNotesCard');
-        if (gnCard && gnCard.scrollIntoView) {
-          gnCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        openNotesSection();
       }
     });
 
@@ -1438,6 +1616,7 @@
   A.jumpToCurrentMonth = jumpToCurrentMonth;
 
   // ==================== BOOTSTRAP ====================
+  if (A.applyPalette) A.applyPalette(A.getEffectivePalette(), false, false);
   A.applyTheme(A.safeLocGet(C.THEME_KEY));
   setupEventListeners();
   registerServiceWorker();

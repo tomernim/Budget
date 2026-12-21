@@ -155,7 +155,7 @@
     items.push({ label: 'יתרה', col: 'var(--success)' });
 
     var html = items.map(function (it) {
-      return '<span><span class="dot" style="background:' + it.col + ';"></span> ' + it.label + '</span>';
+      return '<span class="legend-item"><span class="legend-swatch" style="background:' + it.col + ';"></span><span>' + it.label + '</span></span>';
     }).join('');
     if (mode === 'stacked') {
       html += '<span style="opacity:0.75;">(נכנסות מול יציאות מוערמות)</span>';
@@ -180,7 +180,7 @@
     renderMainLegend(hasLoans, mode);
 
     var w = Math.max(620, rows.length * 78);
-    var h = 278;
+    var h = 282;
     var pad = { t: 28, r: 20, b: 36, l: 54 };
     var iw = w - pad.l - pad.r;
     var ih = h - pad.t - pad.b;
@@ -212,17 +212,17 @@
     for (var i = 0; i <= 4; i++) {
       var val = minV + ((maxV - minV) * i) / 4;
       var y = yScale(val);
-      svg += '<line x1="' + pad.l + '" y1="' + y + '" x2="' + (w - pad.r) + '" y2="' + y + '" stroke="var(--border)" stroke-dasharray="3 3"/>';
-      svg += '<text x="' + (pad.l - 8) + '" y="' + (y + 4) + '" text-anchor="end" fill="var(--muted)" font-size="12">' + (val / 1000).toFixed(val % 1000 === 0 ? 0 : 1) + 'k</text>';
+      svg += '<line x1="' + pad.l + '" y1="' + y + '" x2="' + (w - pad.r) + '" y2="' + y + '" stroke="var(--border)" stroke-dasharray="4 4"/>';
+      svg += '<text x="' + (pad.l - 10) + '" y="' + (y + 4) + '" text-anchor="end" fill="var(--muted)" font-size="11.5" font-weight="600">' + (val / 1000).toFixed(val % 1000 === 0 ? 0 : 1) + 'k</text>';
     }
 
     if (minV < 0) {
-      svg += '<line x1="' + pad.l + '" y1="' + zeroY + '" x2="' + (w - pad.r) + '" y2="' + zeroY + '" stroke="var(--error)" stroke-width="1.2" stroke-opacity="0.55"/>';
+      svg += '<line x1="' + pad.l + '" y1="' + zeroY + '" x2="' + (w - pad.r) + '" y2="' + zeroY + '" stroke="var(--error)" stroke-width="1.4" stroke-opacity="0.6"/>';
     }
 
     if (currentMonthIdx >= 0 && currentMonthIdx < rows.length) {
       var curColX = pad.l + stepX * currentMonthIdx;
-      svg += '<rect x="' + (curColX + 2) + '" y="' + pad.t + '" width="' + Math.max(0, stepX - 4) + '" height="' + ih + '" rx="10" fill="var(--primary)" fill-opacity="0.08"/>';
+      svg += '<rect x="' + (curColX + 3) + '" y="' + pad.t + '" width="' + Math.max(0, stepX - 6) + '" height="' + ih + '" rx="14" fill="var(--md-primary-container)" fill-opacity="0.42"/>';
     }
 
     var pts = [];
@@ -234,8 +234,8 @@
       var isCurrent = idx === currentMonthIdx;
 
       if (mode === 'stacked') {
-        var stackBarW = Math.min(18, Math.max(10, (stepX - 18) / 2));
-        var gap = 4;
+        var stackBarW = Math.min(20, Math.max(11, (stepX - 18) / 2));
+        var gap = 5;
         var inX = cx - stackBarW - gap / 2;
         var outX = cx + gap / 2;
 
@@ -247,7 +247,7 @@
           if (seg.v <= 0) return;
           var yBot = yScale(curIn);
           var yTop = yScale(curIn + seg.v);
-          svg += '<rect x="' + inX + '" y="' + yTop + '" width="' + stackBarW + '" height="' + Math.max(0, yBot - yTop) + '" rx="4" fill="' + seg.col + '"/>';
+          svg += '<rect x="' + inX + '" y="' + yTop + '" width="' + stackBarW + '" height="' + Math.max(0, yBot - yTop) + '" rx="6" fill="' + seg.col + '"/>';
           curIn += seg.v;
         });
 
@@ -263,7 +263,7 @@
           if (seg.v <= 0) return;
           var yBot = yScale(curOut);
           var yTop = yScale(curOut + seg.v);
-          svg += '<rect x="' + outX + '" y="' + yTop + '" width="' + stackBarW + '" height="' + Math.max(0, yBot - yTop) + '" rx="4" fill="' + seg.col + '"/>';
+          svg += '<rect x="' + outX + '" y="' + yTop + '" width="' + stackBarW + '" height="' + Math.max(0, yBot - yTop) + '" rx="6" fill="' + seg.col + '"/>';
           curOut += seg.v;
         });
       } else {
@@ -276,17 +276,17 @@
         );
         if (hasLoans) arr.push({ v: r.loanGiven, col: 'var(--c-loan-out)' });
 
-        var barW = Math.min(13, Math.max(5, (stepX - 16) / arr.length));
-        var sx = cx - (arr.length * barW + (arr.length - 1) * 2) / 2;
+        var barW = Math.min(13, Math.max(5.5, (stepX - 16) / arr.length));
+        var sx = cx - (arr.length * barW + (arr.length - 1) * 2.5) / 2;
         arr.forEach(function (s, si) {
-          var bx = sx + si * (barW + 2);
+          var bx = sx + si * (barW + 2.5);
           var yt = yScale(Math.max(0, s.v));
-          svg += '<rect x="' + bx + '" y="' + yt + '" width="' + barW + '" height="' + Math.max(0, zeroY - yt) + '" rx="5" fill="' + s.col + '"/>';
+          svg += '<rect x="' + bx + '" y="' + yt + '" width="' + barW + '" height="' + Math.max(0, zeroY - yt) + '" rx="5.5" fill="' + s.col + '"/>';
         });
       }
 
       pts.push({ cx: cx, ly: yScale(r.endBalance), r: r });
-      svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" fill="' + (isCurrent ? 'var(--primary)' : 'var(--text)') + '" font-size="12" font-weight="' + (isCurrent ? '800' : '500') + '">' + esc(r.month) + (isCurrent ? ' ●' : '') + '</text>';
+      svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" fill="' + (isCurrent ? 'var(--primary)' : 'var(--text)') + '" font-size="12" font-weight="' + (isCurrent ? '800' : '600') + '">' + esc(r.month) + (isCurrent ? ' ●' : '') + '</text>';
 
       var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
       var netWithInv = r.netWithInvest != null ? r.netWithInvest : (r.net + r.invest);
@@ -318,20 +318,20 @@
       svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" fill="var(--c-loan-out)" font-size="11" font-weight="700">🛡️ כרית ' + fmt(safetyCushion) + '</text>';
     }
 
-    svg += '<polyline fill="none" stroke="var(--success)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' +
+    svg += '<polyline fill="none" stroke="var(--success)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" points="' +
       pts.map(function (p) { return p.cx + ',' + p.ly; }).join(' ') + '"/>';
 
     pts.forEach(function (p) {
       var ptStroke = p.r.endBalance < 0 ? 'var(--error)' : (safetyCushion > 0 && p.r.endBalance < safetyCushion ? 'var(--c-loan-out)' : 'var(--success)');
-      svg += '<circle cx="' + p.cx + '" cy="' + p.ly + '" r="4.5" fill="var(--card)" stroke="' + ptStroke + '" stroke-width="2.5"/>';
-      svg += '<text x="' + p.cx + '" y="' + (p.ly - 10) + '" text-anchor="middle" fill="' + (p.r.endBalance < 0 ? 'var(--error)' : 'var(--text)') + '" font-size="12" font-weight="600">' +
+      svg += '<circle cx="' + p.cx + '" cy="' + p.ly + '" r="4.8" fill="var(--card)" stroke="' + ptStroke + '" stroke-width="2.6"/>';
+      svg += '<text x="' + p.cx + '" y="' + (p.ly - 11) + '" text-anchor="middle" fill="' + (p.r.endBalance < 0 ? 'var(--error)' : 'var(--text)') + '" font-size="11.5" font-weight="700">' +
         (p.r.endBalance / 1000).toFixed(1).replace(/\.0$/, '') + 'k</text>';
     });
 
     // Interactive column hit targets on top
     rows.forEach(function (r, idx) {
       var colX = pad.l + stepX * idx;
-      svg += '<rect class="chart-hit-col" data-chart-idx="' + idx + '" x="' + colX + '" y="' + pad.t + '" width="' + stepX + '" height="' + (h - pad.t - pad.b + 24) + '" rx="10"/>';
+      svg += '<rect class="chart-hit-col" data-chart-idx="' + idx + '" x="' + colX + '" y="' + pad.t + '" width="' + stepX + '" height="' + (h - pad.t - pad.b + 24) + '" rx="12"/>';
     });
 
     c.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:auto;min-width:560px;">' + svg + '</svg>';

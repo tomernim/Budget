@@ -218,26 +218,72 @@
     var avgSimNet = Math.round(simTotalNet / count);
     var avgSimNetInv = Math.round(simTotalNetWithInvest / count);
 
-    var simBalSub = '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(bDiff) + '</span>';
-    if (simView.isFiltered) {
-      simBalSub += '<span class="kpi-chip num">' + simView.rows.length + '/' + fullSimRes.rows.length + ' חוד׳</span>';
-    }
+    var simBalDiffPill = '<span class="tag-pill ' + (bDiff >= 0 ? 'primary' : 'tertiary') + ' num">מול הראשי: ' + A.fmtSigned(bDiff) + '</span>';
+    var simWhatIfHtml = '';
     if (S.gnWhatIfEnabled && A.computeGeneralNotesWhatIf) {
       var wiSim = A.computeGeneralNotesWhatIf();
       if (wiSim.pricedCount > 0 && wiSim.includedCount > 0) {
         var simProj = Math.round(simView.endBalance + wiSim.netImpact);
-        var simWiStyle = simProj < 0 ? 'color:var(--error);border-color:var(--error);font-weight:700;' : 'color:var(--primary);font-weight:700;';
-        simBalSub += '<button type="button" class="kpi-chip kpi-chip-btn num" style="' + simWiStyle + '" data-jump-gn="1" title="תצוגת מה אם — כולל ' + wiSim.includedCount + ' פריטים ללא תאריך">🔮 כולל אפשריים: ' + A.fmt(simProj) + '</button>';
+        simWhatIfHtml = '<button type="button" class="kpi-chip kpi-chip-btn num" style="color:' + (simProj < 0 ? 'var(--error)' : 'var(--primary)') + ';font-weight:700;" data-jump-gn="1" title="תצוגת מה אם — כולל ' + wiSim.includedCount + ' פריטים ללא תאריך">🔮 כולל אפשריים: ' + A.fmt(simProj) + '</button>';
       }
     }
 
+    var softBurst = A.M3_SHAPES ? A.M3_SHAPES.softBurst : '';
+    var profitVal = Math.max(0, proj.portfolio - proj.principal);
+    var portDenom = Math.max(1, proj.portfolio);
+    var prinPct = Math.min(100, Math.round((proj.principal / portDenom) * 100));
+    var profPct = Math.max(0, 100 - prinPct);
+
+    var simHeroHtml =
+      '<div class="hero-card">' +
+        '<div class="hero-shape-decor">' + softBurst + '</div>' +
+        '<div class="hero-header-row">' +
+          '<span class="hero-pill num">אופק השקעה: ' + proj.years + ' שנים · ' + (s.annualReturn || 0) + '% תשואה שנתית</span>' +
+          (simView.isFiltered ? '<span class="hero-pill num">' + simView.rows.length + '/' + fullSimRes.rows.length + ' חודשים</span>' : '<span class="hero-pill num">' + simView.rows.length + ' חודשים</span>') +
+        '</div>' +
+        '<div class="hero-main-block">' +
+          '<div class="hero-eyebrow">שווי תיק השקעות משוער בעוד ' + proj.years + ' שנים (ריבית דריבית)</div>' +
+          '<div class="hero-amount tabular">' + A.fmt(proj.portfolio) + '</div>' +
+          '<div class="hero-subline tabular">' +
+            '<span>קרן שהופקדה: <strong>' + A.fmt(proj.principal) + '</strong></span>' +
+            '<span>רווח ריבית דריבית: <strong>' + A.fmtSigned(proj.portfolio - proj.principal) + '</strong></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="tier-bar-wrap">' +
+          '<div class="tier-bar" role="img" aria-label="יחס קרן מול רווח ריבית דריבית">' +
+            '<div class="tier-segment" style="width:' + prinPct + '%;background:var(--c2)" title="קרן: ' + A.fmt(proj.principal) + '"></div>' +
+            (profPct > 0 ? '<div class="tier-segment" style="width:' + profPct + '%;background:var(--md-primary)" title="רווח: ' + A.fmt(profitVal) + '"></div>' : '') +
+          '</div>' +
+          '<div class="tier-legend tabular">' +
+            '<span class="legend-item"><span class="legend-swatch" style="background:var(--c2)"></span><span>קרן שהופקדה (' + prinPct + '%)</span></span>' +
+            '<span class="legend-item"><span class="legend-swatch" style="background:var(--md-primary)"></span><span>רווח ריבית דריבית (' + profPct + '%)</span></span>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    var simSideHighlightHtml =
+      '<div class="highlight-card">' +
+        '<div class="highlight-card-info">' +
+          '<span class="highlight-card-label">יתרה בסימולטור (סוף תקופה)</span>' +
+          '<span class="highlight-card-value tabular" style="color:' + (simView.endBalance < 0 ? 'var(--error)' : (bDiff >= 0 ? 'var(--success)' : 'var(--warning)')) + '">' + (simView.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(simView.endBalance))) : A.fmt(simView.endBalance)) + '</span>' +
+          '<div class="highlight-card-meta">' +
+            simBalDiffPill +
+            simWhatIfHtml +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    var simSideKpisHtml =
+      '<div class="kpi-grid">' +
+        A.kpiCard('השקעה בסימולטור', A.fmt(simView.totalInvest), '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(iDiff) + '</span>', 'var(--c2)', false, '', '', 'tone-secondary') +
+        A.kpiCard('הוצאות בסימולטור', A.fmt(simView.totalExpenses), '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(eDiff) + '</span>', 'var(--c3)', false, '', '', 'tone-tertiary') +
+        A.kpiCard('תזרים נטו בסימולטור', A.fmtSignedPlain(simTotalNet), '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(netDiff) + '</span>', simTotalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)', false, '<span class="tag-pill neutral num">' + A.fmtSignedPlain(avgSimNet) + '/ח׳</span>') +
+        A.kpiCard('תזרים נטו + השקעות', A.fmtSignedPlain(simTotalNetWithInvest), '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(netInvDiff) + '</span>', simTotalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)', false, '<span class="tag-pill primary num">' + A.fmtSignedPlain(avgSimNetInv) + '/ח׳</span>') +
+      '</div>';
+
     document.getElementById('simComparisonKpis').innerHTML =
-      A.kpiCard('יתרה בסימולטור', A.fmt(simView.endBalance), simBalSub, bDiff >= 0 ? 'var(--success)' : 'var(--warning)') +
-      A.kpiCard('השקעה בסימולטור', A.fmt(simView.totalInvest), '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(iDiff) + '</span>', 'var(--c2)') +
-      A.kpiCard('הוצאות בסימולטור', A.fmt(simView.totalExpenses), '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(eDiff) + '</span>', 'var(--c3)') +
-      A.kpiCard('תזרים נטו בסימולטור', A.fmtSignedPlain(simTotalNet), '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(netDiff) + '</span>', simTotalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)', false, '<span class="kpi-chip num">ממוצע ' + A.fmtSignedPlain(avgSimNet) + '/ח׳</span>') +
-      A.kpiCard('תזרים נטו + השקעות', A.fmtSignedPlain(simTotalNetWithInvest), '<span class="kpi-chip">מול הראשי: ' + A.fmtSigned(netInvDiff) + '</span><span class="kpi-chip">הכסף שנותר אצלך</span>', simTotalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)', false, '<span class="kpi-chip num">ממוצע ' + A.fmtSignedPlain(avgSimNetInv) + '/ח׳</span>') +
-      A.kpiCard('תיק בעוד ' + proj.years + ' שנים', A.fmt(proj.portfolio), '<span class="kpi-chip">רווח: ' + A.fmtSigned(proj.portfolio - proj.principal) + '</span>', 'var(--success)', true);
+      simHeroHtml +
+      '<div class="hero-side">' + simSideHighlightHtml + simSideKpisHtml + '</div>';
 
     if (window.BudgetCharts) {
       window.BudgetCharts.renderSimCompareChart(mainView.rows, simView.rows);

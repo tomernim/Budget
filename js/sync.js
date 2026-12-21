@@ -142,19 +142,35 @@
   function updateHeaderConnectionSubtitle() {
     var sub = document.getElementById('headerSubtitle');
     var refreshBtn = document.getElementById('refreshCloudBtn');
-    if (!sub) return;
+    var chipAvatar = document.getElementById('authChipAvatar');
+    var chipName = document.getElementById('authChipName');
+
     if (S.currentUser && S.fbDb) {
-      var who = S.currentUser.displayName || S.currentUser.email || 'Google';
-      sub.textContent = 'מסונכרן בזמן אמת ב-Firebase (' + who + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
+      var who = S.currentUser.displayName || (S.currentUser.email ? S.currentUser.email.split('@')[0] : '') || 'משתמש מחובר';
+      if (sub) sub.textContent = 'מסונכרן בזמן אמת ב-Firebase (' + who + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
       if (refreshBtn) refreshBtn.disabled = false;
+      if (chipName) chipName.textContent = who;
+      if (chipAvatar) {
+        if (S.currentUser.photoURL) {
+          chipAvatar.innerHTML = '<img src="' + A.esc(S.currentUser.photoURL) + '" alt="" referrerpolicy="no-referrer" />';
+        } else {
+          chipAvatar.textContent = who.charAt(0).toUpperCase();
+        }
+      }
     } else if (S.isBootSyncPending) {
       var cache = getCloudPreviewCache();
-      var whoPreview = cache ? (cache.displayName || cache.email || 'Google') : 'Google';
-      sub.textContent = 'מתחבר ומסנכרן מול Firebase (' + whoPreview + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
+      var whoPreview = cache ? (cache.displayName || (cache.email ? cache.email.split('@')[0] : '') || 'Google') : 'Google';
+      if (sub) sub.textContent = 'מתחבר ומסנכרן מול Firebase (' + whoPreview + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
       if (refreshBtn) refreshBtn.disabled = true;
+      if (chipName) chipName.textContent = whoPreview;
+      if (chipAvatar) chipAvatar.textContent = whoPreview.charAt(0).toUpperCase();
     } else {
-      sub.textContent = 'מצב מקומי בלבד (שמור בדפדפן) · ניתן להתחבר עם Google דרך ⚙️ הגדרות וגיבוי';
+      if (sub) sub.textContent = 'מצב מקומי בלבד (שמור בדפדפן) · לחץ על כפתור החשבון להתחברות Google ועיצוב';
       if (refreshBtn) refreshBtn.disabled = true;
+      if (chipName) chipName.textContent = getFirebaseConfig() ? 'מצב מקומי · התחבר' : 'מצב מקומי · הגדרות';
+      if (chipAvatar && A.ICONS) {
+        chipAvatar.innerHTML = '<span class="icon icon-sm">' + A.ICONS.firebase + '</span>';
+      }
     }
   }
 
@@ -889,6 +905,11 @@
     // Settings / Account / Backup Modal
     document.getElementById('cloudModalBtn').addEventListener('click', function () {
       renderAccountProfileInModal();
+      if (A.renderPalettePickerInModal) A.renderPalettePickerInModal();
+      var sw = document.getElementById('modalThemeSwitch');
+      if (sw && A.getEffectiveTheme) {
+        sw.setAttribute('aria-checked', A.getEffectiveTheme() === 'dark' ? 'true' : 'false');
+      }
       var presets = A.getOngoingPresets();
       document.getElementById('preset1Label').value = presets[0].label;
       document.getElementById('preset1Amount').value = presets[0].amount;

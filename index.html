@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="he" dir="rtl" data-palette="pink" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" id="themeColorMeta" content="#b818c9" />
+  <meta name="theme-color" id="themeColorMeta" content="#c21872" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="ניהול תקציב" />
@@ -17,22 +17,34 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" />
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet" /></noscript>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;600;700;800;900&display=swap" />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;600;700;800;900&display=swap" rel="stylesheet" /></noscript>
   <script>
     (function () {
       try {
-        var saved = window.localStorage.getItem('budget_v2_theme');
-        if (saved === 'dark' || saved === 'light') {
-          document.documentElement.setAttribute('data-theme', saved);
-          var meta = document.getElementById('themeColorMeta');
-          if (meta) meta.setAttribute('content', saved === 'dark' ? '#170b14' : '#b818c9');
-        }
+        var palettes = {
+          pink: { light: '#c21872', dark: '#181015' },
+          mediterranean: { light: '#006b5e', dark: '#0e1513' },
+          citrus: { light: '#8a5100', dark: '#17130e' },
+          ocean: { light: '#1858a8', dark: '#10141c' },
+          pomegranate: { light: '#9c2f4f', dark: '#191113' },
+          orchid: { light: '#8b2699', dark: '#161118' }
+        };
+        var savedPalette = window.localStorage.getItem('budget_v2_palette');
+        var pal = (savedPalette && palettes[savedPalette]) ? savedPalette : 'pink';
+        var savedTheme = window.localStorage.getItem('budget_v2_theme');
+        var theme = (savedTheme === 'dark' || savedTheme === 'light')
+          ? savedTheme
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-palette', pal);
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('themeColorMeta');
+        if (meta) meta.setAttribute('content', palettes[pal][theme]);
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20" />
 </head>
 <body>
 
@@ -41,7 +53,7 @@
     <div class="boot-loader-card">
       <div class="boot-spinner" aria-hidden="true"></div>
       <div class="boot-loader-title">ניהול תקציב</div>
-      <div id="bootLoaderText" class="muted" style="font-size: 12px;">מתחבר לחשבון...</div>
+      <div id="bootLoaderText" class="muted">מתחבר לחשבון...</div>
     </div>
   </div>
 
@@ -49,6 +61,12 @@
   <div id="lockScreen" class="lock-wrap hidden">
     <div class="card lock-box stack">
       <div class="lock-brand">
+        <div class="brand-badge" aria-hidden="true">
+          <span class="shape-bg">
+            <svg viewBox="0 0 100 100" fill="currentColor"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>
+          </span>
+          <span class="brand-letter">₪</span>
+        </div>
         <h1>ניהול תקציב כי אני אחראי ותותח</h1>
         <p id="lockScreenDesc" class="muted" style="margin: 0;">התחבר עם חשבון ה-Google שלך לסנכרון מאובטח בזמן אמת בין המחשב לטלפון.</p>
       </div>
@@ -82,87 +100,187 @@
     </div>
   </div>
 
-  <!-- APP SHELL -->
-  <div id="appShell" class="container stack hidden">
-    <header class="app-header">
-      <div class="app-header-top">
-        <div class="header-title-row">
-          <h1>ניהול תקציב כי אני אחראי ותותח</h1>
-          <span class="badge status-badge">
-            <span id="saveStatusDot" class="dot" style="background: var(--success);"></span>
-            <span id="saveStatusText">מוכן</span>
+  <!-- APP SHELL (M3 Expressive RTL Navigation Rail + Workspace + Mobile Dock) -->
+  <div id="appShell" class="app-shell hidden">
+
+    <!-- Desktop RTL Navigation Rail -->
+    <aside class="nav-rail" aria-label="ניווט ראשי">
+      <button id="railBrandBtn" type="button" class="brand-badge" title="ניהול תקציב · Material 3 Expressive" aria-label="חזרה לראש הדף">
+        <span class="shape-bg">
+          <svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>
+        </span>
+        <span class="brand-letter">₪</span>
+      </button>
+
+      <button id="railFabBtn" type="button" class="rail-fab" title="הוסף חודש חדש" aria-label="הוסף חודש חדש">
+        <span class="icon icon-lg">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6c0 .55-.45 1-1 1s-1-.45-1-1v-6H5c-.55 0-1-.45-1-1s.45-1 1-1h6V5c0-.55.45-1 1-1s1 .45 1 1v6h6c.55 0 1 .45 1 1s-.45 1-1 1z"/></svg>
+        </span>
+      </button>
+
+      <nav class="rail-items" aria-label="תצוגות">
+        <button id="railTabMain" type="button" class="rail-item active" aria-selected="true">
+          <span class="rail-pill">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 13h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zm0 8h6c.55 0 1-.45 1-1v-4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1zm10 0h6c.55 0 1-.45 1-1v-8c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zM13 4v4c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1z"/></svg></span>
           </span>
-        </div>
-        <div id="headerSubtitle" class="muted">סנכרון בזמן אמת ב-Firebase · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
+          <span>ראשי</span>
+        </button>
+
+        <button id="railTabSim" type="button" class="rail-item" aria-selected="false">
+          <span class="rail-pill">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg></span>
+            <span id="railSimOutdatedDot" class="rail-dot-badge hidden" title="הדף הראשי עודכן מאז הסנכרון האחרון"></span>
+          </span>
+          <span>סימולטור</span>
+        </button>
+
+        <button id="railMonthCloseBtn" type="button" class="rail-item" title="סגירת חודש והתאמה לבנק">
+          <span class="rail-pill">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg></span>
+          </span>
+          <span>סגירה</span>
+        </button>
+
+        <button id="railNotesBtn" type="button" class="rail-item" title="קפוץ להערות כלליות ופריטים ללא תאריך">
+          <span class="rail-pill">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8l6-6V5c0-1.1-.9-2-2-2zm-7 16v-4c0-.55.45-1 1-1h4l-5 5zm5-9H7V8h10v2zm-3 4H7v-2h7v2z"/></svg></span>
+          </span>
+          <span>הערות</span>
+        </button>
+
+        <button id="railSettingsBtn" type="button" class="rail-item" title="הגדרות, עיצוב, חשבון וגיבוי">
+          <span class="rail-pill">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></span>
+          </span>
+          <span>הגדרות</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <button id="railPaletteBtn" type="button" class="icon-btn" title="החלף פלטת צבעים דינמית" aria-label="החלף פלטת צבעים">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.2-.64-1.67a.528.528 0 0 1-.13-.33c0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 8 6.5 8 8 8.67 8 9.5 7.33 11 6.5 11zm3-4C8.67 7 8 6.33 8 5.5S8.67 4 9.5 4s1.5.67 1.5 1.5S10.33 7 9.5 7zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 4 14.5 4s1.5.67 1.5 1.5S15.33 7 14.5 7zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 8 17.5 8s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></span>
+        </button>
+        <button id="railThemeToggleBtn" type="button" class="icon-btn" title="החלף מצב בהיר / כהה" aria-label="החלף מצב תצוגה">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg></span>
+        </button>
       </div>
+    </aside>
 
-      <div class="header-actions">
-        <div class="action-pill-group">
-          <button id="undoBtn" type="button" class="btn btn-compact" disabled title="ביטול פעולה (Ctrl+Z)">
-            ↶ <span class="btn-lbl">ביטול</span> <span id="undoCountBadge" class="mini-count hidden">0</span>
-          </button>
-          <button id="redoBtn" type="button" class="btn btn-compact" disabled title="בצע מחדש (Ctrl+Shift+Z)">
-            ↷ <span class="btn-lbl">מחדש</span> <span id="redoCountBadge" class="mini-count hidden">0</span>
-          </button>
-        </div>
-        <button id="refreshCloudBtn" type="button" class="btn btn-compact" title="רענן נתונים מ-Firebase">🔄 <span class="btn-lbl">רענן</span></button>
-        <button id="cloudModalBtn" type="button" class="btn btn-compact" title="חשבון, הגדרות וגיבוי">⚙️ <span class="btn-lbl">הגדרות וגיבוי</span></button>
-        <button id="exportCsvBtn" type="button" class="btn btn-compact" title="ייצוא הטבלה ל-CSV">⬇️ <span class="btn-lbl">CSV</span></button>
-        <button id="themeToggleBtn" type="button" class="btn btn-compact btn-icon-only" title="החלף מצב בהיר/כהה" aria-label="החלף מצב תצוגה">🌙</button>
-        <button id="lockNowBtn" type="button" class="btn btn-compact btn-icon-only" title="התנתק / החלף חשבון" aria-label="התנתק מהחשבון">🔒</button>
-      </div>
-    </header>
-
-    <div class="tab-bar" role="tablist">
-      <button id="tabMainBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="true">
-        דף ראשי — החשבון העדכני
-      </button>
-      <button id="tabSimBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="false">
-        <span>סימולטור "מה אם?" (מבודד)</span>
-        <span id="simOutdatedDot" class="tab-dot hidden" title="הדף הראשי עודכן מאז הסנכרון האחרון"></span>
-      </button>
-    </div>
-
-    <!-- MAIN TAB -->
-    <section id="panel-main" class="stack">
-      <div class="range-filter-bar">
-        <div class="range-filter-group">
-          <div id="mainRangeFilterBar" class="segmented-mini" role="group" aria-label="סינון טווח חודשים">
-            <button type="button" class="seg-btn" data-range-filter="all" aria-pressed="true">הכל</button>
-            <button type="button" class="seg-btn" data-range-filter="fromCurrent" aria-pressed="false">מהחודש והלאה</button>
-            <button type="button" class="seg-btn" data-range-filter="currentYear" aria-pressed="false">שנה נוכחית</button>
-            <button type="button" class="seg-btn" data-range-filter="unlocked" aria-pressed="false">פתוחים בלבד</button>
+    <!-- Main Workspace -->
+    <main class="main-content stack">
+      <header class="top-bar">
+        <div class="top-bar-title">
+          <div class="top-bar-title-stack">
+            <h1 id="topBarTitle">ניהול תקציב כי אני אחראי ותותח</h1>
+            <div id="headerSubtitle" class="top-bar-subtitle">סנכרון בזמן אמת ב-Firebase · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
           </div>
-          <span id="mainRangeStatusText" class="range-status-pill hidden"></span>
         </div>
-        <button id="mainJumpCurrentBtn" type="button" class="btn btn-outlined range-jump-btn" title="קפוץ לחודש הנוכחי בטבלה">🎯 קפוץ לחודש הנוכחי</button>
+
+        <div class="top-bar-actions">
+          <div class="action-pill-group" role="group" aria-label="ביטול וביצוע מחדש">
+            <button id="undoBtn" type="button" class="btn" disabled title="ביטול פעולה (Ctrl+Z)" aria-label="ביטול פעולה">
+              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></span>
+              <span class="btn-lbl">ביטול</span>
+              <span id="undoCountBadge" class="mini-count hidden">0</span>
+            </button>
+            <button id="redoBtn" type="button" class="btn" disabled title="בצע מחדש (Ctrl+Shift+Z)" aria-label="בצע מחדש">
+              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg></span>
+              <span class="btn-lbl">מחדש</span>
+              <span id="redoCountBadge" class="mini-count hidden">0</span>
+            </button>
+          </div>
+
+          <button id="refreshCloudBtn" type="button" class="icon-btn icon-btn-tonal" title="רענן נתונים מ-Firebase" aria-label="רענן נתונים מ-Firebase">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></span>
+          </button>
+
+          <button id="exportCsvBtn" type="button" class="icon-btn icon-btn-tonal" title="ייצוא הטבלה ל-CSV" aria-label="ייצוא ל-CSV">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
+          </button>
+
+          <button id="paletteCycleBtn" type="button" class="icon-btn icon-btn-tonal" title="החלף פלטת צבעים דינמית" aria-label="החלף פלטת צבעים">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.2-.64-1.67a.528.528 0 0 1-.13-.33c0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 8 6.5 8 8 8.67 8 9.5 7.33 11 6.5 11zm3-4C8.67 7 8 6.33 8 5.5S8.67 4 9.5 4s1.5.67 1.5 1.5S10.33 7 9.5 7zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 4 14.5 4s1.5.67 1.5 1.5S15.33 7 14.5 7zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 8 17.5 8s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></span>
+          </button>
+
+          <button id="themeToggleBtn" type="button" class="icon-btn icon-btn-tonal" title="החלף מצב בהיר/כהה" aria-label="החלף מצב תצוגה">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg></span>
+          </button>
+
+          <button id="cloudModalBtn" type="button" class="auth-chip" title="חשבון, עיצוב, הגדרות וגיבוי">
+            <span id="authChipAvatar" class="auth-avatar">
+              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 17.5L7.6 3.9c.15-.65 1.05-.72 1.3-.1l2.8 6.4 2.9-3.6c.4-.5 1.18-.3 1.3.33L19.5 17.5 12 22l-7.5-4.5z"/></svg></span>
+            </span>
+            <span class="auth-chip-text">
+              <span id="authChipName" class="auth-chip-name">הגדרות וגיבוי</span>
+              <span class="auth-chip-status">
+                <span id="saveStatusDot" class="status-dot-live"></span>
+                <span id="saveStatusText">מוכן</span>
+              </span>
+            </span>
+          </button>
+
+          <button id="lockNowBtn" type="button" class="icon-btn icon-btn-tonal" title="התנתק / החלף חשבון" aria-label="התנתק מהחשבון">
+            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg></span>
+          </button>
+        </div>
+      </header>
+
+      <div class="tab-bar" role="tablist">
+        <button id="tabMainBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="true">
+          דף ראשי — החשבון העדכני
+        </button>
+        <button id="tabSimBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="false">
+          <span>סימולטור "מה אם?" (מבודד)</span>
+          <span id="simOutdatedDot" class="tab-dot hidden" title="הדף הראשי עודכן מאז הסנכרון האחרון"></span>
+        </button>
       </div>
 
-      <div id="mainKpis" class="grid-kpi-6"></div>
-      <div id="mainCashflowAlerts" class="alerts-strip hidden" aria-live="polite"></div>
+      <!-- MAIN TAB -->
+      <section id="panel-main" class="stack">
+        <div class="range-filter-bar">
+          <div class="range-filter-group">
+            <div id="mainRangeFilterBar" class="segmented-mini" role="group" aria-label="סינון טווח חודשים">
+              <button type="button" class="seg-btn" data-range-filter="all" aria-pressed="true">הכל</button>
+              <button type="button" class="seg-btn" data-range-filter="fromCurrent" aria-pressed="false">מהחודש והלאה</button>
+              <button type="button" class="seg-btn" data-range-filter="currentYear" aria-pressed="false">שנה נוכחית</button>
+              <button type="button" class="seg-btn" data-range-filter="unlocked" aria-pressed="false">פתוחים בלבד</button>
+            </div>
+            <span id="mainRangeStatusText" class="range-status-pill hidden"></span>
+          </div>
+          <button id="mainJumpCurrentBtn" type="button" class="btn btn-outlined range-jump-btn" title="קפוץ לחודש הנוכחי בטבלה">
+            <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3-8c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3z"/></svg></span>
+            <span>קפוץ לחודש הנוכחי</span>
+          </button>
+        </div>
 
-      <div class="grid-3">
-        <div class="card stack">
-          <div class="between" style="gap: 8px;">
+        <div id="mainKpis" class="hero-grid"></div>
+        <div id="mainCashflowAlerts" class="alerts-strip hidden" aria-live="polite"></div>
+
+        <div class="grid-3">
+          <div class="card stack">
+            <div class="between" style="gap: 8px;">
+              <div>
+                <h2>תזרים חודשי ויתרה בחשבון</h2>
+                <div class="muted">רחף או לחץ על חודש לפירוט מלא</div>
+              </div>
+              <div class="segmented-mini" role="group" aria-label="מצב תצוגת גרף">
+                <button id="mainChartModeGrouped" type="button" class="seg-btn" aria-pressed="true">מופרד</button>
+                <button id="mainChartModeStacked" type="button" class="seg-btn" aria-pressed="false">מוערם</button>
+              </div>
+            </div>
+            <div id="mainChartLegend" class="row muted" style="gap: 8px 14px;"></div>
+            <div class="chart-scroll-hint">↔ החלק לצדדים או לחץ על עמודה לפרטים</div>
+            <div id="mainChartContainer" class="table-wrap chart-stage"></div>
+          </div>
+
+          <div class="card stack">
             <div>
-              <h2>תזרים חודשי ויתרה בחשבון</h2>
-              <div class="muted">רחף או לחץ על חודש לפירוט מלא</div>
+              <h2>חלוקת הכסף בחשבון</h2>
+              <div class="muted">התפלגות ההוצאות, ההשקעות והעודף בתקופה</div>
             </div>
-            <div class="segmented-mini" role="group" aria-label="מצב תצוגת גרף">
-              <button id="mainChartModeGrouped" type="button" class="seg-btn" aria-pressed="true">מופרד</button>
-              <button id="mainChartModeStacked" type="button" class="seg-btn" aria-pressed="false">מוערם</button>
-            </div>
+            <div id="mainAllocationBreakdown" class="bucket-list"></div>
           </div>
-          <div id="mainChartLegend" class="row muted" style="gap: 6px 10px;"></div>
-          <div class="chart-scroll-hint">↔ החלק לצדדים או לחץ על עמודה לפרטים</div>
-          <div id="mainChartContainer" class="table-wrap chart-stage"></div>
         </div>
-
-        <div class="card stack">
-          <h2>חלוקת הכסף בחשבון</h2>
-          <div id="mainAllocationBreakdown" class="stack" style="gap: 10px;"></div>
-        </div>
-      </div>
 
       <div id="mainInsightsCard" class="card stack">
         <div class="between">
@@ -236,8 +354,8 @@
         </div>
       </div>
 
-      <div class="card" style="padding: 0; overflow: hidden;">
-        <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
+      <div class="card table-card">
+        <div class="between table-card-header">
           <div>
             <h2>טבלת החשבון העדכני</h2>
             <div class="muted">כל שינוי נשמר אוטומטית · ניתן להחיל עדכון שורה על כל החודשים הפתוחים הבאים בלחיצה</div>
@@ -300,10 +418,13 @@
           </div>
           <span id="simRangeStatusText" class="range-status-pill hidden"></span>
         </div>
-        <button id="simJumpCurrentBtn" type="button" class="btn btn-outlined range-jump-btn" title="קפוץ לחודש הנוכחי בסימולטור">🎯 קפוץ לחודש הנוכחי</button>
+        <button id="simJumpCurrentBtn" type="button" class="btn btn-outlined range-jump-btn" title="קפוץ לחודש הנוכחי בסימולטור">
+          <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3-8c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3z"/></svg></span>
+          <span>קפוץ לחודש הנוכחי</span>
+        </button>
       </div>
 
-      <div id="simComparisonKpis" class="grid-kpi-6"></div>
+      <div id="simComparisonKpis" class="hero-grid"></div>
 
       <div id="simScenariosCard" class="card stack">
         <div class="between">
@@ -446,8 +567,8 @@
         </div>
       </div>
 
-      <div class="card" style="padding: 0; overflow: hidden;">
-        <div class="between table-card-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
+      <div class="card table-card">
+        <div class="between table-card-header">
           <div>
             <h2>טבלת הסימולטור (מבודדת מהדף הראשי)</h2>
             <div class="muted">שינויים כאן לא משפיעים על הדף הראשי</div>
@@ -524,14 +645,79 @@
         </div>
       </div>
     </div>
+    </main>
+
+    <!-- Mobile Floating Expressive FAB -->
+    <div class="mobile-fab-wrap">
+      <button id="mobileFabBtn" type="button" class="m3-fab" aria-label="הוסף חודש חדש">
+        <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6c0 .55-.45 1-1 1s-1-.45-1-1v-6H5c-.55 0-1-.45-1-1s.45-1 1-1h6V5c0-.55.45-1 1-1s1 .45 1 1v6h6c.55 0 1 .45 1 1s-.45 1-1 1z"/></svg></span>
+        <span>חודש חדש</span>
+      </button>
+    </div>
+
+    <!-- Mobile Floating Bottom Navigation Bar -->
+    <nav class="mobile-nav" aria-label="ניווט מובייל">
+      <button id="mobileTabMain" type="button" class="mobile-nav-item active" aria-selected="true">
+        <span class="mobile-nav-pill">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 13h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zm0 8h6c.55 0 1-.45 1-1v-4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1zm10 0h6c.55 0 1-.45 1-1v-8c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zM13 4v4c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1z"/></svg></span>
+        </span>
+        <span>ראשי</span>
+      </button>
+
+      <button id="mobileTabSim" type="button" class="mobile-nav-item" aria-selected="false">
+        <span class="mobile-nav-pill">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg></span>
+          <span id="mobileSimOutdatedDot" class="rail-dot-badge hidden"></span>
+        </span>
+        <span>סימולטור</span>
+      </button>
+
+      <button id="mobileMonthCloseBtn" type="button" class="mobile-nav-item">
+        <span class="mobile-nav-pill">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg></span>
+        </span>
+        <span>סגירה</span>
+      </button>
+
+      <button id="mobileNotesBtn" type="button" class="mobile-nav-item">
+        <span class="mobile-nav-pill">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8l6-6V5c0-1.1-.9-2-2-2zm-7 16v-4c0-.55.45-1 1-1h4l-5 5zm5-9H7V8h10v2zm-3 4H7v-2h7v2z"/></svg></span>
+        </span>
+        <span>הערות</span>
+      </button>
+
+      <button id="mobileSettingsBtn" type="button" class="mobile-nav-item">
+        <span class="mobile-nav-pill">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></span>
+        </span>
+        <span>הגדרות</span>
+      </button>
+    </nav>
   </div>
 
-  <!-- SETTINGS, ACCOUNT & BACKUP MODAL -->
+  <!-- SETTINGS, APPEARANCE, ACCOUNT & BACKUP MODAL -->
   <div id="cloudModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
-    <div class="card stack" style="width: 100%; max-width: 520px;">
-      <div class="between" style="border-bottom: 1px solid var(--border); padding-bottom: 10px;">
-        <strong id="cloudModalTitle" style="font-size: 16px;">⚙️ הגדרות, חשבון וגיבוי</strong>
-        <button id="closeCloudModalBtn" type="button" class="btn" aria-label="סגור">✕</button>
+    <div class="card stack" style="width: 100%; max-width: 560px;">
+      <div class="modal-header">
+        <strong id="cloudModalTitle">הגדרות, עיצוב, חשבון וגיבוי</strong>
+        <button id="closeCloudModalBtn" type="button" class="icon-btn icon-btn-tonal" aria-label="סגור">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.3 5.71a.996.996 0 0 0-1.41 0L12 10.59 7.11 5.7A.996.996 0 1 0 5.7 7.11L10.59 12 5.7 16.89a.996.996 0 1 0 1.41 1.41L12 13.41l4.89 4.89a.996.996 0 1 0 1.41-1.41L13.41 12l4.89-4.89c.38-.38.38-1.02 0-1.4z"/></svg></span>
+        </button>
+      </div>
+
+      <div class="modal-section stack">
+        <div class="modal-section-title">
+          <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.2-.64-1.67a.528.528 0 0 1-.13-.33c0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 8 6.5 8 8 8.67 8 9.5 7.33 11 6.5 11zm3-4C8.67 7 8 6.33 8 5.5S8.67 4 9.5 4s1.5.67 1.5 1.5S10.33 7 9.5 7zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 4 14.5 4s1.5.67 1.5 1.5S15.33 7 14.5 7zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 8 17.5 8s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></span>
+          <span>ערכת צבעים ותצוגה (Material 3 Expressive)</span>
+        </div>
+        <div id="palettePickerGrid" class="palette-grid" role="group" aria-label="בחירת פלטת צבעים"></div>
+        <div class="m3-switch-row">
+          <div>
+            <div style="font-size: 0.85rem; font-weight: 700;">מצב כהה (Dark Mode)</div>
+            <div class="muted" style="font-size: 0.75rem;">מותאם אישית לכל פלטת צבעים עם ניגודיות עדינה</div>
+          </div>
+          <button id="modalThemeSwitch" type="button" class="m3-switch" role="switch" aria-checked="false" aria-label="הפעל מצב כהה"></button>
+        </div>
       </div>
 
       <div class="modal-section stack">
@@ -604,12 +790,14 @@
   <!-- MONTH CLOSE / BANK RECONCILIATION MODAL -->
   <div id="monthCloseModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="monthCloseModalTitle">
     <div class="card stack mc-modal-card">
-      <div class="between" style="border-bottom: 1px solid var(--border); padding-bottom: 10px;">
+      <div class="modal-header">
         <div>
-          <strong id="monthCloseModalTitle" style="font-size: 16px;">🏦 סגירת חודש והתאמה לבנק</strong>
-          <div class="muted" style="font-size: 11px;">מחשב אוטומטית את היתרה הנקייה וכמה באמת הוצאת (דביט + אשראי יחד)</div>
+          <strong id="monthCloseModalTitle">🏦 סגירת חודש והתאמה לבנק</strong>
+          <div class="muted" style="font-size: 0.76rem;">מחשב אוטומטית את היתרה הנקייה וכמה באמת הוצאת (דביט + אשראי יחד)</div>
         </div>
-        <button id="closeMonthCloseModalBtn" type="button" class="btn" aria-label="סגור">✕</button>
+        <button id="closeMonthCloseModalBtn" type="button" class="icon-btn icon-btn-tonal" aria-label="סגור">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.3 5.71a.996.996 0 0 0-1.41 0L12 10.59 7.11 5.7A.996.996 0 1 0 5.7 7.11L10.59 12 5.7 16.89a.996.996 0 1 0 1.41 1.41L12 13.41l4.89 4.89a.996.996 0 1 0 1.41-1.41L13.41 12l4.89-4.89c.38-.38.38-1.02 0-1.4z"/></svg></span>
+        </button>
       </div>
 
       <div class="modal-section stack" style="gap: 10px;">

@@ -10,10 +10,19 @@
     LOCAL_ONLY_KEY: 'budget_v2_local_only_mode',
     CLOUD_PREVIEW_CACHE_KEY: 'budget_v2_cloud_preview_cache',
     THEME_KEY: 'budget_v2_theme',
+    PALETTE_KEY: 'budget_v2_palette',
     CHART_MODE_KEY: 'budget_v2_chart_mode',
     CLIENT_ID_KEY: 'budget_v2_client_id',
     RANGE_FILTER_MAIN_KEY: 'budget_v2_range_filter_main',
     RANGE_FILTER_SIM_KEY: 'budget_v2_range_filter_sim',
+    PALETTES: [
+      { id: 'pink', name: 'ורוד', colors: ['#C21872', '#FFD8EA', '#0E6E58'], themeLight: '#c21872', themeDark: '#181015' },
+      { id: 'mediterranean', name: 'ים-תיכון', colors: ['#006B5E', '#8CF5E1', '#B34B24'], themeLight: '#006b5e', themeDark: '#0e1513' },
+      { id: 'citrus', name: 'הדרים', colors: ['#8A5100', '#FFDCBE', '#3F6743'], themeLight: '#8a5100', themeDark: '#17130e' },
+      { id: 'ocean', name: 'אוקיינוס', colors: ['#1858A8', '#D6E3FF', '#B14A38'], themeLight: '#1858a8', themeDark: '#10141c' },
+      { id: 'pomegranate', name: 'רימון', colors: ['#9C2F4F', '#FFD9E1', '#37664E'], themeLight: '#9c2f4f', themeDark: '#191113' },
+      { id: 'orchid', name: 'אורכידאה', colors: ['#8B2699', '#FBD7FF', '#006A60'], themeLight: '#8b2699', themeDark: '#161118' }
+    ],
     HEBREW_MONTHS: [
       'ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
       'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'
@@ -170,7 +179,37 @@
     if (dot) dot.style.background = 'var(--error)';
   };
 
-  // ==================== THEME TOGGLE ====================
+  // ==================== M3 EXPRESSIVE ICONS & SHAPES ====================
+  var ICONS = {
+    dashboard: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 13h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zm0 8h6c.55 0 1-.45 1-1v-4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1zm10 0h6c.55 0 1-.45 1-1v-8c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zM13 4v4c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1z"/></svg>',
+    science: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg>',
+    bank: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg>',
+    notes: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8l6-6V5c0-1.1-.9-2-2-2zm-7 16v-4c0-.55.45-1 1-1h4l-5 5zm5-9H7V8h10v2zm-3 4H7v-2h7v2z"/></svg>',
+    tune: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>',
+    add: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6c0 .55-.45 1-1 1s-1-.45-1-1v-6H5c-.55 0-1-.45-1-1s.45-1 1-1h6V5c0-.55.45-1 1-1s1 .45 1 1v6h6c.55 0 1 .45 1 1s-.45 1-1 1z"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0a.996.996 0 0 0 0-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z"/></svg>',
+    palette: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.2-.64-1.67a.528.528 0 0 1-.13-.33c0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 8 6.5 8 8 8.67 8 9.5 7.33 11 6.5 11zm3-4C8.67 7 8 6.33 8 5.5S8.67 4 9.5 4s1.5.67 1.5 1.5S10.33 7 9.5 7zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 4 14.5 4s1.5.67 1.5 1.5S15.33 7 14.5 7zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 8 17.5 8s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>',
+    redo: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg>',
+    logout: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.3 5.71a.996.996 0 0 0-1.41 0L12 10.59 7.11 5.7A.996.996 0 1 0 5.7 7.11L10.59 12 5.7 16.89a.996.996 0 1 0 1.41 1.41L12 13.41l4.89 4.89a.996.996 0 1 0 1.41-1.41L13.41 12l4.89-4.89c.38-.38.38-1.02 0-1.4z"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>',
+    sparkles: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2zm7 14l1.1 3.1L23 20l-2.9.9L19 24l-1.1-3.1L15 20l2.9-.9L19 16z"/></svg>',
+    firebase: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 17.5L7.6 3.9c.15-.65 1.05-.72 1.3-.1l2.8 6.4 2.9-3.6c.4-.5 1.18-.3 1.3.33L19.5 17.5 12 22l-7.5-4.5z"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3-8c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
+  };
+
+  var M3_SHAPES = {
+    softBurst: '<svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>',
+    clover: '<svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M50 8 C66 8 74 16 74 28 C74 34 71 39 67 42 C72 41 78 40 83 43 C93 48 95 62 86 72 C78 81 66 81 58 75 C59 81 58 88 53 92 C46 98 34 95 28 86 C23 79 24 68 30 62 C24 64 16 63 11 58 C4 50 6 36 16 29 C24 24 34 25 40 31 C38 22 40 8 50 8 Z"/></svg>'
+  };
+
+  // ==================== THEME & DYNAMIC PALETTE ENGINE ====================
   function getEffectiveTheme() {
     var attr = document.documentElement.getAttribute('data-theme');
     if (attr === 'dark' || attr === 'light') return attr;
@@ -178,19 +217,99 @@
     return 'light';
   }
 
-  function applyTheme(theme) {
-    if (theme === 'dark' || theme === 'light') {
-      document.documentElement.setAttribute('data-theme', theme);
-      safeLocSet(CONSTANTS.THEME_KEY, theme);
+  function findPaletteObj(id) {
+    var list = CONSTANTS.PALETTES || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === id) return list[i];
     }
-    var effective = getEffectiveTheme();
+    return list[0] || { id: 'pink', name: 'ורוד', themeLight: '#c21872', themeDark: '#181015' };
+  }
+
+  function getEffectivePalette() {
+    var attr = document.documentElement.getAttribute('data-palette');
+    if (attr && CONSTANTS.PALETTES.some(function (p) { return p.id === attr; })) return attr;
+    var saved = safeLocGet(CONSTANTS.PALETTE_KEY);
+    if (saved && CONSTANTS.PALETTES.some(function (p) { return p.id === saved; })) return saved;
+    return 'pink';
+  }
+
+  function syncThemeMetaAndControls() {
+    var effectiveTheme = getEffectiveTheme();
+    var pal = findPaletteObj(getEffectivePalette());
     var meta = document.getElementById('themeColorMeta');
-    if (meta) meta.setAttribute('content', effective === 'dark' ? '#170b14' : '#b818c9');
-    var btn = document.getElementById('themeToggleBtn');
-    if (btn) {
-      btn.textContent = effective === 'dark' ? '☀️' : '🌙';
-      btn.title = effective === 'dark' ? 'עבור למצב בהיר' : 'עבור למצב כהה';
+    if (meta) {
+      meta.setAttribute('content', effectiveTheme === 'dark' ? pal.themeDark : pal.themeLight);
     }
+
+    var iconSvg = effectiveTheme === 'dark' ? ICONS.sun : ICONS.moon;
+    var labelTxt = effectiveTheme === 'dark' ? 'עבור למצב בהיר' : 'עבור למצב כהה';
+    ['themeToggleBtn', 'railThemeToggleBtn'].forEach(function (id) {
+      var btn = document.getElementById(id);
+      if (!btn) return;
+      btn.innerHTML = '<span class="icon">' + iconSvg + '</span>';
+      btn.title = labelTxt;
+      btn.setAttribute('aria-label', labelTxt);
+    });
+
+    var sw = document.getElementById('modalThemeSwitch');
+    if (sw) {
+      sw.setAttribute('aria-checked', effectiveTheme === 'dark' ? 'true' : 'false');
+    }
+    renderPalettePickerInModal();
+  }
+
+  function applyTheme(theme) {
+    var next = (theme === 'dark' || theme === 'light') ? theme : getEffectiveTheme();
+    document.documentElement.setAttribute('data-theme', next);
+    if (theme === 'dark' || theme === 'light') {
+      safeLocSet(CONSTANTS.THEME_KEY, next);
+    }
+    if (!document.documentElement.getAttribute('data-palette')) {
+      document.documentElement.setAttribute('data-palette', getEffectivePalette());
+    }
+    syncThemeMetaAndControls();
+  }
+
+  function applyPalette(paletteId, announce, persist) {
+    var pal = findPaletteObj(paletteId);
+    document.documentElement.setAttribute('data-palette', pal.id);
+    if (persist !== false) {
+      safeLocSet(CONSTANTS.PALETTE_KEY, pal.id);
+    }
+    if (!document.documentElement.getAttribute('data-theme')) {
+      document.documentElement.setAttribute('data-theme', getEffectiveTheme());
+    }
+    syncThemeMetaAndControls();
+    if (announce) {
+      showToast('ערכת צבעים: ' + pal.name + ' ✨');
+    }
+  }
+
+  function cyclePalette() {
+    var cur = getEffectivePalette();
+    var list = CONSTANTS.PALETTES;
+    var idx = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === cur) { idx = i; break; }
+    }
+    var next = list[(idx + 1) % list.length];
+    applyPalette(next.id, true);
+  }
+
+  function renderPalettePickerInModal() {
+    var grid = document.getElementById('palettePickerGrid');
+    if (!grid) return;
+    var cur = getEffectivePalette();
+    grid.innerHTML = CONSTANTS.PALETTES.map(function (p) {
+      var isAct = p.id === cur;
+      var dots = p.colors.map(function (c) {
+        return '<span class="palette-dot" style="background:' + c + '"></span>';
+      }).join('');
+      return '<button type="button" class="palette-option' + (isAct ? ' active' : '') + '" data-select-palette="' + p.id + '" aria-pressed="' + (isAct ? 'true' : 'false') + '">' +
+        '<span class="palette-dots">' + dots + '</span>' +
+        '<span>' + esc(p.name) + '</span>' +
+      '</button>';
+    }).join('');
   }
 
   // ==================== TOAST / SNACKBAR ====================
@@ -464,10 +583,10 @@
 
   function updateSimulatorOutdatedIndicators() {
     var outdated = isSimulatorOutdated();
-    var dot = document.getElementById('simOutdatedDot');
-    var hint = document.getElementById('simOutdatedHint');
-    if (dot) dot.classList.toggle('hidden', !outdated);
-    if (hint) hint.classList.toggle('hidden', !outdated);
+    ['simOutdatedDot', 'railSimOutdatedDot', 'mobileSimOutdatedDot', 'simOutdatedHint'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.toggle('hidden', !outdated);
+    });
   }
 
   // ==================== UNDO / REDO HISTORY ====================
@@ -1172,13 +1291,15 @@
   }
 
   // ==================== SHARED UI & NOTES / SUB-ITEMS HELPERS ====================
-  function kpiCard(label, value, sub, color, isHero, topBadgeHtml, extraBodyHtml) {
-    return '<div class="card kpi-card' + (isHero ? ' kpi-hero' : '') + '">' +
+  function kpiCard(label, value, sub, color, isHero, topBadgeHtml, extraBodyHtml, toneClass) {
+    var cls = 'kpi-card' + (isHero ? ' kpi-hero' : '') + (toneClass ? (' ' + toneClass) : '');
+    var valColor = isHero ? 'var(--md-on-primary-container)' : (color || 'var(--md-on-surface)');
+    return '<div class="' + cls + '">' +
       '<div class="kpi-top">' +
-        '<span class="muted">' + label + '</span>' +
+        '<span class="kpi-label">' + label + '</span>' +
         (topBadgeHtml || '') +
       '</div>' +
-      '<div class="num kpi-val" style="font-size:21px;font-weight:800;margin:2px 0;color:' + (isHero ? 'var(--on-primary-container)' : (color || 'var(--text)')) + '">' + value + '</div>' +
+      '<div class="num kpi-val" style="color:' + valColor + '">' + value + '</div>' +
       (extraBodyHtml || '') +
       '<div class="kpi-sub kpi-sub-chips">' + sub + '</div></div>';
   }
@@ -1875,8 +1996,14 @@
   BudgetApp.esc = esc;
   BudgetApp.highlightMatch = highlightMatch;
 
+  BudgetApp.ICONS = ICONS;
+  BudgetApp.M3_SHAPES = M3_SHAPES;
   BudgetApp.getEffectiveTheme = getEffectiveTheme;
+  BudgetApp.getEffectivePalette = getEffectivePalette;
   BudgetApp.applyTheme = applyTheme;
+  BudgetApp.applyPalette = applyPalette;
+  BudgetApp.cyclePalette = cyclePalette;
+  BudgetApp.renderPalettePickerInModal = renderPalettePickerInModal;
   BudgetApp.hideToast = hideToast;
   BudgetApp.showToast = showToast;
   BudgetApp.openConfirmModal = openConfirmModal;
