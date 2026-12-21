@@ -2916,6 +2916,72 @@ section:not(.hidden) { animation: m3FadeUp 260ms var(--spring-effects); }
   line-height: 1.45;
 }
 
+/* ==================== BOOT LOADER & OPTIMISTIC SYNC GUARD ==================== */
+.boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--bg);
+}
+.boot-loader-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 32px;
+  border-radius: 26px;
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 10px 30px rgba(43, 9, 32, 0.08);
+  text-align: center;
+}
+.boot-loader-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text);
+}
+.boot-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 3.5px solid var(--surface-highest);
+  border-top-color: var(--primary);
+  animation: bootSpin 700ms linear infinite;
+}
+@keyframes bootSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes syncDotPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+#appShell.is-boot-syncing #saveStatusDot {
+  animation: syncDotPulse 900ms ease-in-out infinite;
+}
+/* While initial Firebase verification is in flight (~0.3-0.8s), keep full view/scroll instant while blocking writes */
+#appShell.is-boot-syncing #mainTableBody,
+#appShell.is-boot-syncing #mainMobileList,
+#appShell.is-boot-syncing #simTableBody,
+#appShell.is-boot-syncing #simMobileList,
+#appShell.is-boot-syncing #mainLoansBody,
+#appShell.is-boot-syncing #simLoansBody,
+#appShell.is-boot-syncing #generalNotesBody,
+#appShell.is-boot-syncing #openMonthCloseBtn,
+#appShell.is-boot-syncing #addMainRowBtn,
+#appShell.is-boot-syncing #addSimRowBtn,
+#appShell.is-boot-syncing #undoBtn,
+#appShell.is-boot-syncing #redoBtn,
+#appShell.is-boot-syncing [data-insight-fix-invest],
+#appShell.is-boot-syncing [data-insight-mark-repaid] {
+  pointer-events: none;
+  opacity: 0.88;
+  transition: opacity 160ms ease;
+}
+
 @media (max-width: 960px) {
   .insights-hero-grid {
     grid-template-columns: minmax(0, 1fr);

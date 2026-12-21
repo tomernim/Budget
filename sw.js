@@ -1,4 +1,4 @@
-const CACHE_NAME = 'budget-app-shell-v17';
+const CACHE_NAME = 'budget-app-shell-v18';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -46,14 +46,30 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-        }
-        return res;
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req).then((exactCached) => {
+        const fallbackPromise = exactCached
+          ? Promise.resolve(exactCached)
+          : (req.mode === 'navigate' ? cache.match('./index.html') : Promise.resolve(undefined));
+
+        return fallbackPromise.then((cached) => {
+          const networkFetch = fetch(req)
+            .then((res) => {
+              if (res && res.status === 200 && res.type === 'basic') {
+                cache.put(req, res.clone()).catch(() => {});
+              }
+              return res;
+            })
+            .catch(() => cached || cache.match('./index.html'));
+
+          if (cached) {
+            // Serve instantaneously from cache; silently revalidate in background
+            event.waitUntil(networkFetch.catch(() => {}));
+            return cached;
+          }
+          return networkFetch;
+        });
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+    )
   );
 });

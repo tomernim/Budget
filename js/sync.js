@@ -58,6 +58,87 @@
     return cid;
   }
 
+  // ==================== ISOLATED READ-ONLY CLOUD PREVIEW CACHE ====================
+  // Strictly separate from C.STORAGE_KEY (which belongs ONLY to explicit Local-Only mode).
+  // Stores only the last verified Firestore document for a specific uid for instant read-only display,
+  // and is NEVER uploaded back to Firebase.
+  function computePayloadSig(p) {
+    if (!p || typeof p !== 'object') return '';
+    var tok = String(p.syncToken || '');
+    if (tok) return tok;
+    var upd = String(p.updatedAt || '');
+    if (upd) return upd;
+    try { return JSON.stringify(p); } catch (e) { return ''; }
+  }
+
+  function getCloudPreviewCache() {
+    try {
+      var raw = A.safeLocGet(C.CLOUD_PREVIEW_CACHE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.uid && parsed.payload && parsed.payload.mainData && Array.isArray(parsed.payload.mainData.v2Rows)) {
+        return parsed;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function saveCloudPreviewCache(user, payload, sig) {
+    if (!user || !user.uid || !payload || !payload.mainData || !Array.isArray(payload.mainData.v2Rows)) return;
+    try {
+      A.safeLocSet(C.CLOUD_PREVIEW_CACHE_KEY, JSON.stringify({
+        uid: user.uid,
+        displayName: user.displayName || '',
+        email: user.email || '',
+        sig: sig || computePayloadSig(payload),
+        payload: payload
+      }));
+    } catch (e) {}
+  }
+
+  function clearCloudPreviewCache() {
+    A.safeLocDel(C.CLOUD_PREVIEW_CACHE_KEY);
+  }
+
+  function showBootLoader(msg) {
+    var el = document.getElementById('bootLoader');
+    var txt = document.getElementById('bootLoaderText');
+    if (txt && msg) txt.textContent = msg;
+    if (el) el.classList.remove('hidden');
+  }
+
+  function hideBootLoader() {
+    var el = document.getElementById('bootLoader');
+    if (el) el.classList.add('hidden');
+  }
+
+  function setBootSyncPending(isPending, statusText) {
+    if (S.bootSyncFallbackTimer) {
+      clearTimeout(S.bootSyncFallbackTimer);
+      S.bootSyncFallbackTimer = null;
+    }
+    var shell = document.getElementById('appShell');
+
+    S.isBootSyncPending = !!isPending;
+    if (shell) shell.classList.toggle('is-boot-syncing', S.isBootSyncPending);
+
+    if (S.isBootSyncPending) {
+      setSaveStatus('saving', statusText || 'מסנכרן מ-Firebase...');
+      // Fallback: if Firestore already hydrated from local IndexedDB cache on slow network,
+      // allow editing after 4.5s; if still unhydrated/offline, stay safely read-only.
+      S.bootSyncFallbackTimer = setTimeout(function () {
+        if (!S.isBootSyncPending) return;
+        if (S.isCloudHydrated) {
+          S.isBootSyncPending = false;
+          if (shell) shell.classList.remove('is-boot-syncing');
+          setSaveStatus('saved', 'טעון ממטמון Firebase (ממתין לרשת...)');
+        } else {
+          setSaveStatus('error', 'אין חיבור ל-Firebase (צפייה בלבד)');
+        }
+      }, 4500);
+    }
+  }
+
   function updateHeaderConnectionSubtitle() {
     var sub = document.getElementById('headerSubtitle');
     var refreshBtn = document.getElementById('refreshCloudBtn');
@@ -66,10 +147,74 @@
       var who = S.currentUser.displayName || S.currentUser.email || 'Google';
       sub.textContent = 'מסונכרן בזמן אמת ב-Firebase (' + who + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
       if (refreshBtn) refreshBtn.disabled = false;
+    } else if (S.isBootSyncPending) {
+      var cache = getCloudPreviewCache();
+      var whoPreview = cache ? (cache.displayName || cache.email || 'Google') : 'Google';
+      sub.textContent = 'מתחבר ומסנכרן מול Firebase (' + whoPreview + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
+      if (refreshBtn) refreshBtn.disabled = true;
     } else {
       sub.textContent = 'מצב מקומי בלבד (שמור בדפדפן) · ניתן להתחבר עם Google דרך ⚙️ הגדרות וגיבוי';
       if (refreshBtn) refreshBtn.disabled = true;
     }
+  }
+
+  // ==================== ASYNC FIREBASE SDK LOADER ====================
+  var FIREBASE_SDK_URLS = [
+    'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
+    'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js',
+    'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js'
+  ];
+  var firebaseSdkState = 'idle'; // 'idle' | 'loading' | 'loaded' | 'failed'
+  var firebaseSdkCallbacks = [];
+  var firebaseAuthInitialized = false;
+
+  function isFirebaseSdkReady() {
+    return !!(typeof window.firebase !== 'undefined' && window.firebase.auth && window.firebase.firestore);
+  }
+
+  function flushFirebaseSdkCallbacks(ok) {
+    var list = firebaseSdkCallbacks.slice();
+    firebaseSdkCallbacks = [];
+    list.forEach(function (fn) {
+      try { fn(ok); } catch (e) {}
+    });
+  }
+
+  function loadFirebaseSdksAsync(cb) {
+    if (isFirebaseSdkReady()) {
+      firebaseSdkState = 'loaded';
+      if (typeof cb === 'function') cb(true);
+      return;
+    }
+    if (typeof cb === 'function') firebaseSdkCallbacks.push(cb);
+    if (firebaseSdkState === 'loading') return;
+
+    firebaseSdkState = 'loading';
+    var failed = false;
+    var loadedCount = 0;
+
+    FIREBASE_SDK_URLS.forEach(function (url) {
+      var s = document.createElement('script');
+      s.src = url;
+      // async = false downloads all 3 in parallel while guaranteeing strict app -> auth -> firestore order
+      s.async = false;
+      s.onload = function () {
+        if (failed) return;
+        loadedCount++;
+        if (loadedCount === FIREBASE_SDK_URLS.length) {
+          var ready = isFirebaseSdkReady();
+          firebaseSdkState = ready ? 'loaded' : 'failed';
+          flushFirebaseSdkCallbacks(ready);
+        }
+      };
+      s.onerror = function () {
+        if (failed) return;
+        failed = true;
+        firebaseSdkState = 'failed';
+        flushFirebaseSdkCallbacks(false);
+      };
+      document.head.appendChild(s);
+    });
   }
 
   // ==================== FIREBASE AUTH & FIRESTORE REALTIME SYNC ====================
@@ -111,14 +256,18 @@
     return JSON.parse(JSON.stringify(payload));
   }
 
-  function startFirestoreRealtimeSync(user) {
+  function startFirestoreRealtimeSync(user, opts) {
     detachFirestoreListener();
     var docRef = getUserBudgetDocRef(user.uid);
     if (!docRef) return;
 
+    var wasOptimisticBoot = !!(opts && opts.wasOptimisticBoot);
+    var previewSig = (opts && opts.previewSig) || '';
     var isInitialSnapshot = true;
-    var lastAppliedRemoteSig = '';
-    setSaveStatus('saving', 'מתחבר ל-Firebase...');
+    var isServerConfirmed = false;
+    var updatedFromCloudOnBoot = false;
+    var lastAppliedRemoteSig = previewSig;
+    setSaveStatus('saving', 'מסנכרן מ-Firebase...');
 
     S.firestoreUnsubscribe = docRef.onSnapshot(
       { includeMetadataChanges: true },
@@ -131,11 +280,14 @@
             setSaveStatus('saving', 'ממתין לנתונים מ-Firebase...');
             return;
           }
-          // Server confirmed there is no cloud document yet: never auto-upload localStorage or defaults.
+          // Server confirmed there is no cloud document yet: never auto-upload localStorage or preview cache.
           isInitialSnapshot = false;
+          isServerConfirmed = true;
           S.isCloudHydrated = true;
           lastAppliedRemoteSig = '';
+          clearCloudPreviewCache();
           S.appPayload = A.createDefaultPayload();
+          setBootSyncPending(false);
           if (A.renderAll) A.renderAll();
           setSaveStatus('saved', 'מחובר ל-Firebase');
           return;
@@ -149,22 +301,57 @@
         var remote = snap.data();
         if (!remote || !remote.mainData || !Array.isArray(remote.mainData.v2Rows)) {
           isInitialSnapshot = false;
+          setBootSyncPending(false);
           setSaveStatus('error', 'מבנה נתונים לא תקין ב-Firebase');
           return;
         }
 
         S.isCloudHydrated = true;
         var remoteToken = String(remote.syncToken || '');
-        var remoteSig = remoteToken || String(remote.updatedAt || '') || JSON.stringify(remote);
+        var remoteSig = computePayloadSig(remote);
 
         if (!isInitialSnapshot && remoteToken && remoteToken === S.lastLocalSentToken) {
           lastAppliedRemoteSig = remoteSig;
+          saveCloudPreviewCache(user, S.appPayload, remoteSig);
           setSaveStatus('saved');
           return;
         }
 
-        // Ignore metadata-only duplicate snapshots (e.g. fromCache flipping true -> false with identical data).
-        if (!isInitialSnapshot && remoteSig === lastAppliedRemoteSig) {
+        var matchesAlreadyDisplayed = !!(remoteSig && lastAppliedRemoteSig && remoteSig === lastAppliedRemoteSig);
+
+        if (!isServerConfirmed) {
+          if (!matchesAlreadyDisplayed) {
+            lastAppliedRemoteSig = remoteSig;
+            var refocusInit = A.captureFocusedField();
+            S.appPayload = A.ensurePayloadIntegrity(remote);
+            saveCloudPreviewCache(user, S.appPayload, remoteSig);
+            if (A.renderAll) A.renderAll();
+            A.restoreFocusedField(refocusInit);
+            updatedFromCloudOnBoot = true;
+          } else {
+            // Data matches our instant preview cache — zero DOM re-render needed!
+            saveCloudPreviewCache(user, S.appPayload, remoteSig);
+          }
+
+          isInitialSnapshot = false;
+          if (!isFromCache) {
+            isServerConfirmed = true;
+            setBootSyncPending(false);
+            setSaveStatus('saved', 'מסונכרן בזמן אמת');
+            if (wasOptimisticBoot && updatedFromCloudOnBoot) {
+              A.showToast('הנתונים עודכנו מהענן ✓');
+            }
+          } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            setBootSyncPending(false);
+            setSaveStatus('saved', 'טעון ממטמון Firebase (מצב לא מקוון)');
+          } else {
+            setSaveStatus('saving', 'מאמת מול השרת...');
+          }
+          return;
+        }
+
+        // Subsequent live realtime updates after server confirmation
+        if (matchesAlreadyDisplayed) {
           if (!isFromCache) setSaveStatus('saved', 'מסונכרן בזמן אמת');
           return;
         }
@@ -172,20 +359,17 @@
         lastAppliedRemoteSig = remoteSig;
         var refocus = A.captureFocusedField();
         S.appPayload = A.ensurePayloadIntegrity(remote);
+        saveCloudPreviewCache(user, S.appPayload, remoteSig);
         if (A.renderAll) A.renderAll();
         A.restoreFocusedField(refocus);
-
-        if (isInitialSnapshot) {
-          isInitialSnapshot = false;
-          setSaveStatus('saved', isFromCache ? 'טעון ממטמון Firebase (מסתנכרן...)' : 'מסונכרן בזמן אמת');
-        } else {
-          setSaveStatus('saved', 'עודכן בזמן אמת');
-          A.showToast('הנתונים עודכנו בזמן אמת ממכשיר אחר ✓');
-        }
+        setSaveStatus('saved', 'עודכן בזמן אמת');
+        A.showToast('הנתונים עודכנו בזמן אמת ממכשיר אחר ✓');
       },
       function (err) {
+        if (S.isCloudHydrated) setBootSyncPending(false);
         var code = err && err.code ? err.code : '';
         if (code === 'permission-denied') {
+          setBootSyncPending(false);
           setSaveStatus('error', 'חסרה הרשאת Firestore (בדוק Security Rules)');
           A.showToast('שגיאת הרשאות ב-Firestore — ודא שפרסמת את ה-Security Rules');
         } else {
@@ -196,6 +380,11 @@
   }
 
   function persistState() {
+    // Hard safety guard: never write while read-only cloud boot verification is pending
+    if (S.isBootSyncPending) {
+      return;
+    }
+
     var payload = S.appPayload;
     var cid = getClientId();
     var nextRev = (Number(payload.syncRev) || 0) + 1;
@@ -206,8 +395,11 @@
     payload.syncToken = tok;
 
     if (!isCloudConfigured()) {
-      A.safeLocSet(C.STORAGE_KEY, JSON.stringify(payload));
-      setSaveStatus('saved');
+      // Strictly Local-Only Mode writes to C.STORAGE_KEY; never touches cloud preview cache
+      if (isLocalOnlyMode() || !getFirebaseConfig()) {
+        A.safeLocSet(C.STORAGE_KEY, JSON.stringify(payload));
+        setSaveStatus('saved');
+      }
       return;
     }
 
@@ -224,7 +416,8 @@
 
     S.cloudSaveTimer = setTimeout(function () {
       S.cloudSaveTimer = null;
-      var docRef = getUserBudgetDocRef(S.currentUser && S.currentUser.uid);
+      var user = S.currentUser;
+      var docRef = getUserBudgetDocRef(user && user.uid);
       if (!docRef || !S.isCloudHydrated) return;
 
       var snapshotToSend = sanitizeForFirestore(S.appPayload);
@@ -232,6 +425,7 @@
       docRef.set(snapshotToSend)
         .then(function () {
           S.isCloudRequestInFlight = false;
+          saveCloudPreviewCache(user, S.appPayload, S.appPayload.syncToken);
           setSaveStatus('saved');
         })
         .catch(function (err) {
@@ -251,7 +445,8 @@
       setSaveStatus('saved', 'מצב מקומי');
       return;
     }
-    var docRef = getUserBudgetDocRef(S.currentUser.uid);
+    var user = S.currentUser;
+    var docRef = getUserBudgetDocRef(user.uid);
     if (!docRef) return;
     setSaveStatus('saving', 'מרענן מ-Firebase...');
     docRef.get({ source: 'server' })
@@ -261,11 +456,14 @@
           if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
             S.isCloudHydrated = true;
             S.appPayload = A.ensurePayloadIntegrity(remote);
+            saveCloudPreviewCache(user, S.appPayload, computePayloadSig(remote));
             if (A.renderAll) A.renderAll();
           }
         } else {
           S.isCloudHydrated = true;
+          clearCloudPreviewCache();
         }
+        setBootSyncPending(false);
         setSaveStatus('saved', 'מסונכרן מול Firebase');
         A.showToast('הנתונים מסונכרנים מול Firebase ✓');
       })
@@ -287,7 +485,14 @@
 
   function triggerGoogleSignIn() {
     if (!S.fbAuth) {
-      setLockError('Firebase עדיין לא מוגדר. הדבק את ה-firebaseConfig או פעל לפי ההוראות.');
+      if (getFirebaseConfig()) {
+        setLockError('ספריית ההתחברות עדיין נטענת — נסה שוב בעוד רגע.');
+        loadFirebaseSdksAsync(function (ok) {
+          if (ok) initFirebaseRuntime();
+        });
+      } else {
+        setLockError('Firebase עדיין לא מוגדר. הדבק את ה-firebaseConfig או פעל לפי ההוראות.');
+      }
       return;
     }
     setLockError('');
@@ -321,8 +526,11 @@
 
   function signOutFromFirebase() {
     detachFirestoreListener();
+    setBootSyncPending(false);
+    clearCloudPreviewCache();
     S.currentUser = null;
     S.lastLocalSentToken = '';
+    S.appUnlocked = false;
     S.appPayload = A.createDefaultPayload();
     A.safeLocDel(C.LOCAL_ONLY_KEY);
     A.safeSessDel(C.LOCAL_ONLY_KEY);
@@ -338,11 +546,13 @@
     }
   }
 
-  function initFirebaseIfConfigured() {
+  function initFirebaseRuntime(bootCtx) {
     var cfg = getFirebaseConfig();
-    if (!cfg || typeof window.firebase === 'undefined') {
+    if (!cfg || !isFirebaseSdkReady()) {
       return false;
     }
+    if (firebaseAuthInitialized) return true;
+
     try {
       S.fbApp = window.firebase.apps && window.firebase.apps.length
         ? window.firebase.app()
@@ -355,41 +565,153 @@
         if (err && err.code) setLockError(mapFirebaseAuthError(err));
       });
 
+      var bootPreviewUid = (bootCtx && bootCtx.previewUid) || '';
+      var bootPreviewSig = (bootCtx && bootCtx.previewSig) || '';
+      var wasOptimisticBoot = !!(bootCtx && bootCtx.optimisticBoot);
+      firebaseAuthInitialized = true;
+
       S.fbAuth.onAuthStateChanged(function (user) {
+        hideBootLoader();
         var prevUid = S.currentUser ? S.currentUser.uid : null;
         var nextUid = user ? user.uid : null;
         S.currentUser = user || null;
+
         if (user) {
           A.safeLocDel(C.LOCAL_ONLY_KEY);
           A.safeSessDel(C.LOCAL_ONLY_KEY);
           if (prevUid !== nextUid || !S.firestoreUnsubscribe) {
             detachFirestoreListener();
             S.lastLocalSentToken = '';
-            // Cloud Firestore is the sole source of truth when signed in;
-            // never keep stale localStorage data in memory or auto-upload it.
-            S.appPayload = A.createDefaultPayload();
-            unlockAndStartApp();
-            startFirestoreRealtimeSync(user);
+            var matchedPreview = !!(wasOptimisticBoot && bootPreviewUid && user.uid === bootPreviewUid);
+            if (!matchedPreview) {
+              // Cloud Firestore is the sole source of truth when signed in;
+              // never keep unrelated or localStorage data in memory.
+              clearCloudPreviewCache();
+              S.appPayload = A.createDefaultPayload();
+              setBootSyncPending(true, 'טוען נתונים מ-Firebase...');
+              if (!S.appUnlocked) {
+                unlockAndStartApp({ optimisticCloud: true });
+              } else {
+                updateHeaderConnectionSubtitle();
+                if (A.renderAll) A.renderAll();
+              }
+            } else {
+              updateHeaderConnectionSubtitle();
+            }
+            startFirestoreRealtimeSync(user, {
+              wasOptimisticBoot: matchedPreview,
+              previewSig: matchedPreview ? bootPreviewSig : ''
+            });
+            wasOptimisticBoot = false;
+            bootPreviewUid = '';
+            bootPreviewSig = '';
           }
           renderAccountProfileInModal();
         } else {
           detachFirestoreListener();
+          setBootSyncPending(false);
+          clearCloudPreviewCache();
           S.lastLocalSentToken = '';
+          wasOptimisticBoot = false;
+          bootPreviewUid = '';
+          bootPreviewSig = '';
           renderAccountProfileInModal();
           if (isLocalOnlyMode()) {
             S.appPayload = A.loadLocalPayload();
-            unlockAndStartApp();
+            if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: false });
+            else {
+              updateHeaderConnectionSubtitle();
+              if (A.renderAll) A.renderAll();
+            }
           } else {
             S.appPayload = A.createDefaultPayload();
+            S.appUnlocked = false;
             showLockScreen();
           }
         }
       });
       return true;
     } catch (e) {
+      hideBootLoader();
+      setBootSyncPending(false);
       setLockError('שגיאה באתחול Firebase: ' + (e && e.message ? e.message : e));
       return false;
     }
+  }
+
+  function initFirebaseIfConfigured() {
+    var cfg = getFirebaseConfig();
+    if (!cfg) return false;
+    if (isFirebaseSdkReady()) {
+      return initFirebaseRuntime();
+    }
+    loadFirebaseSdksAsync(function (ok) {
+      if (ok) initFirebaseRuntime();
+    });
+    return true;
+  }
+
+  function bootstrapStartup() {
+    var cfg = getFirebaseConfig();
+
+    // 1) Explicit local-only mode: instant start using strictly C.STORAGE_KEY
+    if (isLocalOnlyMode()) {
+      hideBootLoader();
+      S.appPayload = A.loadLocalPayload();
+      unlockAndStartApp({ optimisticCloud: false });
+      if (cfg) {
+        loadFirebaseSdksAsync(function (ok) {
+          if (ok) initFirebaseRuntime();
+        });
+      }
+      return;
+    }
+
+    // 2) No Firebase config at all: immediately show setup/local screen
+    if (!cfg) {
+      hideBootLoader();
+      showLockScreen();
+      return;
+    }
+
+    // 3) Returning signed-in cloud user with verified UID-scoped cloud preview cache:
+    // INSTANT read-only display while Firebase loads & verifies in the background.
+    // Never touches C.STORAGE_KEY and never writes to Firebase before S.isCloudHydrated === true.
+    var preview = getCloudPreviewCache();
+    if (preview) {
+      hideBootLoader();
+      S.appPayload = A.ensurePayloadIntegrity(preview.payload);
+      setBootSyncPending(true, 'מתחבר ל-Firebase...');
+      unlockAndStartApp({ optimisticCloud: true });
+
+      loadFirebaseSdksAsync(function (ok) {
+        if (ok) {
+          initFirebaseRuntime({
+            previewUid: preview.uid,
+            previewSig: preview.sig || computePayloadSig(preview.payload),
+            optimisticBoot: true
+          });
+        } else {
+          // Stay strictly read-only if Firebase SDK cannot load offline
+          setSaveStatus('error', 'מצב לא מקוון (צפייה בלבד במטמון הענן)');
+        }
+      });
+      return;
+    }
+
+    // 4) Cold / first visit / signed-out user: show sleek loader (never blank screen) while checking auth
+    showBootLoader('מתחבר לחשבון...');
+    loadFirebaseSdksAsync(function (ok) {
+      if (ok) {
+        if (!initFirebaseRuntime({ previewUid: '', previewSig: '', optimisticBoot: false })) {
+          hideBootLoader();
+          showLockScreen();
+        }
+      } else {
+        hideBootLoader();
+        showLockScreen('לא ניתן להתחבר לשרתי Google כרגע — ניתן להמשיך במצב מקומי בלבד.');
+      }
+    });
   }
 
   window.addEventListener('beforeunload', function (e) {
@@ -443,6 +765,8 @@
   }
 
   function showLockScreen(prefillError) {
+    hideBootLoader();
+    S.appUnlocked = false;
     document.getElementById('appShell').classList.add('hidden');
     document.getElementById('lockScreen').classList.remove('hidden');
 
@@ -461,11 +785,18 @@
     setLockError(prefillError || '');
   }
 
-  function unlockAndStartApp() {
+  function unlockAndStartApp(opts) {
+    hideBootLoader();
+    var wasUnlocked = !!S.appUnlocked;
+    S.appUnlocked = true;
     document.getElementById('lockScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
-    if (A.switchTab) A.switchTab('main');
-    if (!isCloudConfigured()) {
+    if (!wasUnlocked && A.switchTab) {
+      A.switchTab('main');
+    } else {
+      updateHeaderConnectionSubtitle();
+    }
+    if (!(opts && opts.optimisticCloud) && !isCloudConfigured() && !S.isBootSyncPending) {
       setSaveStatus('saved', 'מצב מקומי');
     }
   }
@@ -541,10 +872,12 @@
     });
 
     document.getElementById('lockLocalOnlyBtn').addEventListener('click', function () {
+      setBootSyncPending(false);
+      clearCloudPreviewCache();
       A.safeSessSet(C.LOCAL_ONLY_KEY, '1');
       A.safeLocSet(C.LOCAL_ONLY_KEY, '1');
       S.appPayload = A.loadLocalPayload();
-      unlockAndStartApp();
+      unlockAndStartApp({ optimisticCloud: false });
       A.showToast('נפתח במצב מקומי בלבד');
     });
 
@@ -703,6 +1036,8 @@
   A.triggerGoogleSignIn = triggerGoogleSignIn;
   A.signOutFromFirebase = signOutFromFirebase;
   A.initFirebaseIfConfigured = initFirebaseIfConfigured;
+  A.bootstrapStartup = bootstrapStartup;
+  A.setBootSyncPending = setBootSyncPending;
   A.renderAccountProfileInModal = renderAccountProfileInModal;
   A.showLockScreen = showLockScreen;
   A.unlockAndStartApp = unlockAndStartApp;

@@ -8,6 +8,7 @@
     STORAGE_KEY: 'budget_v2_account_state_v2',
     FIREBASE_CFG_STORAGE_KEY: 'budget_v2_firebase_config',
     LOCAL_ONLY_KEY: 'budget_v2_local_only_mode',
+    CLOUD_PREVIEW_CACHE_KEY: 'budget_v2_cloud_preview_cache',
     THEME_KEY: 'budget_v2_theme',
     CHART_MODE_KEY: 'budget_v2_chart_mode',
     CLIENT_ID_KEY: 'budget_v2_client_id',
@@ -61,6 +62,10 @@
   function safeLocDel(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function isMobileViewport() {
+    return !!(window.matchMedia && window.matchMedia('(max-width: 767px)').matches);
+  }
 
   function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + '\u00A0₪'; }
 
@@ -142,6 +147,9 @@
     isCloudRequestInFlight: false,
     isCloudHydrated: false,
     lastLocalSentToken: '',
+    appUnlocked: false,
+    isBootSyncPending: false,
+    bootSyncFallbackTimer: null,
 
     // Modals & Toast state
     pendingConfirmCallback: null,
@@ -1935,6 +1943,7 @@
   BudgetApp.addSubItemFromDrawer = addSubItemFromDrawer;
   BudgetApp.handleSharedSubItemChange = handleSharedSubItemChange;
   BudgetApp.handleSharedSubItemClick = handleSharedSubItemClick;
+  BudgetApp.isMobileViewport = isMobileViewport;
   BudgetApp.roundPct1 = roundPct1;
   BudgetApp.formatPct = formatPct;
   BudgetApp.getRowCategoryBreakdown = getRowCategoryBreakdown;
