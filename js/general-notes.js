@@ -114,7 +114,7 @@
 
   function getActiveScopeRows() {
     A.ensurePayloadIntegrity(S.appPayload);
-    return S.activeTab === 'simulator' ? (S.appPayload.simulatorData.rows || []) : (S.appPayload.mainData.v2Rows || []);
+    return S.appPayload.mainData.v2Rows || [];
   }
 
   function scheduleGeneralNoteToMonth(idx, rowId, catField) {
@@ -142,7 +142,7 @@
     var text = String(item.text || '').trim();
     if (!text && amt <= 0) return;
 
-    A.pushUndo(S.activeTab, 'שיבוץ פריט לחודש ' + (row.month || ''));
+    A.pushUndo('main', 'שיבוץ פריט לחודש ' + (row.month || ''));
 
     if (amt > 0) {
       var existingItems = A.getRowSubItems(row, cat.itemsField);
@@ -156,7 +156,7 @@
           label: newSubLabel,
           amount: amt
         });
-        A.syncRowCategoryFromSubItems(row, cat, S.activeTab, rowIdx);
+        A.syncRowCategoryFromSubItems(row, cat, 'main', rowIdx);
       } else if (cat.valueField !== 'ongoing') {
         var existingComment = String(row[cat.field] || '').trim();
         var existingLabel = existingComment && existingComment.length <= 42
@@ -169,7 +169,7 @@
           { id: 'it-' + Date.now() + '-a-' + Math.random().toString(36).slice(2, 5), label: existingLabel, amount: existingVal },
           { id: 'it-' + Date.now() + '-b-' + Math.random().toString(36).slice(2, 5), label: newSubLabel, amount: amt }
         ];
-        A.syncRowCategoryFromSubItems(row, cat, S.activeTab, rowIdx);
+        A.syncRowCategoryFromSubItems(row, cat, 'main', rowIdx);
       } else {
         row.ongoing = existingVal + amt;
         var chunk = newSubLabel + ' ' + amt.toLocaleString('he-IL') + '₪';
@@ -185,13 +185,9 @@
     S.gnOpenScheduleId = null;
     gn.items.splice(idx, 1);
 
-    S.expandedNotes[S.activeTab][A.getRowKey(row, rowIdx)] = true;
+    S.expandedNotes.main[A.getRowKey(row, rowIdx)] = true;
 
-    if (S.activeTab === 'main') {
-      A.onMainDataChanged();
-    } else {
-      S.appPayload.simulatorData.isCustomized = true;
-    }
+    A.onMainDataChanged();
     if (A.renderAll) A.renderAll();
     if (A.persistState) A.persistState();
     A.showToast('שובץ ב-' + (row.month || 'חודש') + ' (' + cat.label + ') ✓', '↶ בטל', A.performUndo);
@@ -222,7 +218,7 @@
 
     var scopeRows = getActiveScopeRows();
     var unlockedRows = scopeRows.filter(function (r) { return !r.locked; });
-    var tabLabel = S.activeTab === 'simulator' ? 'סימולטור' : 'חשבון העדכני';
+    var tabLabel = 'חשבון העדכני';
 
     listEl.innerHTML = gn.items.map(function (it, idx) {
       if (!it.id) it.id = 'gn-' + idx + '-' + Date.now();

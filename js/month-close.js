@@ -311,7 +311,7 @@
     }
     chips.push(
       '<span class="kpi-chip num">הכנסות: ' + A.fmt(comp.income) + '</span>',
-      '<span class="kpi-chip num">השקעה: ' + A.fmt(comp.invest) + '</span>',
+      '<span class="kpi-chip num">השקעה מתוכננת: ' + A.fmt(comp.invest) + ' (' + comp.investPct + '%)</span>',
       '<span class="kpi-chip num">שוטפות מתוכנן: ' + A.fmt(comp.ongoing) + '</span>'
     );
     if (comp.special > 0) chips.push('<span class="kpi-chip num">מיוחדות: ' + A.fmt(comp.special) + '</span>');
@@ -346,6 +346,8 @@
     var invChk = document.getElementById('mcNextInvestCheck');
     var invAmt = document.getElementById('mcNextInvestAmount');
     var modeOngoing = document.getElementById('mcModeOngoing');
+    var alreadyInvChk = document.getElementById('mcInvestAlreadyDeductedCheck');
+    var invSlider = document.getElementById('mcInvestPctSlider');
 
     var meta = row.bankCloseMeta;
     if (meta && typeof meta === 'object' && !keepBankInput) {
@@ -362,6 +364,11 @@
         invAmt.disabled = !meta.nextInvestIncluded;
       }
       setMonthCloseTiming(meta.timing || (meta.nextSalaryIncluded ? 'after' : 'end'), true);
+      // Backward compatibility: older bankCloseMeta without investPending assumed investment was already deducted
+      S.monthCloseState.investPending = typeof meta.investPending === 'boolean' ? meta.investPending : false;
+      S.monthCloseState.investPct = typeof meta.chosenInvestPct === 'number'
+        ? Math.min(100, Math.max(0, Math.round(meta.chosenInvestPct)))
+        : comp.investPct;
     } else {
       if (salAmt) salAmt.value = String(defaultNextSalary);
       if (invAmt) invAmt.value = String(defaultNextInvest);
@@ -369,11 +376,16 @@
         if (bankInp) bankInp.value = '';
         if (ccInp) ccInp.value = '0';
         setMonthCloseTiming(getSmartTimingForRow(rows, rowIdx), false);
+        S.monthCloseState.investPending = true;
+        S.monthCloseState.investPct = comp.investPct;
       } else {
         if (salAmt && salChk) salAmt.disabled = !salChk.checked;
         if (invAmt && invChk) invAmt.disabled = !invChk.checked;
       }
     }
+
+    if (alreadyInvChk) alreadyInvChk.checked = !S.monthCloseState.investPending;
+    if (invSlider) invSlider.value = String(S.monthCloseState.investPct != null ? S.monthCloseState.investPct : comp.investPct);
 
     if (!keepBankInput) {
       var savedBd = A.getRowCategoryBreakdown(row);
@@ -449,6 +461,7 @@
 
     var prevBal = idx === 0 ? (Number(m.v2StartBalance) || 0) : series.rows[idx - 1].endBalance;
     var adj = (novAdj && idx === 0 && Number(m.v2StartBalance) === 5500 && comp.income === 360 && comp.invest === 0 && comp.special === 0 && comp.ongoing === 1000 && comp.loanReturn === 0 && comp.loanGiven === 0) ? novAdj : 0;
+    var safetyCushion = Math.max(0, Number(m.v2SafetyCushion) || 0);
 
     var rawBank = String((document.getElementById('mcBankBalanceInput') || {}).value || '').trim();
     var parsedBank = rawBank !== '' ? A.parseMathAmount(rawBank) : null;
@@ -473,9 +486,32 @@
     var nextInvestAmount = parsedInv && isFinite(parsedInv.value) ? Math.max(0, parsedInv.value) : 0;
     var nextInvestAdd = nextInvestIncluded ? nextInvestAmount : 0;
 
-    var cleanEndBalance = Math.round(bankBalance - pendingCc - nextSalaryDeduct + nextInvestAdd);
-    var actualTotalExpenses = Math.round(prevBal + comp.income + comp.loanReturn - comp.invest - comp.loanGiven + adj - cleanEndBalance);
+    var cleanBalanceBeforeInvest = Math.round(bankBalance - pendingCc - nextSalaryDeduct + nextInvestAdd);
+    var investPending = S.monthCloseState.investPending !== false;
+
+    var plannedInvestPct = (row.bankCloseMeta && typeof row.bankCloseMeta.plannedInvestPct === 'number')
+      ? row.bankCloseMeta.plannedInvestPct
+      : comp.investPct;
+    var plannedInvest = (row.bankCloseMeta && typeof row.bankCloseMeta.plannedInvest === 'number')
+      ? row.bankCloseMeta.plannedInvest
+      : comp.invest;
+
+    var chosenInvestPct = investPending
+      ? Math.min(100, Math.max(0, Math.round(Number(S.monthCloseState.investPct != null ? S.monthCloseState.investPct : comp.investPct) || 0)))
+      : comp.investPct;
+    var chosenInvest = investPending
+      ? (comp.income > 0 ? Math.round(comp.income * (chosenInvestPct / 100)) : 0)
+      : comp.invest;
+
+    var actualTotalExpenses = investPending
+      ? Math.round(prevBal + comp.income + comp.loanReturn - comp.loanGiven + adj - cleanBalanceBeforeInvest)
+      : Math.round(prevBal + comp.income + comp.loanReturn - comp.invest - comp.loanGiven + adj - cleanBalanceBeforeInvest);
     var actualOngoing = Math.round(actualTotalExpenses - comp.special);
+    var finalEndBalance = investPending
+      ? Math.round(cleanBalanceBeforeInvest - chosenInvest)
+      : cleanBalanceBeforeInvest;
+    var monthlySurplusBeforeInvest = Math.round(comp.income + comp.loanReturn - actualTotalExpenses - comp.loanGiven);
+
     var plannedOngoing = (row.bankCloseMeta && typeof row.bankCloseMeta.plannedOngoing === 'number')
       ? row.bankCloseMeta.plannedOngoing
       : comp.ongoing;
@@ -489,6 +525,7 @@
       comp: comp,
       nextRow: nextRow,
       prevBal: prevBal,
+      safetyCushion: safetyCushion,
       hasBankInput: hasBankInput,
       bankBalance: bankBalance,
       pendingCc: pendingCc,
@@ -498,7 +535,15 @@
       nextInvestIncluded: nextInvestIncluded,
       nextInvestAmount: nextInvestAmount,
       nextInvestAdd: nextInvestAdd,
-      cleanEndBalance: cleanEndBalance,
+      investPending: investPending,
+      plannedInvestPct: plannedInvestPct,
+      plannedInvest: plannedInvest,
+      chosenInvestPct: chosenInvestPct,
+      chosenInvest: chosenInvest,
+      cleanBalanceBeforeInvest: cleanBalanceBeforeInvest,
+      finalEndBalance: finalEndBalance,
+      cleanEndBalance: finalEndBalance,
+      monthlySurplusBeforeInvest: monthlySurplusBeforeInvest,
       actualTotalExpenses: actualTotalExpenses,
       actualOngoing: actualOngoing,
       plannedOngoing: plannedOngoing,
@@ -522,6 +567,104 @@
     }
   }
 
+  function renderMonthCloseInvestDecision(d) {
+    var section = document.getElementById('mcInvestDecisionSection');
+    var body = document.getElementById('mcInvestSliderBody');
+    var alreadyNote = document.getElementById('mcInvestAlreadyNote');
+    var slider = document.getElementById('mcInvestPctSlider');
+    var pctOut = document.getElementById('mcInvestPctVal');
+    var amtOut = document.getElementById('mcInvestAmtVal');
+    var baseHint = document.getElementById('mcInvestIncomeHint');
+    var finalRow = document.getElementById('mcInvestFinalBalanceBox');
+    var presetsWrap = document.getElementById('mcInvestPresetBtns');
+    var warnEl = document.getElementById('mcInvestWarnBox');
+    if (!section || !d) return;
+
+    var isPending = d.investPending;
+    section.classList.toggle('is-deducted', !isPending);
+    if (body) body.classList.toggle('hidden', !isPending);
+    if (alreadyNote) {
+      alreadyNote.classList.toggle('hidden', isPending);
+      if (!isPending) {
+        alreadyNote.textContent = 'מחשב לפי ההשקעה שכבר רשומה בחודש (' + A.fmt(d.comp.invest) + ' · ' + d.comp.investPct + '%) — היתרה שהזנת נחשבת יתרה לאחר הפקדה.';
+      }
+    }
+    if (!isPending) return;
+
+    var hasIncome = d.comp.income > 0;
+    if (slider) {
+      slider.value = String(d.chosenInvestPct);
+      slider.disabled = !hasIncome;
+    }
+    if (pctOut) pctOut.textContent = d.chosenInvestPct + '%';
+    if (amtOut) amtOut.textContent = A.fmt(d.chosenInvest);
+    if (baseHint) {
+      baseHint.textContent = hasIncome
+        ? ('מתוך הכנסות החודש (' + A.fmt(d.comp.income) + ') · מתוכנן במקור: ' + d.plannedInvestPct + '% (' + A.fmt(d.plannedInvest) + ')')
+        : 'אין הכנסות רשומות בחודש זה — ההשקעה היא 0 ₪';
+    }
+
+    if (presetsWrap) {
+      var fixedPcts = [0, 20, 30, 40, 50];
+      var btnsHtml = fixedPcts.map(function (p) {
+        var isAct = d.chosenInvestPct === p;
+        return '<button type="button" class="mc-invest-preset-btn num' + (isAct ? ' is-active' : '') + '" data-mc-invest-pct="' + p + '"' + (!hasIncome ? ' disabled' : '') + '>' + p + '%</button>';
+      }).join('');
+
+      if (d.hasBankInput && hasIncome) {
+        var keepPrevPct = Math.min(100, Math.max(0, Math.round(((d.cleanBalanceBeforeInvest - d.prevBal) / d.comp.income) * 100)));
+        btnsHtml += '<button type="button" class="mc-invest-preset-btn mc-invest-smart-btn' + (d.chosenInvestPct === keepPrevPct ? ' is-active' : '') + '" data-mc-invest-pct="' + keepPrevPct + '" title="משקיע את כל העודף החודשי ומשאיר את העו״ש ביתרה של החודש הקודם">שמור יתרה קודמת (' + keepPrevPct + '%)</button>';
+        if (d.safetyCushion > 0) {
+          var maxCushionPct = Math.min(100, Math.max(0, Math.floor(((d.cleanBalanceBeforeInvest - d.safetyCushion) / d.comp.income) * 100)));
+          btnsHtml += '<button type="button" class="mc-invest-preset-btn mc-invest-smart-btn' + (d.chosenInvestPct === maxCushionPct ? ' is-active' : '') + '" data-mc-invest-pct="' + maxCushionPct + '" title="מקסימום אחוז השקעה שמשאיר אותך מעל כרית הביטחון (' + A.fmt(d.safetyCushion) + ')">עד כרית ביטחון (' + maxCushionPct + '%)</button>';
+        }
+      }
+      presetsWrap.innerHTML = btnsHtml;
+    }
+
+    if (finalRow) {
+      if (!d.hasBankInput) {
+        finalRow.innerHTML = '<div class="muted" style="font-size:12px;">הזן יתרת עו״ש למעלה כדי לראות כמה יישאר בחשבון אחרי ההפקדה של <strong class="num">' + A.fmt(d.chosenInvest) + '</strong>.</div>';
+      } else {
+        var belowZero = d.finalEndBalance < 0;
+        var belowCushion = d.safetyCushion > 0 && d.finalEndBalance < d.safetyCushion;
+        var balCol = belowZero ? 'var(--error)' : (belowCushion ? 'var(--warning)' : 'var(--net-pos)');
+        var surplusColor = d.monthlySurplusBeforeInvest >= 0 ? 'var(--net-pos)' : 'var(--error)';
+        var finalBalStr = d.finalEndBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(d.finalEndBalance))) : A.fmt(d.finalEndBalance);
+        var beforeBalStr = d.cleanBalanceBeforeInvest < 0 ? ('\u200E-' + A.fmt(Math.abs(d.cleanBalanceBeforeInvest))) : A.fmt(d.cleanBalanceBeforeInvest);
+        finalRow.innerHTML =
+          '<div class="mc-invest-summary-grid">' +
+            '<div class="mc-invest-summary-cell">' +
+              '<span class="mc-stat-label">עודף חודשי לפני השקעה</span>' +
+              '<strong class="num" style="color:' + surplusColor + ';">' + A.fmtSignedPlain(d.monthlySurplusBeforeInvest) + '</strong>' +
+            '</div>' +
+            '<div class="mc-invest-summary-cell">' +
+              '<span class="mc-stat-label">סכום להעברה להשקעה</span>' +
+              '<strong class="num" style="color:var(--primary);">−' + A.fmt(d.chosenInvest) + '</strong>' +
+            '</div>' +
+            '<div class="mc-invest-summary-cell is-final">' +
+              '<span class="mc-stat-label">יתרה סופית בעו״ש אחרי ההפקדה</span>' +
+              '<strong class="mc-invest-final-val num" style="color:' + balCol + ';">' + finalBalStr + '</strong>' +
+              '<span class="mc-stat-sub num">' + beforeBalStr + ' − ' + A.fmt(d.chosenInvest) + '</span>' +
+            '</div>' +
+          '</div>';
+      }
+    }
+
+    if (warnEl) {
+      if (d.hasBankInput && d.finalEndBalance < 0) {
+        warnEl.textContent = '⚠️ הפקדה של ' + A.fmt(d.chosenInvest) + ' תכניס את העו״ש למינוס (' + A.fmt(d.finalEndBalance) + '). מומלץ להוריד את אחוז ההשקעה.';
+        warnEl.classList.remove('hidden');
+      } else if (d.hasBankInput && d.safetyCushion > 0 && d.finalEndBalance < d.safetyCushion) {
+        warnEl.textContent = '⚠️ היתרה אחרי ההפקדה (' + A.fmt(d.finalEndBalance) + ') נמוכה מכרית הביטחון שהגדרת (' + A.fmt(d.safetyCushion) + ').';
+        warnEl.classList.remove('hidden');
+      } else {
+        warnEl.textContent = '';
+        warnEl.classList.add('hidden');
+      }
+    }
+  }
+
   function renderMonthClosePreview() {
     var box = document.getElementById('mcPreviewBox');
     var applyBtn = document.getElementById('mcApplyBtn');
@@ -530,6 +673,7 @@
     var ongoingDesc = document.getElementById('mcModeOngoingDesc');
     var d = computeMonthCloseData();
     var catState = updateCategoryBreakdownPreview(d);
+    renderMonthCloseInvestDecision(d);
 
     if (!d || !d.hasBankInput) {
       if (box) {
@@ -537,7 +681,7 @@
         box.innerHTML = 'הזן את היתרה הנוכחית בעו״ש כדי לראות את היתרה הנקייה ואת ההוצאות בפועל';
       }
       if (modeOngoing) modeOngoing.disabled = false;
-      if (ongoingDesc) ongoingDesc.textContent = 'יעדכן את השוטפות לפי כמה שבאמת הוצאת, וישאיר יתרה נקייה ללא פערים';
+      if (ongoingDesc) ongoingDesc.textContent = 'יעדכן את השוטפות (ואת אחוז ההשקעה שבחרת) לפי כמה שבאמת הוצאת, וישאיר יתרה נקייה ללא פערים';
       syncMonthCloseModeCards();
       if (applyBtn) applyBtn.disabled = true;
       return;
@@ -586,38 +730,44 @@
         }
       }
       if (ongoingDesc) {
+        var invSuffix = d.investPending ? (' ויעדכן השקעה ל-' + d.chosenInvestPct + '% (' + A.fmt(d.chosenInvest) + ')') : '';
         var existingOngoingItems = A.getRowSubItems(d.row, 'ongoingItems');
         if (existingOngoingItems.length > 0) {
           var subSum = A.sumSubItems(existingOngoingItems);
           if (d.actualOngoing > subSum) {
-            ongoingDesc.textContent = 'יוסיף פריט "דביט ושוטפות (סגירת חודש)" בסך ' + A.fmt(d.actualOngoing - subSum) + ' לסך כולל של ' + A.fmt(d.actualOngoing) + ' ללא פערים';
+            ongoingDesc.textContent = 'יוסיף פריט "דביט ושוטפות (סגירת חודש)" בסך ' + A.fmt(d.actualOngoing - subSum) + ' לסך כולל של ' + A.fmt(d.actualOngoing) + invSuffix;
           } else {
-            ongoingDesc.textContent = 'יעדכן את השוטפות ל-' + A.fmt(d.actualOngoing) + ' (במקום הפירוט המשוער) ללא פערים';
+            ongoingDesc.textContent = 'יעדכן את השוטפות ל-' + A.fmt(d.actualOngoing) + invSuffix + ' ללא פערים';
           }
         } else {
-          ongoingDesc.textContent = 'יעדכן את "הוצאות שוטפות" מ-' + A.fmt(d.plannedOngoing) + ' ל-' + A.fmt(d.actualOngoing) + ' וישאיר יתרה נקייה ללא פערים';
+          ongoingDesc.textContent = 'יעדכן "הוצאות שוטפות" ל-' + A.fmt(d.actualOngoing) + invSuffix + ' וישאיר יתרה סופית של ' + A.fmt(d.finalEndBalance);
         }
       }
     }
 
-    var heroCol = d.cleanEndBalance < 0 ? 'color:var(--error);' : '';
+    var heroLabel = d.investPending
+      ? ('יתרה נקייה בעו״ש לפני הפקדה להשקעה (' + A.esc(d.row.month || 'החודש') + '):')
+      : ('יתרה נקייה לסוף ' + A.esc(d.row.month || 'החודש') + ':');
+    var shownHeroBal = d.investPending ? d.cleanBalanceBeforeInvest : d.finalEndBalance;
+    var heroCol = shownHeroBal < 0 ? 'color:var(--error);' : '';
+    var shownHeroStr = shownHeroBal < 0 ? ('\u200E-' + A.fmt(Math.abs(shownHeroBal))) : A.fmt(shownHeroBal);
     if (box) {
       box.className = 'mc-preview-card';
       box.innerHTML =
         '<div class="mc-preview-hero">' +
-          '<span style="font-size:13px;font-weight:700;">יתרה נקייה לסוף ' + A.esc(d.row.month || 'החודש') + ':</span>' +
-          '<strong class="mc-preview-hero-val num" style="' + heroCol + '"><bdi dir="ltr">' + A.fmt(d.cleanEndBalance) + '</bdi></strong>' +
+          '<span style="font-size:13px;font-weight:700;">' + heroLabel + '</span>' +
+          '<strong class="mc-preview-hero-val num" style="' + heroCol + '">' + shownHeroStr + '</strong>' +
         '</div>' +
         '<div class="mc-formula-line num">' + A.esc(formulaParts.join(' ')) + '</div>' +
         '<div class="mc-stats-grid">' +
           '<div class="mc-stat-box">' +
             '<span class="mc-stat-label">סך הוצאות בפועל (דביט + אשראי)</span>' +
-            '<strong class="mc-stat-val num"><bdi dir="ltr">' + A.fmt(d.actualTotalExpenses) + '</bdi></strong>' +
+            '<strong class="mc-stat-val num">' + A.fmt(d.actualTotalExpenses) + '</strong>' +
             '<span class="mc-stat-sub num">' + (d.comp.special > 0 ? ('מתוכן מיוחדות: ' + A.fmt(d.comp.special)) : 'ללא הוצאות מיוחדות') + '</span>' +
           '</div>' +
           '<div class="mc-stat-box">' +
             '<span class="mc-stat-label">הוצאות שוטפות בפועל</span>' +
-            '<strong class="mc-stat-val num"><bdi dir="ltr">' + A.fmt(d.actualOngoing) + '</bdi></strong>' +
+            '<strong class="mc-stat-val num">' + A.fmt(d.actualOngoing) + '</strong>' +
             '<span class="mc-stat-sub">' + deltaHtml + '</span>' +
           '</div>' +
         '</div>' +
@@ -674,7 +824,13 @@
       nextSalaryAmount: d.nextSalaryAmount,
       nextInvestIncluded: d.nextInvestIncluded,
       nextInvestAmount: d.nextInvestAmount,
-      cleanEndBalance: d.cleanEndBalance,
+      investPending: d.investPending,
+      plannedInvestPct: d.plannedInvestPct,
+      plannedInvest: d.plannedInvest,
+      chosenInvestPct: d.chosenInvestPct,
+      chosenInvest: d.chosenInvest,
+      cleanBalanceBeforeInvest: d.cleanBalanceBeforeInvest,
+      cleanEndBalance: d.finalEndBalance,
       plannedOngoing: d.plannedOngoing,
       actualOngoing: d.actualOngoing,
       actualTotalExpenses: d.actualTotalExpenses,
@@ -683,6 +839,11 @@
       categoryBreakdown: categoryBreakdown,
       updatedAt: new Date().toISOString()
     };
+
+    if (d.investPending) {
+      row.investPct = d.chosenInvestPct;
+      row.invest = d.chosenInvest;
+    }
 
     if (useOngoing) {
       var existingItems = A.getRowSubItems(row, 'ongoingItems');
@@ -701,7 +862,7 @@
       row.ongoing = d.actualOngoing;
       delete row.manualEndBalance;
     } else {
-      row.manualEndBalance = d.cleanEndBalance;
+      row.manualEndBalance = d.finalEndBalance;
     }
 
     if (shouldLock) row.locked = true;
@@ -711,10 +872,11 @@
     if (A.persistState) A.persistState();
     closeMonthCloseModal();
 
-    var catSuffix = categoryBreakdown ? ' · כולל פילוח קטגוריות' : '';
+    var invToast = d.investPending ? (' · להשקעה: ' + A.fmt(d.chosenInvest) + ' (' + d.chosenInvestPct + '%) · יתרה: ' + A.fmt(d.finalEndBalance)) : '';
+    var catSuffix = categoryBreakdown ? ' · כולל קטגוריות' : '';
     var toastMsg = useOngoing
-      ? ('חודש ' + (row.month || '') + ' נסגר · הוצאות בפועל: ' + A.fmt(d.actualTotalExpenses) + catSuffix + ' ✓')
-      : ('יתרת סוף ' + (row.month || '') + ' עודכנה ל-' + A.fmt(d.cleanEndBalance) + catSuffix + ' ✓');
+      ? ('חודש ' + (row.month || '') + ' נסגר · הוצאות: ' + A.fmt(d.actualTotalExpenses) + invToast + catSuffix + ' ✓')
+      : ('יתרת סוף ' + (row.month || '') + ' עודכנה ל-' + A.fmt(d.finalEndBalance) + invToast + catSuffix + ' ✓');
     A.showToast(toastMsg, '↶ בטל', A.performUndo);
   }
 
@@ -778,6 +940,32 @@
       if (amtEl) amtEl.disabled = !e.target.checked;
       renderMonthClosePreview();
     });
+
+    // End-of-month investment slider & toggle
+    var alreadyInvChk = document.getElementById('mcInvestAlreadyDeductedCheck');
+    if (alreadyInvChk) {
+      alreadyInvChk.addEventListener('change', function (e) {
+        S.monthCloseState.investPending = !e.target.checked;
+        renderMonthClosePreview();
+      });
+    }
+    var invSlider = document.getElementById('mcInvestPctSlider');
+    if (invSlider) {
+      invSlider.addEventListener('input', function (e) {
+        S.monthCloseState.investPct = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
+        renderMonthClosePreview();
+      });
+    }
+    var invPresets = document.getElementById('mcInvestPresetBtns');
+    if (invPresets) {
+      invPresets.addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('[data-mc-invest-pct]') : null;
+        if (!btn || btn.disabled) return;
+        S.monthCloseState.investPct = Math.min(100, Math.max(0, Math.round(Number(btn.dataset.mcInvestPct) || 0)));
+        if (invSlider) invSlider.value = String(S.monthCloseState.investPct);
+        renderMonthClosePreview();
+      });
+    }
 
     // Spending categories breakdown interactions
     var catSection = document.getElementById('mcCategoriesSection');

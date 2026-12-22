@@ -15,6 +15,9 @@
     CLIENT_ID_KEY: 'budget_v2_client_id',
     RANGE_FILTER_MAIN_KEY: 'budget_v2_range_filter_main',
     RANGE_FILTER_SIM_KEY: 'budget_v2_range_filter_sim',
+    GEMINI_KEY_STORAGE: 'budget_v2_gemini_key',
+    GEMINI_MODEL_STORAGE: 'budget_v2_gemini_model',
+    AI_INSIGHTS_CACHE_KEY: 'budget_v2_ai_insights_cache',
     PALETTES: [
       { id: 'pink', name: 'ורוד', colors: ['#C21872', '#FFD8EA', '#0E6E58'], themeLight: '#c21872', themeDark: '#181015' },
       { id: 'mediterranean', name: 'ים-תיכון', colors: ['#006B5E', '#8CF5E1', '#B34B24'], themeLight: '#006b5e', themeDark: '#0e1513' },
@@ -531,6 +534,19 @@
     if (typeof payload.generalNotes.freeText !== 'string') payload.generalNotes.freeText = '';
     if (!Array.isArray(payload.generalNotes.items)) payload.generalNotes.items = [];
     if (typeof payload.generalNotes.collapsed !== 'boolean') payload.generalNotes.collapsed = false;
+
+    if (!payload.aiSettings || typeof payload.aiSettings !== 'object') {
+      payload.aiSettings = { apiKey: '', model: 'gemini-helium' };
+    } else {
+      if (typeof payload.aiSettings.apiKey !== 'string') payload.aiSettings.apiKey = '';
+      if (typeof payload.aiSettings.model !== 'string' || !payload.aiSettings.model.trim()) {
+        payload.aiSettings.model = 'gemini-helium';
+      }
+    }
+    if (!Array.isArray(payload.aiGoalHistory)) payload.aiGoalHistory = [];
+    if (payload.aiInsightsCache !== null && typeof payload.aiInsightsCache !== 'object') {
+      payload.aiInsightsCache = null;
+    }
     return payload;
   }
 
@@ -544,7 +560,10 @@
       mainData: mainCopy,
       simulatorData: createDefaultSimulatorFromMain(mainCopy),
       simulatorScenarios: [],
-      generalNotes: createDefaultGeneralNotes()
+      generalNotes: createDefaultGeneralNotes(),
+      aiSettings: { apiKey: '', model: 'gemini-helium' },
+      aiGoalHistory: [],
+      aiInsightsCache: null
     };
   }
 
@@ -574,11 +593,7 @@
   }
 
   function isSimulatorOutdated() {
-    var s = state.appPayload.simulatorData;
-    var m = state.appPayload.mainData;
-    if (!s || !s.isCustomized || !m.lastModifiedAt) return false;
-    if (!s.syncedFromMainAt) return true;
-    return m.lastModifiedAt > s.syncedFromMainAt;
+    return false;
   }
 
   function updateSimulatorOutdatedIndicators() {

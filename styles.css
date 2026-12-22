@@ -4601,6 +4601,670 @@ section:not(.hidden) {
 }
 
 /* ==========================================================================
+   Gemini AI Settings, Hybrid Insights, AI Goal Simulator & Month Close Slider
+   ========================================================================== */
+
+/* Gemini Settings inside Cloud Modal */
+.gemini-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gemini-feedback-box {
+  padding: 10px 14px;
+  border-radius: var(--md-shape-md);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.45;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface);
+}
+.gemini-feedback-box.tone-good {
+  background: color-mix(in srgb, var(--md-net-pos) 14%, var(--md-surface-card));
+  color: var(--md-net-pos);
+}
+.gemini-feedback-box.tone-warn {
+  background: color-mix(in srgb, var(--md-tertiary) 14%, var(--md-surface-card));
+  color: var(--md-tertiary);
+}
+.gemini-feedback-box.tone-bad {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+}
+
+/* Month Close — End-of-Month Investment Percentage Slider */
+.mc-invest-card {
+  background: color-mix(in srgb, var(--md-primary-container) 34%, var(--md-surface-card));
+  border-radius: 22px;
+  padding: 16px;
+  transition: background var(--md-duration-fast) var(--md-motion-effects), opacity var(--md-duration-fast) ease;
+}
+.mc-invest-card.is-deducted {
+  background: var(--md-surface-low);
+}
+
+.mc-invest-deducted-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  padding: 4px 10px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-card);
+}
+
+.mc-invest-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mc-invest-values {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-invest-pct-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 12px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-family: var(--md-font-display);
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+
+.mc-invest-amt-val {
+  font-family: var(--md-font-display);
+  font-size: 1.32rem;
+  font-weight: 900;
+  color: var(--md-on-primary-container);
+}
+
+.mc-invest-slider {
+  width: 100%;
+  accent-color: var(--md-primary);
+  height: 8px;
+  cursor: pointer;
+}
+
+.mc-invest-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mc-invest-preset-btn {
+  padding: 6px 12px;
+  border-radius: var(--md-shape-full);
+  border: none;
+  background: var(--md-surface-card);
+  color: var(--md-on-surface);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--md-duration-fast) var(--md-motion-spatial), background var(--md-duration-fast) ease, color var(--md-duration-fast) ease;
+}
+.mc-invest-preset-btn:hover:not(:disabled) {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  transform: translateY(-1px);
+}
+.mc-invest-preset-btn.is-active {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+.mc-invest-preset-btn.mc-invest-smart-btn {
+  background: color-mix(in srgb, var(--md-tertiary-container) 70%, var(--md-surface-card));
+  color: var(--md-on-tertiary-container);
+}
+.mc-invest-preset-btn.mc-invest-smart-btn.is-active {
+  background: var(--md-tertiary);
+  color: var(--md-on-tertiary);
+}
+.mc-invest-preset-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mc-invest-final-box {
+  background: var(--md-surface-card);
+  border-radius: 18px;
+  padding: 12px 14px;
+}
+
+.mc-invest-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mc-invest-summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--md-surface-low);
+}
+.mc-invest-summary-cell.is-final {
+  background: color-mix(in srgb, var(--md-tertiary-container) 45%, var(--md-surface-low));
+}
+.mc-invest-summary-cell strong {
+  font-family: var(--md-font-display);
+  font-size: 1rem;
+  font-weight: 800;
+}
+.mc-invest-final-val {
+  font-size: 1.15rem !important;
+}
+
+/* Hybrid Gemini AI Insights Panel */
+.cat-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+
+.ai-insights-panel {
+  margin-top: 16px;
+  padding: 18px;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--md-hero-bg) 42%, var(--md-surface-low));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ai-insights-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ai-setup-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: var(--md-surface-card);
+  flex-wrap: wrap;
+}
+
+.ai-insights-headline-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--md-surface-card);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--md-on-surface);
+  line-height: 1.45;
+}
+
+/* Shared AI Loading / Error Cards */
+.ai-loading-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 22px 24px;
+  border-radius: 24px;
+  background: var(--md-surface-card);
+  box-shadow: var(--md-elev-1);
+}
+.ai-loading-card.ai-loading-compact {
+  padding: 16px 18px;
+  border-radius: 20px;
+}
+
+.ai-spinner {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 3.5px solid var(--md-primary-container);
+  border-top-color: var(--md-primary);
+  animation: aiSpin 0.85s linear infinite;
+}
+@keyframes aiSpin {
+  to { transform: rotate(360deg); }
+}
+
+.ai-error-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 22px;
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+  font-size: 0.88rem;
+}
+
+/* AI Goal Simulator (Redesigned #panel-simulator) */
+.ai-sim-hero {
+  gap: 16px;
+  padding: 26px 28px;
+}
+
+.ai-pill-action {
+  cursor: pointer;
+  border: none;
+  transition: transform var(--md-duration-fast) var(--md-motion-spatial), background var(--md-duration-fast) ease;
+}
+.ai-pill-action:hover {
+  transform: translateY(-1px);
+  background: var(--md-surface-card);
+}
+
+.ai-sim-title {
+  margin: 0;
+  font-family: var(--md-font-display);
+  font-size: clamp(1.35rem, 2.6vw, 1.85rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--md-on-primary-container);
+}
+
+.ai-sim-subtitle {
+  font-size: 0.9rem;
+  color: var(--md-on-surface-variant);
+  max-width: 720px;
+  line-height: 1.5;
+}
+
+.ai-sim-input-box {
+  position: relative;
+  z-index: 1;
+  background: var(--md-surface-card);
+  border-radius: 24px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--md-elev-1);
+}
+
+.ai-sim-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 82px;
+  border: none;
+  outline: none;
+  background: var(--md-surface-low);
+  color: var(--md-on-surface);
+  border-radius: 18px;
+  padding: 14px 16px;
+  font-family: var(--md-font-body);
+  font-size: 0.98rem;
+  line-height: 1.55;
+  transition: box-shadow var(--md-duration-fast) ease, background var(--md-duration-fast) ease;
+}
+.ai-sim-textarea:focus {
+  background: var(--md-surface-lowest);
+  box-shadow: 0 0 0 2px var(--md-primary);
+}
+
+.ai-examples-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-example-chip {
+  border: none;
+  border-radius: var(--md-shape-full);
+  padding: 7px 13px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--md-surface-low);
+  color: var(--md-on-surface);
+  cursor: pointer;
+  transition: transform var(--md-duration-fast) var(--md-motion-spatial), background var(--md-duration-fast) ease, color var(--md-duration-fast) ease;
+}
+.ai-example-chip:hover {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  transform: translateY(-1px);
+}
+
+.ai-sim-submit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ai-context-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 0.8rem;
+  color: var(--md-on-surface-variant);
+}
+
+.ai-sim-run-btn {
+  min-height: 44px;
+  padding: 10px 22px !important;
+  font-size: 0.92rem !important;
+  font-weight: 800 !important;
+  border-radius: var(--md-shape-full) !important;
+}
+
+.ai-nokey-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--md-surface-card) 82%, transparent);
+  font-size: 0.82rem;
+  color: var(--md-on-surface);
+}
+
+.ai-history-wrap {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-history-lbl {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--md-on-surface-variant);
+}
+
+.ai-history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-history-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--md-shape-full);
+  border: none;
+  background: color-mix(in srgb, var(--md-surface-card) 88%, transparent);
+  color: var(--md-on-surface);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--md-duration-fast) var(--md-motion-spatial), background var(--md-duration-fast) ease;
+}
+.ai-history-chip:hover {
+  background: var(--md-surface-card);
+  transform: translateY(-1px);
+}
+
+/* Goal Summary Banner */
+.ai-goal-summary-card {
+  gap: 14px;
+  animation: expressiveEnter var(--md-duration-med) var(--md-motion-spatial) both;
+}
+
+.ai-goal-headline {
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--md-on-surface);
+  line-height: 1.5;
+}
+
+.ai-goal-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ai-goal-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--md-surface-low);
+}
+.ai-goal-metric.is-highlight {
+  background: color-mix(in srgb, var(--md-primary-container) 55%, var(--md-surface-low));
+}
+.ai-goal-metric strong {
+  font-family: var(--md-font-display);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+/* Savings Options Grid */
+.ai-options-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.ai-option-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 26px;
+  background: var(--md-surface-card);
+  border: 2px solid transparent;
+  box-shadow: var(--md-elev-1);
+  transition: transform var(--md-duration-med) var(--md-motion-spatial), border-color var(--md-duration-fast) ease, box-shadow var(--md-duration-fast) ease;
+  animation: expressiveEnter var(--md-duration-med) var(--md-motion-spatial) both;
+}
+.ai-option-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--md-elev-2);
+}
+.ai-option-card.is-selected {
+  border-color: var(--md-primary);
+  background: color-mix(in srgb, var(--md-primary-container) 16%, var(--md-surface-card));
+}
+
+.ai-opt-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-opt-title {
+  margin: 0;
+  font-family: var(--md-font-display);
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--md-on-surface);
+}
+
+.ai-opt-summary {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--md-on-surface-variant);
+  line-height: 1.5;
+}
+
+.ai-opt-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ai-opt-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--md-surface-low);
+}
+.ai-opt-kpi strong {
+  font-family: var(--md-font-display);
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+
+.ai-sub-lbl {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--md-on-surface-variant);
+}
+
+.ai-cuts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--md-surface-low);
+}
+
+.ai-cut-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.ai-cut-amt {
+  font-weight: 800;
+  color: var(--md-primary);
+  white-space: nowrap;
+}
+
+.ai-month-details {
+  border-radius: 16px;
+  background: var(--md-surface-low);
+  padding: 8px 12px;
+  font-size: 0.8rem;
+}
+.ai-month-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--md-on-surface);
+  list-style: none;
+}
+.ai-month-details summary::-webkit-details-marker { display: none; }
+
+.ai-month-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.ai-month-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border);
+}
+.ai-month-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.ai-month-tags {
+  font-size: 0.76rem;
+  color: var(--md-on-surface-variant);
+}
+
+.ai-tips-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--md-on-surface-variant);
+  line-height: 1.45;
+}
+
+.ai-opt-actions {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ai-opt-actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.btn-tonal {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border: none;
+}
+
+@media (max-width: 1080px) {
+  .ai-options-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-goal-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .ai-sim-hero { padding: 18px 16px; }
+  .ai-options-grid,
+  .cat-bars-grid,
+  .mc-invest-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-goal-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-sim-run-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .ai-setup-callout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ai-setup-callout .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .ai-insights-panel { padding: 14px; }
+  .mc-invest-readout { flex-direction: column; align-items: flex-start; }
+  .gemini-key-row { flex-direction: column; align-items: stretch; }
+}
+
+/* ==========================================================================
    Clean Printable Budget Summary
    ========================================================================== */
 

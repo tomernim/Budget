@@ -44,7 +44,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=20" />
+  <link rel="stylesheet" href="styles.css?v=21" />
 </head>
 <body>
 
@@ -230,7 +230,7 @@
           דף ראשי — החשבון העדכני
         </button>
         <button id="tabSimBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="false">
-          <span>סימולטור "מה אם?" (מבודד)</span>
+          <span>✨ סימולטור יעדים AI</span>
           <span id="simOutdatedDot" class="tab-dot hidden" title="הדף הראשי עודכן מאז הסנכרון האחרון"></span>
         </button>
       </div>
@@ -286,7 +286,7 @@
         <div class="between">
           <div>
             <h2>🧠 תובנות חכמות מהנתונים שלך</h2>
-            <div class="muted">חודשי ביטחון, כמה מותר להוציא עכשיו, זיהוי חודשי לחץ, מגמות הוצאות, אשראי מול דביט, הלוואות ואבני דרך</div>
+            <div class="muted">מדדי ביטחון ותזרים מיידיים + פילוח קטגוריות + תובנות פיננסיות אישיות של Gemini AI</div>
           </div>
           <div class="row">
             <div id="mainInsightsSummary" class="row" style="gap: 6px;"></div>
@@ -398,214 +398,63 @@
       </div>
     </section>
 
-    <!-- SIMULATOR TAB -->
+    <!-- AI GOAL SIMULATOR TAB -->
     <section id="panel-simulator" class="stack hidden">
-      <div class="banner between">
-        <div class="stack" style="gap: 4px;">
-          <span>🧪 מצב סימולטור מבודד: כל שינוי שתעשה כאן נשאר בסימולטור בלבד ולא משנה את הדף הראשי.</span>
-          <span id="simOutdatedHint" class="hidden" style="font-size: 12px; opacity: 0.9;">ℹ️ הדף הראשי עודכן מאז הסינכרון האחרון — הסימולטור שלך נשמר כמו שהגדרת עד שתלחץ על איפוס.</span>
+      <div class="hero-card ai-sim-hero">
+        <div class="hero-shape-decor" aria-hidden="true">
+          <svg viewBox="0 0 100 100" fill="currentColor"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>
         </div>
-        <button id="syncSimFromMainBtn" type="button" class="btn">↺ אפס סימולטור לדף הראשי</button>
-      </div>
 
-      <div class="range-filter-bar">
-        <div class="range-filter-group">
-          <div id="simRangeFilterBar" class="segmented-mini" role="group" aria-label="סינון טווח חודשים בסימולטור">
-            <button type="button" class="seg-btn" data-range-filter="all" aria-pressed="true">הכל</button>
-            <button type="button" class="seg-btn" data-range-filter="fromCurrent" aria-pressed="false">מהחודש והלאה</button>
-            <button type="button" class="seg-btn" data-range-filter="currentYear" aria-pressed="false">שנה נוכחית</button>
-            <button type="button" class="seg-btn" data-range-filter="unlocked" aria-pressed="false">פתוחים בלבד</button>
-          </div>
-          <span id="simRangeStatusText" class="range-status-pill hidden"></span>
+        <div class="hero-header-row">
+          <span class="hero-pill">✨ סימולטור יעדים חכם</span>
+          <button id="aiSimKeyStatusPill" type="button" class="hero-pill ai-pill-action" title="לחץ להגדרת מפתח Gemini API">🔑 חבר מפתח Gemini בהגדרות</button>
         </div>
-        <button id="simJumpCurrentBtn" type="button" class="btn btn-outlined range-jump-btn" title="קפוץ לחודש הנוכחי בסימולטור">
-          <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3-8c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3z"/></svg></span>
-          <span>קפוץ לחודש הנוכחי</span>
-        </button>
-      </div>
 
-      <div id="simComparisonKpis" class="hero-grid"></div>
-
-      <div id="simScenariosCard" class="card stack">
-        <div class="between">
-          <div>
-            <h2>🗂️ תרחישים שמורים להשוואה</h2>
-            <div class="muted">שמור כמה תרחישי "מה אם" שונים, השווה ביניהם וטען כל תרחיש בלחיצה</div>
-          </div>
-          <span id="simScenariosCount" class="note-tag hidden"></span>
+        <div class="stack" style="gap: 6px; position: relative; z-index: 1;">
+          <h2 class="ai-sim-title">מה היעד הבא שלך? כתוב במילים שלך</h2>
+          <div class="ai-sim-subtitle">תאר בקצרה מה תרצה לממן, מתי וכמה זה עולה — ו-Gemini ינתח את התקציב והקטגוריות שלך ויציע כמה מסלולים מדויקים לקיצוץ וחיסכון</div>
         </div>
-        <div class="scen-save-row">
-          <input id="simScenarioNameInput" type="text" class="input scen-save-input" placeholder="שם לתרחיש (לדוגמה: דירה לבד / העלאה בשכר / טיול גדול)..." aria-label="שם לתרחיש חדש" />
-          <button id="saveSimScenarioBtn" type="button" class="btn btn-primary">💾 שמור תרחיש נוכחי</button>
+
+        <div class="ai-sim-input-box">
+          <textarea
+            id="aiSimPromptInput"
+            class="ai-sim-textarea"
+            rows="3"
+            placeholder="לדוגמה: אני רוצה לצאת לחופשה בארצות הברית בחודש אוגוסט למשך חודש ואני צריך תקציב של 20,000 שקלים..."
+            aria-label="תאר את יעד החיסכון שלך במלל חופשי"
+          ></textarea>
+          <div id="aiSimExamples" class="ai-examples-row"></div>
+          <div class="ai-sim-submit-row">
+            <div id="aiSimContextLine" class="ai-context-line"></div>
+            <button id="aiSimRunBtn" type="button" class="btn btn-primary ai-sim-run-btn">✨ חשב אפשרויות חיסכון</button>
+          </div>
         </div>
-        <div id="simScenariosList" class="scen-grid"></div>
-      </div>
 
-      <div class="card stack">
-        <h2>פרמטרים לבדיקה בסימולטור</h2>
-        <div class="grid-2">
-          <div>
-            <label for="simApplyFromRow" class="muted" style="display:block; margin-bottom:4px;">החל שינויים גורפים החל מחודש</label>
-            <select id="simApplyFromRow" class="input" style="width:100%;" aria-label="החל שינויי סימולטור מחודש"></select>
-          </div>
+        <div id="aiSimNoKeyBanner" class="ai-nokey-bar hidden">
+          <span>💡 רוצה הצעות חכמות מותאמות אישית לקטגוריות ולהערות שלך? חבר מפתח Gemini API חינמי (לוקח 30 שניות) — או לחץ לחישוב מקומי מיידי.</span>
+          <button type="button" class="btn btn-outlined" data-open-gemini-settings="1">🔑 חבר מפתח Gemini</button>
+        </div>
 
-          <div>
-            <div class="between">
-              <label for="simInvestPct" id="simInvestPctTitle" class="muted">אחוז השקעה מדומה</label>
-              <strong id="simInvestPctLabel">40%</strong>
-            </div>
-            <input id="simInvestPct" type="range" min="0" max="70" step="5" style="width:100%;" />
-            <label class="row muted" style="cursor:pointer;">
-              <input id="simAutoSyncInvest" type="checkbox" />
-              <span id="simAutoSyncLabel">סנכרן אחוז השקעה לכל החודשים הפתוחים מהחודש שנבחר</span>
-            </label>
-          </div>
-
-          <div>
-            <div id="simOngoingPresetsTitle" class="muted" style="margin-bottom:4px;">מפתח הוצאות שוטפות (בסימולטור בלבד)</div>
-            <div class="row sim-mode-btns">
-              <button id="simSoloBtn" type="button" class="btn" style="flex:1;"></button>
-              <button id="simLironBtn" type="button" class="btn" style="flex:1;"></button>
-            </div>
-          </div>
-
-          <div class="sim-triple-row">
-            <div>
-              <div class="between"><span class="muted">תשואה שנתית</span><strong id="simAnnualReturnLabel">7%</strong></div>
-              <input id="simAnnualReturn" type="range" min="0" max="14" step="0.5" style="width:100%;" />
-            </div>
-            <div>
-              <div class="between"><span class="muted">שנים קדימה</span><strong id="simHorizonYearsLabel">5 שנים</strong></div>
-              <input id="simHorizonYears" type="range" min="1" max="15" step="1" style="width:100%;" />
-            </div>
-            <div>
-              <label for="simPostJulyInvest" class="muted" style="display:block; margin-bottom:4px;">הפקדה חודשית לאחר הטבלה (₪)</label>
-              <input id="simPostJulyInvest" type="number" inputmode="numeric" step="200" min="0" class="input num" style="width:100%;" />
-            </div>
-          </div>
+        <div id="aiSimHistoryWrap" class="ai-history-wrap hidden">
+          <span class="ai-history-lbl">יעדים אחרונים:</span>
+          <div id="aiSimHistoryList" class="ai-history-list"></div>
         </div>
       </div>
 
-      <div class="grid-2">
-        <div class="card stack">
-          <div class="between">
-            <div>
-              <h2>השוואת יתרה: דף ראשי מול סימולטור</h2>
-              <div class="muted">רחף או לחץ על נקודה להשוואה מדויקת</div>
-            </div>
-            <div class="row muted">
-              <span>--- דף ראשי</span>
-              <span style="color: var(--primary);">— סימולטור</span>
-            </div>
-          </div>
-          <div id="simCompareChart" class="table-wrap chart-stage"></div>
-        </div>
-        <div class="card stack">
-          <div>
-            <h2>תחזית צמיחת השקעות (ריבית דריבית)</h2>
-            <div id="simPortfolioSubtitle" class="muted"></div>
-          </div>
-          <div id="simPortfolioChart" class="table-wrap chart-stage"></div>
-        </div>
-      </div>
+      <div id="aiSimResults" class="stack" aria-live="polite"></div>
 
-      <div id="simLoansCard" class="card stack">
-        <div class="between">
+      <div id="aiSimChartCard" class="card stack hidden">
+        <div class="between" style="gap: 8px; flex-wrap: wrap;">
           <div>
-            <h2>🤝 הלוואות והחזרים בסימולטור</h2>
-            <div class="muted">שינויים בהלוואות כאן (כולל תשלומים והלוואות שנלקחו) מבודדים לסימולטור בלבד ואינם משנים את הדף הראשי</div>
+            <h2>השוואת יתרה: תוכנית נוכחית מול מסלול החיסכון</h2>
+            <div id="aiSimChartSubtitle" class="muted">רחף או לחץ על נקודה להשוואה מדויקת</div>
           </div>
-          <div class="row">
-            <div id="simLoansSummary" class="row" style="gap: 6px;"></div>
-            <button id="toggleSimLoansBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
-          </div>
-        </div>
-        <div id="simLoansBody" class="stack" style="gap: 12px;">
-          <div class="loan-add-row">
-            <div class="loan-field loan-add-dir">
-              <label for="simLoanNewDirection" class="loan-field-label">סוג הלוואה</label>
-              <select id="simLoanNewDirection" class="input" aria-label="סוג הלוואה בסימולטור">
-                <option value="lent">📤 נתתי</option>
-                <option value="borrowed">📥 לקחתי</option>
-              </select>
-            </div>
-            <div class="loan-field">
-              <label for="simLoanNewAmount" class="loan-field-label">סכום (₪)</label>
-              <input id="simLoanNewAmount" type="text" inputmode="decimal" class="input num" placeholder="לדוגמה: 1500" title="ניתן להקליד גם חישוב (למשל 500*3)" />
-            </div>
-            <div class="loan-field loan-add-note">
-              <label for="simLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
-              <input id="simLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר / הלוואה מהמשפחה" />
-            </div>
-            <div class="loan-field loan-add-give">
-              <label id="simLoanNewGiveLabel" for="simLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
-              <select id="simLoanNewGiveMonth" class="input" aria-label="חודש מתן או קבלת ההלוואה בסימולטור"></select>
-            </div>
-            <div class="loan-field loan-add-return">
-              <label id="simLoanNewReturnLabel" for="simLoanNewReturnMonth" class="loan-field-label">חודש התחלת ההחזר אליי</label>
-              <select id="simLoanNewReturnMonth" class="input" aria-label="חודש התחלת ההחזר בסימולטור"></select>
-            </div>
-            <div class="loan-field loan-add-inst">
-              <label for="simLoanNewInstallments" class="loan-field-label">תשלומים</label>
-              <select id="simLoanNewInstallments" class="input" aria-label="פריסה לתשלומים בסימולטור">
-                <option value="1">תשלום 1 (מלא)</option>
-                <option value="2">2 תשלומים</option>
-                <option value="3">3 תשלומים</option>
-                <option value="4">4 תשלומים</option>
-                <option value="5">5 תשלומים</option>
-                <option value="6">6 תשלומים</option>
-                <option value="8">8 תשלומים</option>
-                <option value="10">10 תשלומים</option>
-                <option value="12">12 תשלומים</option>
-                <option value="18">18 תשלומים</option>
-                <option value="24">24 תשלומים</option>
-              </select>
-            </div>
-            <button id="simLoanAddBtn" type="button" class="btn btn-primary loan-add-btn">+ הוסף הלוואה</button>
-          </div>
-          <div id="simLoansList" class="loan-list"></div>
-        </div>
-      </div>
-
-      <div class="card table-card">
-        <div class="between table-card-header">
-          <div>
-            <h2>טבלת הסימולטור (מבודדת מהדף הראשי)</h2>
-            <div class="muted">שינויים כאן לא משפיעים על הדף הראשי</div>
-          </div>
-          <div class="row table-header-actions">
-            <div class="search-box">
-              <input id="simSearchInput" type="search" class="input search-input" placeholder="🔍 חפש חודש או הערה..." aria-label="חיפוש בטבלת הסימולטור" />
-              <button id="simSearchClear" type="button" class="search-clear-btn hidden" aria-label="נקה חיפוש">✕</button>
-            </div>
-            <button id="toggleAllSimNotesBtn" type="button" class="btn btn-outlined">📝 הצג כל הפירוטים</button>
-            <button id="addSimRowBtn" type="button" class="btn btn-primary">+ הוסף חודש לסימולטור</button>
+          <div class="row muted">
+            <span>--- תוכנית נוכחית</span>
+            <span style="color: var(--primary);">— מסלול החיסכון (כולל היעד)</span>
           </div>
         </div>
-        <div id="simSearchStatus" class="search-status-bar hidden"></div>
-        <div class="table-wrap desktop-table-wrap sticky-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>חודש</th>
-                <th>הכנסות</th>
-                <th title="החזר הלוואה שנתת או קבלת הלוואה שלקחת (+)">הלוואה נכנסת</th>
-                <th>השקעה</th>
-                <th>מיוחדות</th>
-                <th>שוטפות</th>
-                <th title="מתן הלוואה לאחרים או החזר הלוואה שלקחת (-)">הלוואה יוצאת</th>
-                <th>תזרים נטו</th>
-                <th title="תזרים נטו + השקעה (כל הכסף שנותר אצלך בחודש)">תזרים נטו + השקעות</th>
-                <th>יתרה משוערת</th>
-                <th>פירוט והערות</th>
-                <th>פעולות</th>
-              </tr>
-            </thead>
-            <tbody id="simTableBody"></tbody>
-            <tfoot id="simTableFoot"></tfoot>
-          </table>
-        </div>
-        <div id="simMobileList" class="mobile-list"></div>
+        <div id="simCompareChart" class="table-wrap chart-stage"></div>
       </div>
     </section>
 
@@ -727,6 +576,31 @@
           <button id="modalGoogleSignInBtn" type="button" class="btn btn-primary hidden">התחבר עם Google</button>
           <button id="modalSignOutBtn" type="button" class="btn btn-danger-outline hidden">התנתק מחשבון Google</button>
         </div>
+      </div>
+
+      <div id="geminiSettingsSection" class="modal-section stack">
+        <div class="between" style="gap: 8px; flex-wrap: wrap;">
+          <div class="modal-section-title">✨ חיבור Gemini AI (סימולטור יעדים ותובנות)</div>
+          <span id="geminiStatusBadge" class="insight-pill is-neutral">לא מוגדר</span>
+        </div>
+        <div class="muted" style="font-size: 12px; line-height: 1.5;">
+          הזן מפתח API חינמי מ-<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 700;">Google AI Studio ↗</a>.
+          המפתח נשמר בדפדפן ובחשבון ה-Firebase הפרטי שלך (מסתנכרן בין מחשב לטלפון ואינו נשמר בקוד או בקבצי גיבוי).
+        </div>
+        <div class="gemini-key-row">
+          <input id="geminiApiKeyInput" type="password" dir="ltr" autocomplete="off" spellcheck="false" class="input" style="flex: 1;" placeholder="AIzaSy..." aria-label="מפתח Gemini API" />
+          <button id="toggleGeminiKeyVisBtn" type="button" class="btn btn-outlined">👁️ הצג</button>
+        </div>
+        <div class="loan-field">
+          <label for="geminiModelSelect" class="loan-field-label">מודל Gemini</label>
+          <select id="geminiModelSelect" class="input" aria-label="בחר מודל Gemini"></select>
+        </div>
+        <div class="row" style="flex-wrap: wrap;">
+          <button id="saveGeminiSettingsBtn" type="button" class="btn btn-primary">💾 שמור מפתח</button>
+          <button id="testGeminiKeyBtn" type="button" class="btn btn-outlined">⚡ בדוק חיבור</button>
+          <button id="clearGeminiKeyBtn" type="button" class="btn btn-danger-outline hidden">מחק מפתח</button>
+        </div>
+        <div id="geminiTestFeedback" class="gemini-feedback-box hidden" aria-live="polite"></div>
       </div>
 
       <div class="modal-section stack">
@@ -855,6 +729,38 @@
         הזן את היתרה הנוכחית בעו״ש כדי לראות את החישוב המדויק
       </div>
 
+      <div id="mcInvestDecisionSection" class="modal-section mc-invest-card stack" style="gap: 10px;">
+        <div class="between" style="gap: 8px; flex-wrap: wrap;">
+          <div class="modal-section-title">📈 החלטת הפקדה להשקעה (לסוף החודש)</div>
+          <label class="mc-invest-deducted-toggle">
+            <input id="mcInvestAlreadyDeductedCheck" type="checkbox" />
+            <span>ההשקעה כבר ירדה מהעו״ש</span>
+          </label>
+        </div>
+
+        <div id="mcInvestAlreadyNote" class="muted hidden" style="font-size: 12px;"></div>
+
+        <div id="mcInvestSliderBody" class="stack" style="gap: 10px;">
+          <div class="mc-invest-readout">
+            <div class="stack" style="gap: 2px;">
+              <span class="mc-stat-label">אחוז השקעה מהכנסות החודש</span>
+              <span id="mcInvestIncomeHint" class="muted" style="font-size: 11.5px;"></span>
+            </div>
+            <div class="mc-invest-values">
+              <strong id="mcInvestPctVal" class="mc-invest-pct-pill num">30%</strong>
+              <strong id="mcInvestAmtVal" class="mc-invest-amt-val num">0 ₪</strong>
+            </div>
+          </div>
+
+          <input id="mcInvestPctSlider" type="range" min="0" max="100" step="1" value="30" class="mc-invest-slider" aria-label="אחוז השקעה מהכנסות החודש" />
+
+          <div id="mcInvestPresetBtns" class="mc-invest-presets"></div>
+
+          <div id="mcInvestFinalBalanceBox" class="mc-invest-final-box"></div>
+          <div id="mcInvestWarnBox" class="mc-warn-box hidden"></div>
+        </div>
+      </div>
+
       <div id="mcCategoriesSection" class="modal-section stack" style="gap: 8px;">
         <div class="between" style="gap: 6px; flex-wrap: wrap;">
           <div>
@@ -935,6 +841,7 @@
   <script src="firebase-config.js" defer></script>
   <script src="charts.js" defer></script>
   <script src="js/core.js" defer></script>
+  <script src="js/gemini.js" defer></script>
   <script src="js/sync.js" defer></script>
   <script src="js/insights.js" defer></script>
   <script src="js/month-close.js" defer></script>

@@ -147,7 +147,7 @@
 
     if (S.currentUser && S.fbDb) {
       var who = S.currentUser.displayName || (S.currentUser.email ? S.currentUser.email.split('@')[0] : '') || 'משתמש מחובר';
-      if (sub) sub.textContent = 'מסונכרן בזמן אמת ב-Firebase (' + who + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
+      if (sub) sub.textContent = 'מסונכרן בזמן אמת ב-Firebase (' + who + ') · כולל סימולטור יעדים ותובנות AI';
       if (refreshBtn) refreshBtn.disabled = false;
       if (chipName) chipName.textContent = who;
       if (chipAvatar) {
@@ -160,7 +160,7 @@
     } else if (S.isBootSyncPending) {
       var cache = getCloudPreviewCache();
       var whoPreview = cache ? (cache.displayName || (cache.email ? cache.email.split('@')[0] : '') || 'Google') : 'Google';
-      if (sub) sub.textContent = 'מתחבר ומסנכרן מול Firebase (' + whoPreview + ') · הסימולטור מבודד ואינו משנה את הדף הראשי';
+      if (sub) sub.textContent = 'מתחבר ומסנכרן מול Firebase (' + whoPreview + ') · כולל סימולטור יעדים ותובנות AI';
       if (refreshBtn) refreshBtn.disabled = true;
       if (chipName) chipName.textContent = whoPreview;
       if (chipAvatar) chipAvatar.textContent = whoPreview.charAt(0).toUpperCase();
@@ -340,12 +340,14 @@
             lastAppliedRemoteSig = remoteSig;
             var refocusInit = A.captureFocusedField();
             S.appPayload = A.ensurePayloadIntegrity(remote);
+            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
             saveCloudPreviewCache(user, S.appPayload, remoteSig);
             if (A.renderAll) A.renderAll();
             A.restoreFocusedField(refocusInit);
             updatedFromCloudOnBoot = true;
           } else {
             // Data matches our instant preview cache — zero DOM re-render needed!
+            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
             saveCloudPreviewCache(user, S.appPayload, remoteSig);
           }
 
@@ -375,6 +377,7 @@
         lastAppliedRemoteSig = remoteSig;
         var refocus = A.captureFocusedField();
         S.appPayload = A.ensurePayloadIntegrity(remote);
+        if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
         saveCloudPreviewCache(user, S.appPayload, remoteSig);
         if (A.renderAll) A.renderAll();
         A.restoreFocusedField(refocus);
@@ -472,6 +475,7 @@
           if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
             S.isCloudHydrated = true;
             S.appPayload = A.ensurePayloadIntegrity(remote);
+            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
             saveCloudPreviewCache(user, S.appPayload, computePayloadSig(remote));
             if (A.renderAll) A.renderAll();
           }
@@ -550,6 +554,7 @@
     S.appPayload = A.createDefaultPayload();
     A.safeLocDel(C.LOCAL_ONLY_KEY);
     A.safeSessDel(C.LOCAL_ONLY_KEY);
+    A.safeLocDel(C.GEMINI_KEY_STORAGE);
     if (S.fbAuth && S.fbAuth.currentUser) {
       S.fbAuth.signOut().then(function () {
         showLockScreen();
@@ -906,6 +911,7 @@
     document.getElementById('cloudModalBtn').addEventListener('click', function () {
       renderAccountProfileInModal();
       if (A.renderPalettePickerInModal) A.renderPalettePickerInModal();
+      if (A.renderGeminiSettingsInModal) A.renderGeminiSettingsInModal();
       var sw = document.getElementById('modalThemeSwitch');
       if (sw && A.getEffectiveTheme) {
         sw.setAttribute('aria-checked', A.getEffectiveTheme() === 'dark' ? 'true' : 'false');
@@ -923,6 +929,8 @@
       if (legacyUrlInput && !legacyUrlInput.value) {
         legacyUrlInput.value = A.safeLocGet('budget_v2_cloud_endpoint') || '';
       }
+      var geminiFb = document.getElementById('geminiTestFeedback');
+      if (geminiFb) geminiFb.classList.add('hidden');
       document.getElementById('cloudModal').classList.remove('hidden');
     });
 
@@ -992,7 +1000,9 @@
           var remote = json && (json.payload || (json.mainData ? json : null));
           if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
             A.pushUndo('main', 'ייבוא מ-Apps Script');
+            var keepAi = S.appPayload && S.appPayload.aiSettings ? A.clone(S.appPayload.aiSettings) : null;
             S.appPayload = A.ensurePayloadIntegrity(remote);
+            if (keepAi && keepAi.apiKey && !S.appPayload.aiSettings.apiKey) S.appPayload.aiSettings = keepAi;
             if (A.renderAll) A.renderAll();
             persistState();
             document.getElementById('cloudModal').classList.add('hidden');
@@ -1009,14 +1019,18 @@
     });
 
     document.getElementById('downloadBackupBtn').addEventListener('click', function () {
-      var blob = new Blob([JSON.stringify(S.appPayload, null, 2)], { type: 'application/json' });
+      var safeExport = A.clone(S.appPayload);
+      if (safeExport && safeExport.aiSettings) {
+        safeExport.aiSettings.apiKey = '';
+      }
+      var blob = new Blob([JSON.stringify(safeExport, null, 2)], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
       a.download = 'budget_backup_' + new Date().toISOString().slice(0, 10) + '.json';
       a.click();
       URL.revokeObjectURL(url);
-      A.showToast('קובץ הגיבוי הורד ✓');
+      A.showToast('קובץ הגיבוי הורד (ללא מפתח API מטעמי אבטחה) ✓');
     });
 
     document.getElementById('uploadJsonBackupInput').addEventListener('change', function (e) {
@@ -1028,7 +1042,11 @@
           var parsed = JSON.parse(reader.result);
           if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
             A.pushUndo('main', 'טעינת גיבוי JSON');
+            var keepAi = S.appPayload && S.appPayload.aiSettings ? A.clone(S.appPayload.aiSettings) : null;
             S.appPayload = A.ensurePayloadIntegrity(parsed);
+            if (keepAi && keepAi.apiKey && !S.appPayload.aiSettings.apiKey) {
+              S.appPayload.aiSettings = keepAi;
+            }
             if (A.renderAll) A.renderAll();
             persistState();
             document.getElementById('cloudModal').classList.add('hidden');

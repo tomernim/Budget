@@ -638,7 +638,7 @@
     if (titleEl) {
       titleEl.textContent = isMain
         ? 'ניהול תקציב כי אני אחראי ותותח'
-        : 'סימולטור "מה אם?" · תרחישים והשקעות';
+        : 'סימולטור יעדים AI · תכנון חיסכון חכם';
     }
     document.getElementById('panel-main').classList.toggle('hidden', !isMain);
     document.getElementById('panel-simulator').classList.toggle('hidden', isMain);
@@ -1273,7 +1273,8 @@
     }
 
     function triggerAddRowForActiveTab() {
-      var targetBtn = document.getElementById(S.activeTab === 'simulator' ? 'addSimRowBtn' : 'addMainRowBtn');
+      if (S.activeTab !== 'main') switchTab('main');
+      var targetBtn = document.getElementById('addMainRowBtn');
       if (targetBtn) targetBtn.click();
     }
 
@@ -1521,12 +1522,12 @@
     document.getElementById('mainMobileList').addEventListener('keydown', A.handleTableKeydown);
 
     // Delegate module handlers
+    if (A.setupGeminiHandlers) A.setupGeminiHandlers();
     if (A.setupSyncAndSettingsHandlers) A.setupSyncAndSettingsHandlers();
     if (A.setupMonthCloseHandlers) A.setupMonthCloseHandlers();
     if (A.setupInsightsHandlers) A.setupInsightsHandlers();
     if (A.setupLoanScopeHandlers) {
       A.setupLoanScopeHandlers('main');
-      A.setupLoanScopeHandlers('simulator');
     }
     if (A.setupGeneralNotesHandlers) A.setupGeneralNotesHandlers();
     if (A.setupSimulatorHandlers) A.setupSimulatorHandlers();

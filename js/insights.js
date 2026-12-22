@@ -2,7 +2,39 @@
   'use strict';
 
   var A = window.BudgetApp;
+  var C = A.CONSTANTS;
   var S = A.state;
+
+  // ==================== RUNTIME AI INSIGHTS STATE ====================
+  var aiInsightsState = {
+    loading: false,
+    error: ''
+  };
+
+  var INSIGHTS_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      headline: { type: 'STRING', description: 'One concise, personalized Hebrew executive summary of the user financial state right now' },
+      statusLabel: { type: 'STRING', description: 'Short Hebrew status badge (2-4 words, e.g. במצב חזק, דורש תשומת לב, במגמת שיפור)' },
+      statusTone: { type: 'STRING', enum: ['good', 'warn', 'bad', 'info'] },
+      cards: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            icon: { type: 'STRING', description: 'Single relevant emoji' },
+            title: { type: 'STRING', description: 'Crisp Hebrew card title (3-6 words)' },
+            badge: { type: 'STRING', description: 'Short metric pill with real number or month (e.g. +450 ₪/ח׳, אוגוסט, 38% מהמזון)' },
+            tone: { type: 'STRING', enum: ['good', 'warn', 'bad', 'info'] },
+            body: { type: 'STRING', description: '1-2 concise Hebrew sentences citing exact numbers, months, notes, categories, or loans from the user data' },
+            actionTip: { type: 'STRING', description: 'One concrete actionable tip in Hebrew for this week or month' }
+          },
+          required: ['icon', 'title', 'badge', 'tone', 'body', 'actionTip']
+        }
+      }
+    },
+    required: ['headline', 'statusLabel', 'statusTone', 'cards']
+  };
 
   // ==================== HELPERS ====================
   function formatMonths(val) {
@@ -12,48 +44,46 @@
     return rounded % 1 === 0 ? String(rounded) : rounded.toFixed(1);
   }
 
-  function normalizeItemLabel(raw) {
-    return String(raw || '')
-      .trim()
-      .replace(/[0-9₪.,\-–—:()]+$/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
+  function formatAiTimestamp(iso) {
+    if (!iso) return '';
+    try {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      var now = new Date();
+      var sameDay = d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      var t = d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+      if (sameDay) return 'היום ב-' + t;
+      return d.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' }) + ' ב-' + t;
+    } catch (e) {
+      return '';
+    }
   }
 
-  function monthsToTarget(startVal, monthlyContrib, annualReturnPct, targetVal) {
-    if (startVal >= targetVal) return 0;
-    if (monthlyContrib <= 0 && annualReturnPct <= 0) return null;
-    var monthlyRate = Math.pow(1 + (Number(annualReturnPct) || 0) / 100, 1 / 12) - 1;
-    var val = Math.max(0, startVal);
-    for (var m = 1; m <= 600; m++) {
-      val = (val + monthlyContrib) * (1 + monthlyRate);
-      if (val >= targetVal) return m;
+  function getCachedAiInsights() {
+    if (S.appPayload && S.appPayload.aiInsightsCache && S.appPayload.aiInsightsCache.data) {
+      return S.appPayload.aiInsightsCache;
     }
+    try {
+      var raw = A.safeLocGet(C.AI_INSIGHTS_CACHE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.data && Array.isArray(parsed.data.cards)) return parsed;
+      }
+    } catch (e) {}
     return null;
   }
 
-  function futureValueAfterMonths(monthlyContrib, annualReturnPct, months) {
-    var monthlyRate = Math.pow(1 + (Number(annualReturnPct) || 0) / 100, 1 / 12) - 1;
-    var val = 0;
-    for (var m = 0; m < months; m++) {
-      val = (val + monthlyContrib) * (1 + monthlyRate);
-    }
-    return Math.round(val);
+  function saveCachedAiInsights(entry) {
+    A.ensurePayloadIntegrity(S.appPayload);
+    S.appPayload.aiInsightsCache = entry;
+    try {
+      A.safeLocSet(C.AI_INSIGHTS_CACHE_KEY, JSON.stringify(entry));
+    } catch (e) {}
+    if (A.persistState) A.persistState();
   }
 
-  function formatDurationHebrew(months) {
-    if (months == null) return '—';
-    if (months <= 0) return 'הושג';
-    if (months < 12) return months === 1 ? 'חודש אחד' : (months + ' חודשים');
-    var yrs = Math.floor(months / 12);
-    var rem = months % 12;
-    var yrTxt = yrs === 1 ? 'שנה' : (yrs === 2 ? 'שנתיים' : (yrs + ' שנים'));
-    if (rem === 0) return yrTxt;
-    return yrTxt + ' ו-' + (rem === 1 ? 'חודש' : (rem + ' חודשים'));
-  }
-
-  // ==================== INSIGHTS COMPUTATION ENGINE ====================
-  function computeAllInsights(fullData, viewData, currentMonthIdx, safetyCushion) {
+  // ==================== CORE DETERMINISTIC MATH ENGINE ====================
+  function computeCoreInsights(fullData, viewData, currentMonthIdx, safetyCushion) {
     var allRows = (fullData && fullData.rows) || [];
     var viewRows = (viewData && viewData.rows) || [];
     var cushion = Math.max(0, Number(safetyCushion) || 0);
@@ -79,9 +109,7 @@
       ? Math.round((Number(viewData.totalIncome) || 0) / viewRows.length)
       : 0;
 
-    // ---------------------------------------------------------
-    // 0. חודשי ביטחון (Clear, plain-Hebrew Runway)
-    // ---------------------------------------------------------
+    // 1. חודשי ביטחון (Runway)
     var hasCurRow = currentMonthIdx >= 0 && allRows[currentMonthIdx];
     var refBalance = hasCurRow ? allRows[currentMonthIdx].endBalance : (Number(viewData.endBalance) || 0);
     var refBalanceMonth = hasCurRow ? (allRows[currentMonthIdx].month || 'החודש') : 'סוף התקופה';
@@ -105,9 +133,7 @@
       cushion: cushion
     };
 
-    // ---------------------------------------------------------
-    // 1. Safe-to-Spend ("כמה מותר לי להוציא עכשיו?")
-    // ---------------------------------------------------------
+    // 2. Safe-to-Spend ("כמה מותר לי להוציא עכשיו?")
     var minFutureRow = futureRows.length ? futureRows[0] : null;
     futureRows.forEach(function (r) {
       if (!minFutureRow || r.endBalance < minFutureRow.endBalance) minFutureRow = r;
@@ -122,9 +148,7 @@
       cushion: cushion
     };
 
-    // ---------------------------------------------------------
-    // 2. Stress Month ("חודש הלחץ" + המלצת פתרון)
-    // ---------------------------------------------------------
+    // 3. Stress Month ("חודש הלחץ הקרוב" + 1-click adjust)
     var stressRow = null;
     futureRows.forEach(function (r) {
       if (!stressRow) {
@@ -167,7 +191,6 @@
         var needed = stressRow.endBalance < cushion
           ? Math.max(cushion - stressRow.endBalance, stressRow.net < 0 ? Math.abs(stressRow.net) : 0)
           : Math.abs(stressRow.net);
-        var maxFreed = stressRow.invest;
         var targetInvest = Math.max(0, stressRow.invest - needed);
         var rawTargetPct = Math.floor(((targetInvest / stressRow.income) * 100) / 5) * 5;
         var suggestedPct = Math.max(0, Math.min(stressRow.investPct - 5, rawTargetPct));
@@ -181,7 +204,7 @@
               fromPct: stressRow.investPct,
               toPct: suggestedPct,
               freed: freed,
-              coversFully: freed >= needed && maxFreed > 0
+              coversFully: freed >= needed
             };
           }
         }
@@ -194,286 +217,8 @@
       suggestion: stressSuggestion
     };
 
-    // ---------------------------------------------------------
-    // 3. Lifestyle Creep (זחילת הוצאות שוטפות)
-    // ---------------------------------------------------------
-    var creepSourceRows = actualRows.length >= 2 ? actualRows : allRows;
-    var creepIsActual = actualRows.length >= 2;
-    var creep = { hasData: false };
-    if (creepSourceRows.length >= 2) {
-      var win = Math.min(3, Math.floor(creepSourceRows.length / 2));
-      var recentSlice = creepSourceRows.slice(creepSourceRows.length - win);
-      var earlierSlice = creepSourceRows.slice(Math.max(0, creepSourceRows.length - win * 2), creepSourceRows.length - win);
-      var sumRec = 0, sumEar = 0;
-      recentSlice.forEach(function (r) { sumRec += Number(r.ongoing) || 0; });
-      earlierSlice.forEach(function (r) { sumEar += Number(r.ongoing) || 0; });
-      var recAvg = Math.round(sumRec / recentSlice.length);
-      var earAvg = Math.round(sumEar / earlierSlice.length);
-      var delta = recAvg - earAvg;
-      var pct = earAvg > 0 ? Math.round((delta / earAvg) * 100) : 0;
-      creep = {
-        hasData: true,
-        isActual: creepIsActual,
-        windowSize: win,
-        earlyAvg: earAvg,
-        recentAvg: recAvg,
-        delta: delta,
-        pct: pct
-      };
-    }
-
-    // ---------------------------------------------------------
-    // 4. Credit Card vs Debit Split (מתוך סגירת חודש)
-    // ---------------------------------------------------------
-    var ccClosed = allRows.filter(function (r) {
-      return r.bankCloseMeta && typeof r.bankCloseMeta === 'object' &&
-        (Number(r.bankCloseMeta.pendingCc) > 0 || Number(r.bankCloseMeta.actualTotalExpenses) > 0);
-    });
-    var ccSplit = { hasData: false };
-    if (ccClosed.length > 0) {
-      var totalCc = 0, totalDebit = 0;
-      var perMonth = ccClosed.map(function (r) {
-        var meta = r.bankCloseMeta;
-        var cc = Math.max(0, Number(meta.pendingCc) || 0);
-        var tot = Number(meta.actualTotalExpenses);
-        if (!isFinite(tot) || tot <= 0) tot = (Number(r.ongoing) || 0) + (Number(r.special) || 0);
-        var deb = Math.max(0, tot - cc);
-        totalCc += cc;
-        totalDebit += deb;
-        return { row: r, cc: cc, debit: deb, total: cc + deb };
-      });
-      var grand = totalCc + totalDebit;
-      var ccPct = grand > 0 ? Math.round((totalCc / grand) * 100) : 0;
-      var debPct = grand > 0 ? (100 - ccPct) : 0;
-      var avgCc = Math.round(totalCc / perMonth.length);
-      var avgDebit = Math.round(totalDebit / perMonth.length);
-
-      var debitSpikeRow = null;
-      var debitSpikePct = 0;
-      if (perMonth.length >= 2) {
-        var latest = perMonth[perMonth.length - 1];
-        var priorSum = 0;
-        for (var p = 0; p < perMonth.length - 1; p++) priorSum += perMonth[p].debit;
-        var priorAvg = priorSum / (perMonth.length - 1);
-        if (priorAvg > 0 && latest.debit >= priorAvg * 1.25 && (latest.debit - priorAvg) >= 250) {
-          debitSpikeRow = latest;
-          debitSpikePct = Math.round(((latest.debit - priorAvg) / priorAvg) * 100);
-        }
-      } else if (perMonth.length === 1 && perMonth[0].total > 0 && debPct >= 45 && perMonth[0].debit >= 500) {
-        debitSpikeRow = perMonth[0];
-      }
-
-      ccSplit = {
-        hasData: grand > 0,
-        count: perMonth.length,
-        ccPct: ccPct,
-        debPct: debPct,
-        avgCc: avgCc,
-        avgDebit: avgDebit,
-        debitSpikeRow: debitSpikeRow,
-        debitSpikePct: debitSpikePct
-      };
-    }
-
-    // ---------------------------------------------------------
-    // 5. Silent Leak (דליפה שקטה מפערים ידניים)
-    // ---------------------------------------------------------
-    var negGapRows = [];
-    var posGapRows = [];
-    var totalLeak = 0;
-    var totalSurplusGap = 0;
-    allRows.forEach(function (r) {
-      if (!r.isManualEndBalance || !r.manualGap) return;
-      if (r.manualGap < 0) {
-        negGapRows.push(r);
-        totalLeak += Math.abs(r.manualGap);
-      } else if (r.manualGap > 0) {
-        posGapRows.push(r);
-        totalSurplusGap += r.manualGap;
-      }
-    });
-    var avgLeak = negGapRows.length ? Math.round(totalLeak / negGapRows.length) : 0;
-    var silentLeak = {
-      negCount: negGapRows.length,
-      posCount: posGapRows.length,
-      totalLeak: totalLeak,
-      totalSurplusGap: totalSurplusGap,
-      avgLeak: avgLeak,
-      annualizedLeak: avgLeak * 12,
-      negRows: negGapRows
-    };
-
-    // ---------------------------------------------------------
-    // 6. Top Special Expenses & Secondary Income (תתי-פריטים)
-    // ---------------------------------------------------------
-    var specMap = {};
-    var specItemCount = 0;
-    viewRows.forEach(function (r) {
-      var items = r.specialItems || [];
-      if (items.length > 0) {
-        items.forEach(function (it) {
-          var amt = Math.max(0, Number(it && it.amount) || 0);
-          if (amt <= 0) return;
-          var lbl = normalizeItemLabel(it.label) || 'פריט ללא שם';
-          specMap[lbl] = (specMap[lbl] || 0) + amt;
-          specItemCount++;
-        });
-      } else if (r.special > 0 && r.specialComment && r.specialComment.trim().length <= 28) {
-        var cLbl = normalizeItemLabel(r.specialComment);
-        if (cLbl) {
-          specMap[cLbl] = (specMap[cLbl] || 0) + r.special;
-          specItemCount++;
-        }
-      }
-    });
-    var topSpecials = Object.keys(specMap).map(function (k) {
-      return {
-        label: k,
-        amount: Math.round(specMap[k]),
-        pct: viewData.totalSpecial > 0 ? Math.round((specMap[k] / viewData.totalSpecial) * 100) : 0
-      };
-    }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, 3);
-
-    var incMap = {};
-    viewRows.forEach(function (r) {
-      var items = r.incomeItems || [];
-      items.forEach(function (it) {
-        var amt = Math.max(0, Number(it && it.amount) || 0);
-        if (amt <= 0) return;
-        var lbl = normalizeItemLabel(it.label) || 'הכנסה';
-        incMap[lbl] = (incMap[lbl] || 0) + amt;
-      });
-    });
-    var incSources = Object.keys(incMap).map(function (k) {
-      return { label: k, amount: Math.round(incMap[k]) };
-    }).sort(function (a, b) { return b.amount - a.amount; });
-    var sideIncomeTotal = 0;
-    var sideIncomePct = 0;
-    if (incSources.length >= 2) {
-      for (var si = 1; si < incSources.length; si++) sideIncomeTotal += incSources[si].amount;
-      var totalItemizedInc = incSources[0].amount + sideIncomeTotal;
-      sideIncomePct = totalItemizedInc > 0 ? Math.round((sideIncomeTotal / totalItemizedInc) * 100) : 0;
-    }
-
-    var itemBreakdown = {
-      topSpecials: topSpecials,
-      specItemCount: specItemCount,
-      primaryIncome: incSources[0] || null,
-      sideIncomeTotal: sideIncomeTotal,
-      sideIncomePct: sideIncomePct,
-      hasSideIncome: incSources.length >= 2 && sideIncomeTotal > 0
-    };
-
-    // ---------------------------------------------------------
-    // 7. Loan Exposure & Overdue Collection Reminder
-    // ---------------------------------------------------------
-    var loans = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Loans) || [];
-    var rowIdxById = {};
-    allRows.forEach(function (r) { if (r.id) rowIdxById[r.id] = r.origIdx; });
-    var openLent = 0, openBorrowed = 0;
-    var overdueLoans = [];
-    loans.forEach(function (loan, loanIdx) {
-      if (loan.repaid) return;
-      var amt = Math.max(0, Number(loan.amount) || 0);
-      if (amt <= 0) return;
-      if (loan.direction === 'borrowed') {
-        openBorrowed += amt;
-        return;
-      }
-      openLent += amt;
-      if (currentMonthIdx >= 0 && loan.returnMonthId) {
-        var sched = A.getLoanInstallmentSchedule(loan, S.appPayload.mainData.v2Rows);
-        var lastPart = sched.parts.length ? sched.parts[sched.parts.length - 1] : null;
-        var lastIdx = lastPart && rowIdxById[lastPart.rowId] != null
-          ? rowIdxById[lastPart.rowId]
-          : (rowIdxById[loan.returnMonthId] != null ? rowIdxById[loan.returnMonthId] : -1);
-        if (lastIdx >= 0 && lastIdx < currentMonthIdx) {
-          overdueLoans.push({
-            loanIdx: loanIdx,
-            name: (loan.note && loan.note.trim()) ? loan.note.trim() : 'הלוואה ללא שם',
-            amount: amt,
-            dueMonth: (lastPart && lastPart.month) || (allRows[lastIdx] && allRows[lastIdx].month) || ''
-          });
-        }
-      }
-    });
-    var liquidDenom = Math.max(0, refBalance) + openLent;
-    var exposurePct = liquidDenom > 0 ? Math.round((openLent / liquidDenom) * 100) : 0;
-    var loanInsights = {
-      openLent: openLent,
-      openBorrowed: openBorrowed,
-      netLoans: openLent - openBorrowed,
-      exposurePct: exposurePct,
-      overdueLoans: overdueLoans
-    };
-
-    // ---------------------------------------------------------
-    // 8. Next Milestone & +5% Investment Boost
-    // ---------------------------------------------------------
-    var simReturn = Number(S.appPayload && S.appPayload.simulatorData && S.appPayload.simulatorData.annualReturn);
-    if (!isFinite(simReturn) || simReturn < 0) simReturn = 7;
-    var avgMonthlyInvest = viewRows.length > 0
-      ? Math.round((Number(viewData.totalInvest) || 0) / viewRows.length)
-      : 0;
-    var currentInvested = Math.max(0, Number(fullData.totalInvest) || 0);
-    var milestones = [10000, 25000, 50000, 75000, 100000, 150000, 200000, 250000, 350000, 500000, 750000, 1000000];
-    var nextTarget = milestones[milestones.length - 1];
-    for (var mi = 0; mi < milestones.length; mi++) {
-      if (milestones[mi] > currentInvested + 2000) {
-        nextTarget = milestones[mi];
-        break;
-      }
-    }
-    var boostAdd = avgIncome > 0 ? Math.max(100, Math.round(avgIncome * 0.05)) : 300;
-    var baseMonths = monthsToTarget(currentInvested, avgMonthlyInvest, simReturn, nextTarget);
-    var boostedMonths = monthsToTarget(currentInvested, avgMonthlyInvest + boostAdd, simReturn, nextTarget);
-    var monthsSaved = (baseMonths != null && boostedMonths != null) ? Math.max(0, baseMonths - boostedMonths) : 0;
-    var extraIn5Y = futureValueAfterMonths(boostAdd, simReturn, 60);
-
-    var milestone = {
-      hasData: avgMonthlyInvest > 0 || avgIncome > 0,
-      currentInvested: currentInvested,
-      avgMonthlyInvest: avgMonthlyInvest,
-      simReturn: simReturn,
-      nextTarget: nextTarget,
-      baseMonths: baseMonths,
-      boostAdd: boostAdd,
-      boostedMonths: boostedMonths,
-      monthsSaved: monthsSaved,
-      extraIn5Y: extraIn5Y
-    };
-
-    // ---------------------------------------------------------
-    // 9. Unscheduled Items Stress Test (מבחן עמידות לפריטים ללא תאריך)
-    // ---------------------------------------------------------
-    var gnItems = (S.appPayload && S.appPayload.generalNotes && S.appPayload.generalNotes.items) || [];
-    var gnInc = 0, gnExp = 0, gnIncCnt = 0, gnExpCnt = 0;
-    gnItems.forEach(function (it) {
-      var amt = Math.max(0, Math.round(Number(it && it.amount) || 0));
-      if (amt <= 0) return;
-      if (it.kind === 'income') { gnInc += amt; gnIncCnt++; }
-      else if (it.kind === 'expense') { gnExp += amt; gnExpCnt++; }
-    });
-    var gnNetAfter = Math.round(minFutureBal + gnInc - gnExp);
-    var gnWorstAfter = Math.round(minFutureBal - gnExp);
-    var unscheduledTest = {
-      hasData: gnExpCnt > 0 || gnIncCnt > 0,
-      pendingInc: gnInc,
-      pendingExp: gnExp,
-      incCount: gnIncCnt,
-      expCount: gnExpCnt,
-      netAfter: gnNetAfter,
-      worstAfter: gnWorstAfter,
-      cushion: cushion,
-      netBreaksCushion: gnNetAfter < cushion,
-      worstBreaksCushion: gnWorstAfter < cushion,
-      worstNegative: gnWorstAfter < 0
-    };
-
-    // ---------------------------------------------------------
-    // 10. Spending Categories Analytics (פילוח קטגוריות מסגירת חודש)
-    // ---------------------------------------------------------
-    var spendCats = (A.CONSTANTS && A.CONSTANTS.SPEND_CATEGORIES) || [];
+    // 4. Spending Categories Visual Analytics (from Month Close)
+    var spendCats = (C && C.SPEND_CATEGORIES) || [];
     var catMonths = [];
     allRows.forEach(function (r) {
       var bd = A.getRowCategoryBreakdown ? A.getRowCategoryBreakdown(r) : null;
@@ -489,7 +234,7 @@
       });
     });
 
-    var categoryAnalytics = { hasData: false, months: [], byKey: {}, ranked: [], insights: [], hasAlert: false };
+    var categoryAnalytics = { hasData: false, months: [], byKey: {}, ranked: [] };
     if (catMonths.length > 0 && spendCats.length > 0) {
       var totalCatBase = 0;
       catMonths.forEach(function (m) { totalCatBase += m.bd.baseAmount; });
@@ -497,10 +242,7 @@
 
       var byKey = {};
       spendCats.forEach(function (cat) {
-        var totalAmt = 0;
-        var sumPct = 0;
-        var minPct = Infinity;
-        var maxPct = -Infinity;
+        var totalAmt = 0, sumPct = 0, minPct = Infinity, maxPct = -Infinity;
         catMonths.forEach(function (m) {
           var p = m.bd.pcts[cat.key] || 0;
           var a = m.bd.amounts[cat.key] || 0;
@@ -531,216 +273,8 @@
           if (b.weightedPct !== a.weightedPct) return b.weightedPct - a.weightedPct;
           return b.totalAmt - a.totalAmt;
         });
-
       var namedRanked = ranked.filter(function (x) { return !x.cat.auto && x.weightedPct > 0; });
-      var topOverall = ranked[0] || null;
-      var topNamed = namedRanked[0] || topOverall;
-      var discretionaryRanked = namedRanked.filter(function (x) { return !!x.cat.discretionary && x.avgAmt >= 120; });
-      var topActionable = discretionaryRanked[0] || topNamed;
 
-      var smartItems = [];
-      var hasAlert = false;
-
-      // Insight A: Over-budget attribution & latest month spikes/improvements (2+ months)
-      var latestM = catMonths[catMonths.length - 1];
-      var biggestSpike = null;
-      var biggestDrop = null;
-      if (catMonths.length >= 2) {
-        var priorCount = catMonths.length - 1;
-        spendCats.forEach(function (cat) {
-          var priorPctSum = 0;
-          var priorAmtSum = 0;
-          for (var pi = 0; pi < priorCount; pi++) {
-            priorPctSum += catMonths[pi].bd.pcts[cat.key] || 0;
-            priorAmtSum += catMonths[pi].bd.amounts[cat.key] || 0;
-          }
-          var priorPctAvg = A.roundPct1(priorPctSum / priorCount);
-          var priorAmtAvg = Math.round(priorAmtSum / priorCount);
-          var curPct = latestM.bd.pcts[cat.key] || 0;
-          var curAmt = latestM.bd.amounts[cat.key] || 0;
-          var pctDiff = A.roundPct1(curPct - priorPctAvg);
-          var amtDiff = curAmt - priorAmtAvg;
-
-          if (pctDiff >= 5 && (amtDiff >= 120 || pctDiff >= 7)) {
-            if (!biggestSpike || pctDiff > biggestSpike.pctDiff) {
-              biggestSpike = { cat: cat, priorPct: priorPctAvg, curPct: curPct, pctDiff: pctDiff, amtDiff: amtDiff };
-            }
-          }
-          if (!cat.auto && pctDiff <= -4 && (Math.abs(amtDiff) >= 100 || pctDiff <= -6)) {
-            if (!biggestDrop || pctDiff < biggestDrop.pctDiff) {
-              biggestDrop = { cat: cat, priorPct: priorPctAvg, curPct: curPct, pctDiff: pctDiff, amtDiff: amtDiff };
-            }
-          }
-        });
-      }
-
-      // Over-budget attribution connecting Month Close delta directly to top spiking category
-      if (latestM.ongoingDelta >= 150 && biggestSpike && biggestSpike.amtDiff >= 100) {
-        hasAlert = true;
-        smartItems.push({
-          priority: 0,
-          tone: 'warn',
-          icon: '🎯',
-          title: 'למה הייתה חריגה ב' + latestM.month + '?',
-          html: 'חרגת מהתכנון ב-<strong class="num">' + A.fmt(latestM.ongoingDelta) + '</strong> — והקפיצה המרכזית הייתה ב<strong>' + biggestSpike.cat.icon + ' ' + A.esc(biggestSpike.cat.label) + '</strong> (<span class="num">' + A.formatPct(biggestSpike.priorPct) + ' ← ' + A.formatPct(biggestSpike.curPct) + '</span>, <strong class="num">+' + A.fmt(biggestSpike.amtDiff) + '</strong> מעל הממוצע שלך).'
-        });
-      } else if (biggestSpike) {
-        hasAlert = true;
-        smartItems.push({
-          priority: 1,
-          tone: 'warn',
-          icon: '📈',
-          title: 'קפיצה ב' + latestM.month,
-          html: '<strong>' + biggestSpike.cat.icon + ' ' + A.esc(biggestSpike.cat.label) + '</strong> קפץ מ-<span class="num">' + A.formatPct(biggestSpike.priorPct) + '</span> ל-<strong class="num">' + A.formatPct(biggestSpike.curPct) + '</strong>' + (biggestSpike.amtDiff > 0 ? (' (<strong class="num">+' + A.fmt(biggestSpike.amtDiff) + '</strong> מעל הממוצע שלך)') : '') + '.'
-        });
-      }
-
-      // 3-month consecutive rising streak detection
-      var streakCat = null;
-      if (catMonths.length >= 3) {
-        var m3a = catMonths[catMonths.length - 3];
-        var m3b = catMonths[catMonths.length - 2];
-        var m3c = catMonths[catMonths.length - 1];
-        spendCats.forEach(function (cat) {
-          if (cat.auto) return;
-          var p1 = m3a.bd.pcts[cat.key] || 0;
-          var p2 = m3b.bd.pcts[cat.key] || 0;
-          var p3 = m3c.bd.pcts[cat.key] || 0;
-          if (p1 < p2 && p2 < p3 && (p3 - p1) >= 5) {
-            if (!streakCat || (p3 - p1) > streakCat.rise) {
-              streakCat = { cat: cat, p1: p1, p2: p2, p3: p3, rise: A.roundPct1(p3 - p1) };
-            }
-          }
-        });
-      }
-      if (streakCat) {
-        hasAlert = true;
-        smartItems.push({
-          priority: 1,
-          tone: 'warn',
-          icon: '🔺',
-          title: 'עלייה 3 חודשים ברציפות',
-          html: '<strong>' + streakCat.cat.icon + ' ' + A.esc(streakCat.cat.label) + '</strong> מטפס בעקביות: <strong class="num">' + A.formatPct(streakCat.p1) + ' ← ' + A.formatPct(streakCat.p2) + ' ← ' + A.formatPct(streakCat.p3) + '</strong>.'
-        });
-      }
-
-      // Insight B: Food vs Casual Food balance ratio (specifically tailored to user's 2 food categories!)
-      var foodStat = byKey.food;
-      var casualStat = byKey.casualFood;
-      if (foodStat && casualStat && (foodStat.weightedPct > 0 || casualStat.weightedPct > 0)) {
-        var totalFoodPct = A.roundPct1(foodStat.weightedPct + casualStat.weightedPct);
-        var totalFoodAmt = foodStat.avgAmt + casualStat.avgAmt;
-        var casualShare = totalFoodPct > 0 ? Math.round((casualStat.weightedPct / totalFoodPct) * 100) : 0;
-        if (casualStat.weightedPct > foodStat.weightedPct && casualStat.weightedPct >= 10) {
-          hasAlert = true;
-          var shiftSave = Math.round(casualStat.avgAmt * 0.25);
-          smartItems.push({
-            priority: 1,
-            tone: 'warn',
-            icon: '🍔',
-            title: 'אוכל מזדמן עוקף את האוכל הרגיל',
-            html: '<strong class="num">' + casualShare + '%</strong> מתקציב המזון הולך למזדמן (<span class="num">' + A.fmt(casualStat.avgAmt) + '/ח׳</span> מול <span class="num">' + A.fmt(foodStat.avgAmt) + '/ח׳</span> באוכל רגיל · יחד <span class="num">' + A.formatPct(totalFoodPct) + '</span>).' + (shiftSave >= 80 ? (' העברת חלק לבישול/סופר יכולה לחסוך כ-<strong class="num">' + A.fmt(shiftSave) + '/ח׳</strong>.') : '')
-          });
-        } else if (casualShare >= 35 && casualStat.weightedPct >= 8) {
-          smartItems.push({
-            priority: 3,
-            tone: 'info',
-            icon: '🍽️',
-            title: 'איזון אוכל (' + A.formatPct(totalFoodPct) + ' מההוצאות)',
-            html: 'סך המזון הוא <strong class="num">' + A.fmt(totalFoodAmt) + '/ח׳</strong>: <span class="num">' + casualShare + '%</span> אוכל מזדמן (' + A.fmt(casualStat.avgAmt) + ') ו-<span class="num">' + (100 - casualShare) + '%</span> אוכל רגיל (' + A.fmt(foodStat.avgAmt) + ').'
-          });
-        } else if (foodStat.weightedPct > 0) {
-          smartItems.push({
-            priority: 4,
-            tone: 'good',
-            icon: '🥗',
-            title: 'שליטה מעולה באוכל מזדמן',
-            html: 'רק <strong class="num">' + casualShare + '%</strong> מתקציב המזון הולך למזדמן (<span class="num">' + A.fmt(casualStat.avgAmt) + '/ח׳</span>) לעומת <span class="num">' + A.fmt(foodStat.avgAmt) + '/ח׳</span> באוכל רגיל.'
-          });
-        }
-      }
-
-      // Insight C: Top controllable spend + 20% compound investment effect
-      if (topActionable && topActionable.avgAmt >= 100) {
-        var cut20 = Math.round(topActionable.avgAmt * 0.20);
-        var cut20In5Y = futureValueAfterMonths(cut20, simReturn, 60);
-        smartItems.push({
-          priority: 2,
-          tone: 'info',
-          icon: '🔥',
-          title: 'פוטנציאל חיסכון ב' + topActionable.cat.label,
-          html: '<strong>' + topActionable.cat.icon + ' ' + A.esc(topActionable.cat.label) + '</strong> היא ההוצאה המובילה שלך (<span class="num">' + A.formatPct(topActionable.weightedPct) + ' · ' + A.fmt(topActionable.annualAmt) + '/שנה</span>). קיצוץ של 20% (<span class="num">' + A.fmt(cut20) + '/ח׳</span>) והשקעה ב-' + simReturn + '% שווים <strong class="num" style="color:var(--net-pos);">+' + A.fmt(cut20In5Y) + ' תוך 5 שנים</strong>.'
-        });
-      }
-
-      // Insight D: Discretionary / Lifestyle Fun Index (casualFood + culture + shopping)
-      var discPct = A.roundPct1(
-        ((byKey.casualFood && byKey.casualFood.weightedPct) || 0) +
-        ((byKey.culture && byKey.culture.weightedPct) || 0) +
-        ((byKey.shopping && byKey.shopping.weightedPct) || 0)
-      );
-      var discAmt = ((byKey.casualFood && byKey.casualFood.avgAmt) || 0) +
-        ((byKey.culture && byKey.culture.avgAmt) || 0) +
-        ((byKey.shopping && byKey.shopping.avgAmt) || 0);
-      if (discPct > 0) {
-        if (discPct >= 50) {
-          hasAlert = true;
-          smartItems.push({
-            priority: 2,
-            tone: 'warn',
-            icon: '🛍️',
-            title: 'הוצאות פנאי ושופינג גבוהות',
-            html: 'אוכל מזדמן + תרבות + קניות תופסים יחד <strong class="num">' + A.formatPct(discPct) + '</strong> (<strong class="num">' + A.fmt(discAmt) + '/ח׳</strong> · <span class="num">' + A.fmt(discAmt * 12) + '/שנה</span>) — יותר מחצי מההוצאות.'
-          });
-        } else {
-          smartItems.push({
-            priority: 4,
-            tone: 'good',
-            icon: '🎭',
-            title: 'יחס פנאי ושופינג מאוזן',
-            html: 'אוכל מזדמן + תרבות + קניות מהווים יחד <strong class="num">' + A.formatPct(discPct) + '</strong> (<span class="num">' + A.fmt(discAmt) + '/ח׳</span>) מול <span class="num">' + A.formatPct(Math.max(0, 100 - discPct)) + '</span> לצרכים בסיסיים וכללי.'
-          });
-        }
-      }
-
-      // Insight E: Unassigned "כל השאר" gray-zone monitor
-      var otherStat = byKey.other;
-      if (otherStat) {
-        var latestOtherPct = latestM.bd.pcts.other || 0;
-        if (otherStat.weightedPct >= 25 || latestOtherPct >= 30) {
-          hasAlert = true;
-          smartItems.push({
-            priority: 2,
-            tone: 'warn',
-            icon: '✨',
-            title: 'שטח אפור ב"כל השאר"',
-            html: '<strong class="num">' + A.formatPct(otherStat.weightedPct) + '</strong> (<span class="num">' + A.fmt(otherStat.avgAmt) + '/ח׳</span>) לא שויכו לקטגוריה מוגדרת — שווה לבדוק מה מתחבא שם (מנויים, הוראות קבע, תחבורה וכו׳).'
-          });
-        } else if (otherStat.weightedPct <= 15) {
-          smartItems.push({
-            priority: 5,
-            tone: 'good',
-            icon: '✅',
-            title: 'מעקב קטגוריות חד ומדויק',
-            html: '<strong class="num">' + A.formatPct(Math.max(0, 100 - otherStat.weightedPct)) + '</strong> מההוצאות שלך משויכות במדויק לקטגוריות (רק <span class="num">' + A.formatPct(otherStat.weightedPct) + '</span> ב"כל השאר").'
-          });
-        }
-      }
-
-      // Insight F: Positive drop celebration
-      if (biggestDrop) {
-        smartItems.push({
-          priority: 3,
-          tone: 'good',
-          icon: '🎉',
-          title: 'שיפור ב' + latestM.month,
-          html: '<strong>' + biggestDrop.cat.icon + ' ' + A.esc(biggestDrop.cat.label) + '</strong> ירד מ-<span class="num">' + A.formatPct(biggestDrop.priorPct) + '</span> ל-<strong class="num">' + A.formatPct(biggestDrop.curPct) + '</strong>' + (biggestDrop.amtDiff < 0 ? (' (חסכת <strong class="num">' + A.fmt(Math.abs(biggestDrop.amtDiff)) + '</strong> מהממוצע)') : '') + '.'
-        });
-      }
-
-      smartItems.sort(function (a, b) { return a.priority - b.priority; });
-
-      // Most volatile & most stable named categories (2+ months)
       var mostVolatile = null;
       var mostStable = null;
       if (catMonths.length >= 2) {
@@ -760,14 +294,9 @@
         avgBase: avgCatBase,
         byKey: byKey,
         ranked: ranked,
-        topOverall: topOverall,
-        topNamed: topNamed,
-        discPct: discPct,
-        discAmt: discAmt,
+        topNamed: namedRanked[0] || ranked[0] || null,
         mostVolatile: mostVolatile,
-        mostStable: mostStable,
-        insights: smartItems.slice(0, 5),
-        hasAlert: hasAlert
+        mostStable: mostStable
       };
     }
 
@@ -775,18 +304,158 @@
       securityMonths: securityMonths,
       safeToSpend: safeToSpend,
       stressMonth: stressMonth,
-      creep: creep,
-      ccSplit: ccSplit,
-      silentLeak: silentLeak,
-      itemBreakdown: itemBreakdown,
-      loanInsights: loanInsights,
-      milestone: milestone,
-      unscheduledTest: unscheduledTest,
       categoryAnalytics: categoryAnalytics
     };
   }
 
+  // ==================== GEMINI AI INSIGHTS FETCH ====================
+  function refreshGeminiInsights() {
+    if (aiInsightsState.loading) return;
+    if (!A.hasGeminiApiKey || !A.hasGeminiApiKey()) {
+      if (A.openGeminiSettingsModal) A.openGeminiSettingsModal();
+      return;
+    }
+
+    var ctxPack = A.buildBudgetAiContext();
+    aiInsightsState.loading = true;
+    aiInsightsState.error = '';
+    if (A.renderMain) A.renderMain();
+
+    var systemPrompt = [
+      'אתה יועץ פיננסי אישי חד, פרקטי ומעודד בעברית עבור אפליקציית ניהול תקציב אישי (בשקלים ₪).',
+      'תפקידך לנתח לעומק את כל הנתונים של המשתמש (חודשים סגורים מול פתוחים, מגמת הוצאות שוטפות, פילוח קטגוריות כמו אוכל מול אוכל מזדמן/תרבות/קניות, יחס אשראי/דביט, הוצאות מיוחדות, הלוואות פתוחות, פריטים ללא תאריך והערות חופשיות) ולהפיק 4 עד 6 תובנות חכמות ומותאמות אישית באמת.',
+      'כללים:',
+      '1. אל תחזור בצורה רובוטית על 3 המדדים שכבר מוצגים מעליך (חודשי ביטחון, פנוי להוצאה, חודש הלחץ) — הבא ערך מוסף עמוק: זיהוי מגמות וזחילת הוצאות, חריגות בקטגוריות, הלוואות פתוחות/באיחור, השפעת פריטים ללא תאריך, הזדמנויות להגדלת השקעה, או תובנות מהערות המשתמש.',
+      '2. כל תובנה חייבת להתבסס על מספרים אמיתיים, שמות חודשים או פרטים ספציפיים מתוך ה-JSON — לעולם אל תמציא נתונים.',
+      '3. שלב בין נקודות לתשומת לב/חיסכון לבין חיזוק חיובי אמיתי על מה שעובד טוב.',
+      '4. כל actionTip צריך להיות פעולה קצרה, ברורה ומעשית בעברית.'
+    ].join('\n');
+
+    var userPrompt = 'נתח את מצב התקציב הבא והפק תובנות חכמות אישיות:\n' + JSON.stringify(ctxPack.context);
+
+    A.callGeminiJson({
+      systemPrompt: systemPrompt,
+      userPrompt: userPrompt,
+      responseSchema: INSIGHTS_SCHEMA,
+      thinkingLevel: 'low',
+      maxOutputTokens: 4096
+    }).then(function (res) {
+      aiInsightsState.loading = false;
+      aiInsightsState.error = '';
+      saveCachedAiInsights({
+        data: res.data,
+        modelUsed: res.modelUsed || A.getGeminiModel(),
+        dataHash: ctxPack.dataHash,
+        updatedAt: new Date().toISOString()
+      });
+      if (A.renderMain) A.renderMain();
+      A.showToast('תובנות Gemini AI עודכנו ✓');
+    }).catch(function (err) {
+      aiInsightsState.loading = false;
+      aiInsightsState.error = (err && err.message) ? err.message : 'שגיאה בקבלת תובנות מ-Gemini';
+      if (A.renderMain) A.renderMain();
+    });
+  }
+
   // ==================== RENDERING ====================
+  function renderAiInsightsSection(currentDataHash) {
+    var hasKey = A.hasGeminiApiKey && A.hasGeminiApiKey();
+    var cached = getCachedAiInsights();
+    var isStale = !!(cached && cached.dataHash && currentDataHash && cached.dataHash !== currentDataHash);
+
+    var headerActionHtml = '';
+    if (!hasKey) {
+      headerActionHtml = '<button type="button" class="btn btn-primary insight-action-btn" data-insight-open-gemini="1">🔑 הגדר מפתח Gemini</button>';
+    } else {
+      headerActionHtml = '<button type="button" class="btn ' + (cached && !isStale ? 'btn-outlined' : 'btn-primary') + ' insight-action-btn" data-insight-run-gemini="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>' +
+        (aiInsightsState.loading ? '✨ מנתח...' : (cached ? '↻ רענן תובנות AI' : '✨ נתח עם Gemini AI')) +
+      '</button>';
+    }
+
+    var metaChips = [];
+    if (cached && cached.updatedAt) {
+      metaChips.push('<span class="note-tag">עודכן ' + A.esc(formatAiTimestamp(cached.updatedAt)) + (cached.modelUsed ? (' · ' + A.esc(cached.modelUsed)) : '') + '</span>');
+    }
+    if (isStale) {
+      metaChips.push('<span class="insight-pill is-warn">התקציב עודכן מאז הניתוח האחרון</span>');
+    }
+
+    var innerHtml = '';
+    if (aiInsightsState.loading) {
+      innerHtml =
+        '<div class="ai-loading-card ai-loading-compact">' +
+          '<div class="ai-spinner" aria-hidden="true"></div>' +
+          '<div class="stack" style="gap:2px;">' +
+            '<strong>Gemini AI סורק את ההוצאות, הקטגוריות, ההלוואות וההערות שלך...</strong>' +
+            '<span class="muted" style="font-size:12px;">מאתר דפוסים והזדמנויות חיסכון מותאמות אישית</span>' +
+          '</div>' +
+        '</div>';
+    } else if (aiInsightsState.error) {
+      innerHtml =
+        '<div class="ai-error-card">' +
+          '<div><strong>⚠️ שגיאה בקבלת תובנות Gemini:</strong> ' + A.esc(aiInsightsState.error) + '</div>' +
+          '<div class="row" style="gap:8px;">' +
+            '<button type="button" class="btn btn-primary insight-action-btn" data-insight-run-gemini="1">↻ נסה שוב</button>' +
+            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-gemini="1">🔑 בדוק מפתח</button>' +
+          '</div>' +
+        '</div>';
+    } else if (!hasKey && !cached) {
+      innerHtml =
+        '<div class="ai-setup-callout">' +
+          '<div class="stack" style="gap:4px;">' +
+            '<strong>✨ הפעל מאמן פיננסי אישי מבוסס Gemini AI</strong>' +
+            '<div class="muted" style="font-size:13px;">חבר פעם אחת מפתח Gemini API (חינמי ב-Google AI Studio, מסתנכרן בחשבון ה-Firebase שלך) כדי לקבל תובנות חכמות ואישיות על מגמות הוצאות, קטגוריות, הלוואות, מיוחדות והערות — וגם להפעיל את סימולטור היעדים החופשי.</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary" data-insight-open-gemini="1">🔑 חבר מפתח Gemini בהגדרות</button>' +
+        '</div>';
+    } else if (!cached) {
+      innerHtml =
+        '<div class="ai-setup-callout">' +
+          '<div class="stack" style="gap:4px;">' +
+            '<strong>✨ Gemini AI מוכן לנתח את התקציב שלך</strong>' +
+            '<div class="muted" style="font-size:13px;">לחץ על "נתח עם Gemini AI" כדי לקבל ניתוח עומק מותאם אישית. התוצאה נשמרת במטמון ומתעדכנת רק כשאתה מבקש לרענן.</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary" data-insight-run-gemini="1">✨ נתח עם Gemini AI</button>' +
+        '</div>';
+    } else {
+      var d = cached.data || {};
+      var stTone = d.statusTone === 'good' ? 'is-good' : (d.statusTone === 'bad' ? 'is-bad' : (d.statusTone === 'warn' ? 'is-warn' : 'is-neutral'));
+      var cards = Array.isArray(d.cards) ? d.cards : [];
+      var cardsHtml = cards.map(function (c) {
+        var toneCls = c.tone === 'good' ? 'is-good' : (c.tone === 'bad' ? 'is-bad' : (c.tone === 'warn' ? 'is-warn' : 'is-neutral'));
+        var isAlert = c.tone === 'bad' || c.tone === 'warn';
+        return '<div class="insight-tile' + (isAlert ? ' is-alert' : '') + '">' +
+          '<div class="insight-tile-top">' +
+            '<span class="insight-tile-title">' + A.esc(c.icon || '✨') + ' ' + A.esc(c.title || '') + '</span>' +
+            (c.badge ? '<span class="insight-pill ' + toneCls + ' num">' + A.esc(c.badge) + '</span>' : '') +
+          '</div>' +
+          '<div class="insight-explain">' + A.esc(c.body || '') + '</div>' +
+          (c.actionTip ? '<div class="insight-tip-box">💡 <strong>מה לעשות:</strong> ' + A.esc(c.actionTip) + '</div>' : '') +
+        '</div>';
+      }).join('');
+
+      innerHtml =
+        (d.headline
+          ? '<div class="ai-insights-headline-bar">' +
+              '<span class="insight-pill ' + stTone + '">' + A.esc(d.statusLabel || 'ניתוח AI') + '</span>' +
+              '<span>' + A.esc(d.headline) + '</span>' +
+            '</div>'
+          : '') +
+        '<div class="insights-extra-grid">' + cardsHtml + '</div>';
+    }
+
+    return '<div class="ai-insights-panel">' +
+      '<div class="ai-insights-panel-head">' +
+        '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
+          '<span class="insight-tile-title">✨ תובנות אישיות של Gemini AI</span>' +
+          metaChips.join('') +
+        '</div>' +
+        headerActionHtml +
+      '</div>' +
+      innerHtml +
+    '</div>';
+  }
+
   function renderMainInsights(fullData, viewData, currentMonthIdx, safetyCushion) {
     var body = document.getElementById('mainInsightsBody');
     var toggleBtn = document.getElementById('toggleMainInsightsBtn');
@@ -798,7 +467,8 @@
     body.classList.toggle('hidden', collapsed);
     toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
 
-    var ins = computeAllInsights(fullData, viewData, currentMonthIdx, safetyCushion);
+    var ins = computeCoreInsights(fullData, viewData, currentMonthIdx, safetyCushion);
+    var ctxPack = A.buildBudgetAiContext ? A.buildBudgetAiContext() : { dataHash: '' };
 
     // Header summary pills
     var headerPills = [];
@@ -813,19 +483,13 @@
       var tn = ins.categoryAnalytics.topNamed;
       headerPills.push('<span class="note-tag num">' + tn.cat.icon + ' מובילה: ' + A.esc(tn.cat.label) + ' (' + A.formatPct(tn.weightedPct) + ')</span>');
     }
-    var alertCount = 0;
-    if (ins.loanInsights.overdueLoans.length > 0) alertCount++;
-    if (ins.unscheduledTest.hasData && ins.unscheduledTest.worstBreaksCushion) alertCount++;
-    if (ins.silentLeak.negCount > 0) alertCount++;
-    if (ins.creep.hasData && ins.creep.pct >= 8) alertCount++;
-    if (ins.categoryAnalytics.hasData && ins.categoryAnalytics.hasAlert) alertCount++;
-    if (alertCount > 0) {
-      headerPills.push('<span class="note-tag" style="color:var(--error);border-color:var(--error);">⚠️ ' + alertCount + (alertCount === 1 ? ' נקודה לתשומת לב' : ' נקודות לתשומת לב') + '</span>');
+    if (A.hasGeminiApiKey && A.hasGeminiApiKey()) {
+      headerPills.push('<span class="note-tag" style="color:var(--primary);">✨ Gemini AI</span>');
     }
     summaryEl.innerHTML = headerPills.join('');
 
-    // ==================== HERO ROW (3 CORE CARDS) ====================
-    // HERO 1: חודשי ביטחון (Crystal-clear version)
+    // ==================== HERO ROW (3 INSTANT MATH CARDS) ====================
+    // HERO 1: חודשי ביטחון
     var sm = ins.securityMonths;
     var smCls = sm.runwayOngoing >= 3 ? 'is-good' : (sm.runwayOngoing >= 1 ? 'is-warn' : 'is-bad');
     var smBadge = sm.burnOngoing <= 0
@@ -835,11 +499,9 @@
     var smBarW = Math.max(0, Math.min(100, Math.round((sm.runwayOngoing / 6) * 100)));
 
     var smFormulaHtml = sm.burnOngoing > 0
-      ? '<div class="insight-formula num">יתרת ' + A.esc(sm.refBalanceMonth) + ' (<bdi dir="ltr">' + A.fmt(sm.refBalance) + '</bdi>) ÷ שוטפות (' + A.fmt(sm.burnOngoing) + '/ח׳) = <strong>' + formatMonths(sm.runwayOngoing) + ' חודשים</strong></div>'
+      ? '<div class="insight-formula num">יתרת ' + A.esc(sm.refBalanceMonth) + ' (' + A.fmt(sm.refBalance) + ') ÷ שוטפות (' + A.fmt(sm.burnOngoing) + '/ח׳) = <strong>' + formatMonths(sm.runwayOngoing) + ' חודשים</strong></div>'
       : '';
-    var smChips = [
-      '<span class="kpi-chip">' + A.esc(sm.burnSource) + '</span>'
-    ];
+    var smChips = ['<span class="kpi-chip">' + A.esc(sm.burnSource) + '</span>'];
     if (sm.avgSpecial > 0 && sm.fullBurn > sm.burnOngoing) {
       smChips.push('<span class="kpi-chip num">כולל מיוחדות (' + A.fmt(sm.fullBurn) + '/ח׳): <strong>' + formatMonths(sm.runwayFull) + ' ח׳</strong></span>');
     }
@@ -878,12 +540,15 @@
     var stsChips = [];
     if (sts.minRow) {
       stsChips.push(
-        '<button type="button" class="kpi-chip kpi-chip-btn num" data-insight-jump-row="' + sts.minRow.origIdx + '" title="לחץ לקפיצה לחודש השפל">נקודת השפל: ' + A.esc(sts.minRow.month) + ' (<bdi dir="ltr">' + A.fmt(sts.minBalance) + '</bdi>) ↗</button>'
+        '<button type="button" class="kpi-chip kpi-chip-btn num" data-insight-jump-row="' + sts.minRow.origIdx + '" title="לחץ לקפיצה לחודש השפל">נקודת השפל: ' + A.esc(sts.minRow.month) + ' (' + A.fmt(sts.minBalance) + ') ↗</button>'
       );
       if (sts.cushion > 0) {
         stsChips.push('<span class="kpi-chip num">כרית שמורה: ' + A.fmt(sts.cushion) + '</span>');
       }
     }
+    var stsAmtText = sts.hasData
+      ? (sts.amount >= 0 ? A.fmt(sts.amount) : ('\u200E-' + A.fmt(Math.abs(sts.amount))))
+      : '—';
     var heroSafeHtml =
       '<div class="insight-tile insight-hero-tile">' +
         '<div class="insight-tile-top">' +
@@ -891,8 +556,7 @@
           '<span class="insight-pill ' + stsCls + '">' + stsBadge + '</span>' +
         '</div>' +
         '<div class="insight-explain">' + stsExplain + '</div>' +
-        '<div class="insight-big-val num" style="color:' + stsColor + ';">' +
-          (sts.hasData ? (sts.amount >= 0 ? A.fmt(sts.amount) : ('<bdi dir="ltr">-' + A.fmt(Math.abs(sts.amount)) + '</bdi>')) : '—') +
+        '<div class="insight-big-val num" style="color:' + stsColor + ';">' + stsAmtText +
           '<span class="insight-unit">' + (sts.amount >= 0 ? 'פנויים לחלוטין' : 'חסר לכרית הביטחון') + '</span>' +
         '</div>' +
         '<div class="kpi-sub-chips">' + stsChips.join('') + '</div>' +
@@ -941,271 +605,7 @@
         '</div>';
     }
 
-    // ==================== EXTRA SMART INSIGHTS GRID (7 CARDS) ====================
-    var extraCards = [];
-
-    // 4. זחילת הוצאות (Lifestyle Creep)
-    var cr = ins.creep;
-    var crPriority = (cr.hasData && cr.pct >= 8) ? 1 : 3;
-    var crHtml = '';
-    if (cr.hasData) {
-      var crCls = cr.pct >= 5 ? 'is-bad' : (cr.pct <= -5 ? 'is-good' : 'is-neutral');
-      var crBadge = cr.pct >= 5 ? ('⚠️ עלייה של +' + cr.pct + '%') : (cr.pct <= -5 ? ('🎉 ירידה של ' + cr.pct + '%') : '✅ מגמה יציבה');
-      var crBody = cr.pct >= 5
-        ? ('ממוצע השוטפות עלה ב-<strong class="num">' + A.fmt(cr.delta) + '/ח׳</strong> בתקופה האחרונה.')
-        : (cr.pct <= -5
-            ? ('חסכת בממוצע <strong class="num">' + A.fmt(Math.abs(cr.delta)) + '/ח׳</strong> בשוטפות מול התקופה הקודמת.')
-            : 'ההוצאות השוטפות שלך נשארות עקביות ללא זחילה משמעותית.');
-      crHtml =
-        '<div class="insight-tile' + (cr.pct >= 8 ? ' is-alert' : '') + '">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">📈 מגמת שוטפות (זחילת הוצאות)</span>' +
-            '<span class="insight-pill ' + crCls + ' num">' + crBadge + '</span>' +
-          '</div>' +
-          '<div class="insight-explain">' + crBody + '</div>' +
-          '<div class="kpi-sub-chips">' +
-            '<span class="kpi-chip num">' + A.fmt(cr.earlyAvg) + ' ← ' + A.fmt(cr.recentAvg) + '/ח׳</span>' +
-            '<span class="kpi-chip">' + (cr.isActual ? 'לפי חודשים סגורים' : 'לפי תכנון בטבלה') + '</span>' +
-          '</div>' +
-        '</div>';
-    } else {
-      crHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">📈 מגמת שוטפות (זחילת הוצאות)</span>' +
-            '<span class="insight-pill">נדרשים 2+ חודשים</span>' +
-          '</div>' +
-          '<div class="insight-explain">ברגע שיהיו 2 חודשים סגורים ומעלה, האתר יזהה אוטומטית אם השוטפות במגמת עלייה או ירידה.</div>' +
-        '</div>';
-    }
-    extraCards.push({ priority: crPriority, html: crHtml });
-
-    // 5. יחס אשראי מול דביט/עו״ש (מתוך סגירת חודש)
-    var cc = ins.ccSplit;
-    var ccPriority = (cc.hasData && cc.debitSpikeRow) ? 1 : 3;
-    var ccHtml = '';
-    if (cc.hasData) {
-      var ccBadge = cc.debitSpikeRow
-        ? (cc.debitSpikePct > 0 ? ('⚠️ קפיצת דביט +' + cc.debitSpikePct + '%') : '⚠️ חלק דביט גבוה')
-        : ('💳 ' + cc.ccPct + '% אשראי');
-      var ccCls = cc.debitSpikeRow ? 'is-warn' : 'is-neutral';
-      var spikeLine = cc.debitSpikeRow
-        ? '<div class="insight-tip-box">⚠️ ב<strong>' + A.esc(cc.debitSpikeRow.row.month) + '</strong> הוצאות הדביט/עו״ש הגיעו ל-<strong class="num">' + A.fmt(cc.debitSpikeRow.debit) + '</strong> (שם לרוב "נעלם" כסף בביט/מזומן).</div>'
-        : '<div class="insight-explain">חלוקת ההוצאות בפועל בין חיוב האשראי לבין משיכות, העברות וביט ישירות מהעו״ש.</div>';
-      ccHtml =
-        '<div class="insight-tile' + (cc.debitSpikeRow ? ' is-alert' : '') + '">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">💳 אשראי מול דביט/עו״ש</span>' +
-            '<span class="insight-pill ' + ccCls + ' num">' + ccBadge + '</span>' +
-          '</div>' +
-          '<div class="insight-bar-track" title="אשראי ' + cc.ccPct + '% · דביט/עו״ש ' + cc.debPct + '%">' +
-            '<div class="insight-bar-seg" style="width:' + cc.ccPct + '%;background:var(--primary);"></div>' +
-            '<div class="insight-bar-seg" style="width:' + cc.debPct + '%;background:var(--c-loan-out);"></div>' +
-          '</div>' +
-          spikeLine +
-          '<div class="kpi-sub-chips">' +
-            '<span class="kpi-chip num"><span class="dot" style="width:6px;height:6px;background:var(--primary);"></span> אשראי ' + cc.ccPct + '% (' + A.fmt(cc.avgCc) + '/ח׳)</span>' +
-            '<span class="kpi-chip num"><span class="dot" style="width:6px;height:6px;background:var(--c-loan-out);"></span> דביט ' + cc.debPct + '% (' + A.fmt(cc.avgDebit) + '/ח׳)</span>' +
-          '</div>' +
-        '</div>';
-    } else {
-      ccHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">💳 אשראי מול דביט/עו״ש</span>' +
-            '<span class="insight-pill">ממתין לסגירת חודש</span>' +
-          '</div>' +
-          '<div class="insight-explain">כשתזין חיוב אשראי ב-<strong>🏦 סגירת חודש</strong>, יוצג כאן היחס בין אשראי לדביט והתראות על קפיצות במזומן/ביט.</div>' +
-          '<div class="insight-actions-row">' +
-            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-mc="1">🏦 פתח סגירת חודש</button>' +
-          '</div>' +
-        '</div>';
-    }
-    extraCards.push({ priority: ccPriority, html: ccHtml });
-
-    // 6. דליפה שקטה מפערים ידניים
-    var sl = ins.silentLeak;
-    var slPriority = sl.negCount > 0 ? 1 : 4;
-    var slHtml = '';
-    if (sl.negCount > 0) {
-      var leakChips = sl.negRows.slice(0, 3).map(function (r) {
-        return '<button type="button" class="kpi-chip kpi-chip-btn num" data-insight-jump-row="' + r.origIdx + '" style="color:var(--error);">' + A.esc(r.month) + ': ' + A.fmtSigned(r.manualGap) + ' ↗</button>';
-      }).join('');
-      slHtml =
-        '<div class="insight-tile is-alert">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🔍 "דליפה שקטה" (פערים ידניים)</span>' +
-            '<span class="insight-pill is-bad num">-' + A.fmt(sl.totalLeak) + ' במצטבר</span>' +
-          '</div>' +
-          '<div class="insight-explain">ב-' + sl.negCount + (sl.negCount === 1 ? ' חודש' : ' חודשים') + ' היתרה בפועל הייתה נמוכה מהחישוב (ממוצע <strong class="num">' + A.fmt(sl.avgLeak) + '/ח׳</strong> · בקצב שנתי: <strong class="num">' + A.fmt(sl.annualizedLeak) + '</strong>).</div>' +
-          '<div class="kpi-sub-chips">' + leakChips + '</div>' +
-        '</div>';
-    } else if (sl.posCount > 0) {
-      slHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🔍 בדיקת פערים ידניים</span>' +
-            '<span class="insight-pill is-good num">+' + A.fmt(sl.totalSurplusGap) + ' עודף</span>' +
-          '</div>' +
-          '<div class="insight-explain">אין דליפות שליליות! יש לך פער חיובי של <strong class="num">+' + A.fmt(sl.totalSurplusGap) + '</strong> ב-' + sl.posCount + ' חודשים (כנראה הכנסה קטנה או החזר שלא נרשמו).</div>' +
-        '</div>';
-    } else {
-      slHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🔍 "דליפה שקטה" (פערים ידניים)</span>' +
-            '<span class="insight-pill is-good">✓ נקי מפערים</span>' +
-          '</div>' +
-          '<div class="insight-explain">כל היתרות שלך תואמות במדויק את החישוב — אין הוצאות "נעלמות" לא מוסברות.</div>' +
-        '</div>';
-    }
-    extraCards.push({ priority: slPriority, html: slHtml });
-
-    // 7. זוללי מיוחדות ומקורות הכנסה (מתתי-הפריטים)
-    var ib = ins.itemBreakdown;
-    var ibHtml = '';
-    if (ib.topSpecials.length > 0 || ib.hasSideIncome) {
-      var specListHtml = ib.topSpecials.length
-        ? '<div class="insight-rank-list">' + ib.topSpecials.map(function (it, idx) {
-            return '<div class="insight-rank-row">' +
-              '<span>' + (idx + 1) + '. ' + A.esc(it.label) + '</span>' +
-              '<strong class="num">' + A.fmt(it.amount) + (it.pct > 0 ? ' <span class="muted">(' + it.pct + '%)</span>' : '') + '</strong>' +
-            '</div>';
-          }).join('') + '</div>'
-        : '';
-      var sideIncChip = ib.hasSideIncome
-        ? '<div class="kpi-sub-chips"><span class="kpi-chip num" style="color:var(--net-pos);">💼 הכנסות נוספות מעבר ל-' + A.esc(ib.primaryIncome.label) + ': ' + A.fmt(ib.sideIncomeTotal) + ' (' + ib.sideIncomePct + '%)</span></div>'
-        : '';
-      ibHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🏷️ זוללי מיוחדות ומקורות הכנסה</span>' +
-            '<span class="insight-pill">מתוך הפירוטים</span>' +
-          '</div>' +
-          specListHtml +
-          sideIncChip +
-        '</div>';
-    } else {
-      ibHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🏷️ זוללי מיוחדות ומקורות הכנסה</span>' +
-            '<span class="insight-pill">ללא תתי-פריטים</span>' +
-          '</div>' +
-          '<div class="insight-explain">פרט הוצאות מיוחדות או הכנסות דרך <strong>+ פירוט / שורות</strong> בטבלה, והאתר ידרג כאן אוטומטית על מה הוצאת הכי הרבה.</div>' +
-        '</div>';
-    }
-    extraCards.push({ priority: 3, html: ibHtml });
-
-    // 8. חשיפת הלוואות ותזכורת גבייה
-    var ln = ins.loanInsights;
-    var lnPriority = ln.overdueLoans.length > 0 ? 0 : (ln.openLent > 0 || ln.openBorrowed > 0 ? 2 : 4);
-    var lnHtml = '';
-    if (ln.overdueLoans.length > 0 || ln.openLent > 0 || ln.openBorrowed > 0) {
-      var lnCls = ln.overdueLoans.length > 0 ? 'is-bad' : (ln.exposurePct >= 20 ? 'is-warn' : 'is-neutral');
-      var lnBadge = ln.overdueLoans.length > 0
-        ? ('⏰ ' + ln.overdueLoans.length + ' באיחור החזר')
-        : (ln.openLent > 0 ? (ln.exposurePct + '% מהנזילות אצל אחרים') : ('חוב פתוח: ' + A.fmt(ln.openBorrowed)));
-      var overdueHtml = ln.overdueLoans.map(function (od) {
-        return '<div class="insight-overdue-row">' +
-          '<span>⏰ <strong>' + A.esc(od.name) + '</strong> (' + A.fmt(od.amount) + ', מ-' + A.esc(od.dueMonth) + ')</span>' +
-          '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-mark-repaid="' + od.loanIdx + '">✓ סמן כהוחזר</button>' +
-        '</div>';
-      }).join('');
-      var lnChips = [];
-      if (ln.openLent > 0) lnChips.push('<span class="kpi-chip num" style="color:var(--c-loan-in);">חייבים לי: ' + A.fmt(ln.openLent) + ' (' + ln.exposurePct + '%)</span>');
-      if (ln.openBorrowed > 0) lnChips.push('<span class="kpi-chip num" style="color:var(--c-loan-out);">אני חייב: ' + A.fmt(ln.openBorrowed) + '</span>');
-      if (ln.openLent > 0 && ln.openBorrowed > 0) lnChips.push('<span class="kpi-chip num">נטו הלוואות: ' + A.fmtSigned(ln.netLoans) + '</span>');
-      lnHtml =
-        '<div class="insight-tile' + (ln.overdueLoans.length > 0 ? ' is-alert' : '') + '">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🤝 חשיפת הלוואות ותזכורת גבייה</span>' +
-            '<span class="insight-pill ' + lnCls + '">' + lnBadge + '</span>' +
-          '</div>' +
-          overdueHtml +
-          '<div class="kpi-sub-chips">' + lnChips.join('') + '</div>' +
-        '</div>';
-    } else {
-      lnHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🤝 חשיפת הלוואות ותזכורת גבייה</span>' +
-            '<span class="insight-pill is-good">✓ 0 ₪ פתוח</span>' +
-          '</div>' +
-          '<div class="insight-explain">אין כרגע הלוואות פתוחות או החזרים שעבר מועדם — 100% מהנזילות שלך נמצאת אצלך.</div>' +
-        '</div>';
-    }
-    extraCards.push({ priority: lnPriority, html: lnHtml });
-
-    // 9. אבן הדרך הבאה והשפעת +5% השקעה
-    var ms = ins.milestone;
-    var msHtml = '';
-    if (ms.hasData && ms.baseMonths != null) {
-      var boostLine = ms.monthsSaved > 0
-        ? ('הגדלת ההשקעה ב-<strong>+5%</strong> (<span class="num">+' + A.fmt(ms.boostAdd) + '/ח׳</span>) תקצר את הדרך ב-<strong>' + formatDurationHebrew(ms.monthsSaved) + '</strong> ותוסיף <strong class="num" style="color:var(--net-pos);">+' + A.fmt(ms.extraIn5Y) + '</strong> ב-5 שנים.')
-        : ('תוספת <strong>+5%</strong> להשקעה (<span class="num">+' + A.fmt(ms.boostAdd) + '/ח׳</span>) תוסיף לך <strong class="num" style="color:var(--net-pos);">+' + A.fmt(ms.extraIn5Y) + '</strong> תוך 5 שנים (בתשואה ' + ms.simReturn + '%).');
-      msHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🚀 אבן הדרך הבאה בהשקעות</span>' +
-            '<span class="insight-pill is-good num">יעד ' + A.fmt(ms.nextTarget) + '</span>' +
-          '</div>' +
-          '<div class="insight-explain">בקצב הנוכחי (<strong class="num">' + A.fmt(ms.avgMonthlyInvest) + '/ח׳</strong>, תשואה ' + ms.simReturn + '%) תגיע ל-<strong class="num">' + A.fmt(ms.nextTarget) + '</strong> בעוד <strong>' + formatDurationHebrew(ms.baseMonths) + '</strong>.</div>' +
-          '<div class="insight-tip-box">⚡ ' + boostLine + '</div>' +
-        '</div>';
-    } else {
-      msHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🚀 אבן הדרך הבאה בהשקעות</span>' +
-            '<span class="insight-pill">ללא הפקדות</span>' +
-          '</div>' +
-          '<div class="insight-explain">הגדר הפרשה חודשית להשקעה כדי לראות מתי תחצה את אבן הדרך העגולה הבאה וכמה +5% יקצרו את הזמן.</div>' +
-        '</div>';
-    }
-    extraCards.push({ priority: 3, html: msHtml });
-
-    // 10. מבחן עמידות מול "פריטים ללא תאריך"
-    var ut = ins.unscheduledTest;
-    var utPriority = (ut.hasData && ut.worstBreaksCushion) ? 1 : 3;
-    var utHtml = '';
-    if (ut.hasData) {
-      var utCls = ut.worstNegative ? 'is-bad' : (ut.worstBreaksCushion ? 'is-warn' : 'is-good');
-      var utBadge = ut.worstNegative
-        ? '🔴 סכנת מינוס בתרחיש מחמיר'
-        : (ut.worstBreaksCushion ? '⚠️ עלול לרדת מתחת לכרית' : '✅ עמיד גם בתרחיש מחמיר');
-      var utExplain = ut.worstBreaksCushion
-        ? ('אם כל ההוצאות האפשריות (<strong class="num">' + A.fmt(ut.pendingExp) + '</strong>) יקרו ללא ההכנסות האפשריות, נקודת השפל תרד ל-<strong class="num" style="color:var(--error);"><bdi dir="ltr">' + A.fmt(ut.worstAfter) + '</bdi></strong>.')
-        : ('גם אם כל ההוצאות האפשריות (<strong class="num">' + A.fmt(ut.pendingExp) + '</strong>) יקרו יחד בלי הכנסות נוספות, תישאר מעל כרית הביטחון (<strong class="num"><bdi dir="ltr">' + A.fmt(ut.worstAfter) + '</bdi></strong>).');
-      utHtml =
-        '<div class="insight-tile' + (ut.worstBreaksCushion ? ' is-alert' : '') + '">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🔮 מבחן עמידות לפריטים ללא תאריך</span>' +
-            '<span class="insight-pill ' + utCls + '">' + utBadge + '</span>' +
-          '</div>' +
-          '<div class="insight-explain">' + utExplain + '</div>' +
-          '<div class="kpi-sub-chips">' +
-            (ut.pendingExp > 0 ? '<span class="kpi-chip num" style="color:var(--error);">הוצאות אפשריות: -' + A.fmt(ut.pendingExp) + '</span>' : '') +
-            (ut.pendingInc > 0 ? '<span class="kpi-chip num" style="color:var(--net-pos);">הכנסות אפשריות: +' + A.fmt(ut.pendingInc) + '</span>' : '') +
-            '<span class="kpi-chip num">נטו בשפל: <bdi dir="ltr">' + A.fmt(ut.netAfter) + '</bdi></span>' +
-          '</div>' +
-          '<div class="insight-actions-row">' +
-            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-jump-gn="1">📌 עבור לפריטים ללא תאריך</button>' +
-          '</div>' +
-        '</div>';
-    } else {
-      utHtml =
-        '<div class="insight-tile">' +
-          '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🔮 מבחן עמידות לפריטים ללא תאריך</span>' +
-            '<span class="insight-pill is-good">אין פריטים ממתינים</span>' +
-          '</div>' +
-          '<div class="insight-explain">הוסף הוצאות או הכנסות אפשריות בהערות הכלליות למטה, והאתר יבדוק ברקע אם העו״ש עומד בהן.</div>' +
-        '</div>';
-    }
-    extraCards.push({ priority: utPriority, html: utHtml });
-
-    // 11. Category Analytics Spotlight (when data exists) or Empty-State Tile
+    // ==================== CATEGORY BREAKDOWN VISUAL SPOTLIGHT ====================
     var ca = ins.categoryAnalytics;
     var categorySpotlightHtml = '';
     if (ca && ca.hasData) {
@@ -1239,7 +639,7 @@
       }
 
       var displayBase = selectedMonth ? selectedMonth.bd.baseAmount : ca.avgBase;
-      var displayRows = (A.CONSTANTS.SPEND_CATEGORIES || []).map(function (cat) {
+      var displayRows = (C.SPEND_CATEGORIES || []).map(function (cat) {
         var avgInfo = ca.byKey[cat.key];
         var pct = selectedMonth ? (selectedMonth.bd.pcts[cat.key] || 0) : (avgInfo ? avgInfo.weightedPct : 0);
         var amt = selectedMonth ? (selectedMonth.bd.amounts[cat.key] || 0) : (avgInfo ? avgInfo.avgAmt : 0);
@@ -1272,7 +672,7 @@
           deltaTag = '<span class="cat-delta-badge num" style="color:' + dCol + ';">' + (isHigher ? '+' : '-') + A.formatPct(Math.abs(x.diffVsAvg)) + '</span>';
         }
         var rightSub = selectedMonth
-          ? (A.fmt(x.amt))
+          ? A.fmt(x.amt)
           : (A.fmt(x.amt) + '/ח׳ <span class="muted">(' + A.fmt(x.annualAmt) + '/שנה)</span>');
         return '<div class="cat-bar-row">' +
           '<div class="cat-bar-meta">' +
@@ -1284,8 +684,8 @@
       }).join('');
 
       var contextLine = selectedMonth
-        ? ('חודש <strong>' + A.esc(selectedMonth.month) + '</strong> · סך הוצאות בפועל: <strong class="num">' + A.fmt(displayBase) + '</strong> (הפרש אחוזים מול הממוצע שלך)')
-        : ('ממוצע חודשי: <strong class="num">' + A.fmt(ca.avgBase) + '</strong> (מבוסס על ' + ca.months.length + (ca.months.length === 1 ? ' חודש סגור' : ' חודשים סגורים') + ' · סה״כ <span class="num">' + A.fmt(ca.totalBase) + '</span>)');
+        ? ('חודש <strong>' + A.esc(selectedMonth.month) + '</strong> · סך הוצאות בפועל: <strong class="num">' + A.fmt(displayBase) + '</strong>')
+        : ('ממוצע חודשי: <strong class="num">' + A.fmt(ca.avgBase) + '</strong> (מבוסס על ' + ca.months.length + (ca.months.length === 1 ? ' חודש סגור' : ' חודשים סגורים') + ')');
 
       var footerChips = [];
       if (ca.mostStable) {
@@ -1299,15 +699,8 @@
       }
       footerChips.push('<button type="button" class="kpi-chip kpi-chip-btn" data-insight-open-mc="1">🏦 סגור חודש נוסף</button>');
 
-      var smartBulletsHtml = ca.insights.map(function (item) {
-        return '<div class="cat-smart-item tone-' + item.tone + '">' +
-          '<div class="cat-smart-head"><span>' + item.icon + '</span><strong>' + A.esc(item.title) + '</strong></div>' +
-          '<div class="cat-smart-body">' + item.html + '</div>' +
-        '</div>';
-      }).join('');
-
       categorySpotlightHtml =
-        '<div class="cat-insights-spotlight' + (ca.hasAlert ? ' has-alert' : '') + '">' +
+        '<div class="cat-insights-spotlight">' +
           '<div class="cat-spotlight-head">' +
             '<div class="cat-spotlight-title-wrap">' +
               '<span class="insight-tile-title">📊 לאן הולך הכסף? (פילוח קטגוריות מסגירת חודש)</span>' +
@@ -1315,43 +708,21 @@
             '</div>' +
             monthPillsHtml +
           '</div>' +
-          '<div class="cat-insights-cols">' +
-            '<div class="cat-col-bars">' +
-              '<div class="cat-stacked-bar">' + stackedSegsHtml + '</div>' +
-              '<div class="cat-bars-list">' + barsListHtml + '</div>' +
-              '<div class="kpi-sub-chips">' + footerChips.join('') + '</div>' +
-            '</div>' +
-            '<div class="cat-col-smart">' +
-              '<div class="cat-smart-section-lbl">🧠 תובנות חכמות מהקטגוריות שלך</div>' +
-              '<div class="cat-smart-list">' + smartBulletsHtml + '</div>' +
-            '</div>' +
+          '<div class="cat-col-bars">' +
+            '<div class="cat-stacked-bar">' + stackedSegsHtml + '</div>' +
+            '<div class="cat-bars-list cat-bars-grid">' + barsListHtml + '</div>' +
+            '<div class="kpi-sub-chips">' + footerChips.join('') + '</div>' +
           '</div>' +
         '</div>';
-    } else {
-      extraCards.push({
-        priority: 2,
-        html:
-          '<div class="insight-tile">' +
-            '<div class="insight-tile-top">' +
-              '<span class="insight-tile-title">📊 לאן הולך הכסף? (פילוח קטגוריות)</span>' +
-              '<span class="insight-pill">ממתין לסגירת חודש</span>' +
-            '</div>' +
-            '<div class="insight-explain">הזן ב-<strong>🏦 סגירת חודש</strong> אחוזי הוצאה לפי <strong>אוכל, אוכל מזדמן, כללי, תרבות וקניות</strong> (והשאר יעבור ל"כל השאר") — ותקבל כאן ניתוח מלא: אוכל מזדמן מול סופר, קפיצות חודשיות, שטח אפור ופוטנציאל חיסכון ל-5 שנים.</div>' +
-            '<div class="insight-actions-row">' +
-              '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-mc="1">🏦 פתח סגירת חודש</button>' +
-            '</div>' +
-          '</div>'
-      });
     }
 
-    // Sort extra cards so active alerts bubble cleanly to the front
-    extraCards.sort(function (a, b) { return a.priority - b.priority; });
+    // ==================== GEMINI AI INSIGHTS SECTION ====================
+    var aiSectionHtml = renderAiInsightsSection(ctxPack.dataHash);
 
     body.innerHTML =
       '<div class="insights-hero-grid">' + heroSecurityHtml + heroSafeHtml + heroStressHtml + '</div>' +
       categorySpotlightHtml +
-      '<div class="insights-section-sep"><span>עוד תובנות אוטומטיות מהנתונים שלך</span></div>' +
-      '<div class="insights-extra-grid">' + extraCards.map(function (c) { return c.html; }).join('') + '</div>';
+      aiSectionHtml;
   }
 
   // ==================== INTERACTIVE ACTIONS ====================
@@ -1370,6 +741,18 @@
     if (!body) return;
 
     body.addEventListener('click', function (e) {
+      var runAi = e.target.closest ? e.target.closest('[data-insight-run-gemini]') : null;
+      if (runAi) {
+        refreshGeminiInsights();
+        return;
+      }
+
+      var openGemini = e.target.closest ? e.target.closest('[data-insight-open-gemini]') : null;
+      if (openGemini) {
+        if (A.openGeminiSettingsModal) A.openGeminiSettingsModal();
+        return;
+      }
+
       var catFilterBtn = e.target.closest ? e.target.closest('[data-cat-month-filter]') : null;
       if (catFilterBtn) {
         S.insightsCatMonthFilter = catFilterBtn.dataset.catMonthFilter || 'all';
@@ -1386,33 +769,6 @@
       var openMc = e.target.closest ? e.target.closest('[data-insight-open-mc]') : null;
       if (openMc) {
         if (A.openMonthCloseModal) A.openMonthCloseModal();
-        return;
-      }
-
-      var jumpGn = e.target.closest ? e.target.closest('[data-insight-jump-gn]') : null;
-      if (jumpGn) {
-        A.ensurePayloadIntegrity(S.appPayload);
-        if (S.appPayload.generalNotes.collapsed) {
-          S.appPayload.generalNotes.collapsed = false;
-          if (A.renderGeneralNotes) A.renderGeneralNotes();
-          if (A.persistState) A.persistState();
-        }
-        var gnCard = document.getElementById('generalNotesCard');
-        if (gnCard && gnCard.scrollIntoView) gnCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        return;
-      }
-
-      var markRepaid = e.target.closest ? e.target.closest('[data-insight-mark-repaid]') : null;
-      if (markRepaid) {
-        var lIdx = Number(markRepaid.dataset.insightMarkRepaid);
-        var loans = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Loans) || [];
-        var loan = loans[lIdx];
-        if (!loan || loan.repaid) return;
-        A.pushUndo('main', 'סימון הלוואה כהוחזרה');
-        loan.repaid = true;
-        if (A.renderAll) A.renderAll();
-        if (A.persistState) A.persistState();
-        A.showToast('ההלוואה סומנה כהוחזרה ✓', '↶ בטל', A.performUndo);
         return;
       }
 
@@ -1434,7 +790,8 @@
     });
   }
 
-  A.computeAllInsights = computeAllInsights;
+  A.computeAllInsights = computeCoreInsights;
   A.renderMainInsights = renderMainInsights;
+  A.refreshGeminiInsights = refreshGeminiInsights;
   A.setupInsightsHandlers = setupInsightsHandlers;
 })();
