@@ -486,40 +486,110 @@
   }
 
   // ==================== GEMINI REST API CLIENT ====================
+  function escapeRawControlCharsInJsonStrings(str) {
+    var out = '';
+    var inString = false;
+    var escaped = false;
+    for (var i = 0; i < str.length; i++) {
+      var ch = str.charAt(i);
+      if (inString) {
+        if (escaped) {
+          out += ch;
+          escaped = false;
+        } else if (ch === '\\') {
+          out += ch;
+          escaped = true;
+        } else if (ch === '"') {
+          out += ch;
+          inString = false;
+        } else if (ch === '\n') {
+          out += '\\n';
+        } else if (ch === '\r') {
+          out += '\\r';
+        } else if (ch === '\t') {
+          out += '\\t';
+        } else {
+          out += ch;
+        }
+      } else {
+        if (ch === '"') inString = true;
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  function tryParseJsonText(rawText) {
+    var cleaned = String(rawText || '').trim();
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    var candidates = [cleaned];
+    var firstBrace = cleaned.indexOf('{');
+    var lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      var sliced = cleaned.slice(firstBrace, lastBrace + 1);
+      if (sliced !== cleaned) candidates.push(sliced);
+    }
+
+    var lastErr = null;
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      try {
+        return { ok: true, data: JSON.parse(c) };
+      } catch (e1) {
+        lastErr = e1;
+        try {
+          var repaired = escapeRawControlCharsInJsonStrings(c).replace(/,\s*([}\]])/g, '$1');
+          return { ok: true, data: JSON.parse(repaired) };
+        } catch (e2) {
+          lastErr = e2;
+        }
+      }
+    }
+    return { ok: false, error: lastErr };
+  }
+
   function extractJsonFromGeminiResponse(respJson) {
     var candidates = respJson && respJson.candidates;
     if (!Array.isArray(candidates) || !candidates.length) {
       var blockReason = respJson && respJson.promptFeedback && respJson.promptFeedback.blockReason;
       throw new Error(blockReason ? ('התגובה נחסמה על ידי Gemini (' + blockReason + ')') : 'לא התקבלה תשובה מ-Gemini');
     }
-    var parts = (candidates[0].content && candidates[0].content.parts) || [];
+    var cand = candidates[0];
+    var finishReason = String((cand && cand.finishReason) || '').toUpperCase();
+    var parts = (cand && cand.content && cand.content.parts) || [];
     var textChunks = [];
     parts.forEach(function (p) {
       if (p && typeof p.text === 'string' && !p.thought) {
         textChunks.push(p.text);
       }
     });
-    if (!textChunks.length) {
-      parts.forEach(function (p) {
-        if (p && typeof p.text === 'string') textChunks.push(p.text);
-      });
-    }
     var rawText = textChunks.join('').trim();
-    if (!rawText) throw new Error('תשובת Gemini הגיעה ריקה');
-
-    // Clean optional markdown code fences
-    rawText = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-    try {
-      return JSON.parse(rawText);
-    } catch (e) {
-      // Last-resort JSON object extraction
-      var firstBrace = rawText.indexOf('{');
-      var lastBrace = rawText.lastIndexOf('}');
-      if (firstBrace >= 0 && lastBrace > firstBrace) {
-        return JSON.parse(rawText.slice(firstBrace, lastBrace + 1));
+    if (!rawText) {
+      if (finishReason === 'MAX_TOKENS') {
+        var emptyTruncErr = new Error('תשובת Gemini נקטעה לפני שהוחזר JSON (חריגה ממכסת טוקנים) — נסה שוב');
+        emptyTruncErr.code = 'MAX_TOKENS';
+        emptyTruncErr.retryableJson = true;
+        throw emptyTruncErr;
       }
-      throw new Error('לא הצלחנו לפענח את תשובת ה-JSON מ-Gemini — נסה שוב');
+      if (finishReason === 'SAFETY' || finishReason === 'RECITATION') {
+        throw new Error('התגובה נחסמה על ידי מסנני Gemini (' + finishReason + ')');
+      }
+      throw new Error('תשובת Gemini הגיעה ריקה — נסה שוב');
     }
+
+    var parsed = tryParseJsonText(rawText);
+    if (parsed.ok) return parsed.data;
+
+    if (finishReason === 'MAX_TOKENS') {
+      var truncErr = new Error('תשובת Gemini נקטעה באמצע בגלל מגבלת אורך — נסה שוב');
+      truncErr.code = 'MAX_TOKENS';
+      truncErr.retryableJson = true;
+      throw truncErr;
+    }
+    var badJsonErr = new Error('לא הצלחנו לפענח את תשובת ה-JSON מ-Gemini — נסה שוב');
+    badJsonErr.code = 'BAD_JSON';
+    badJsonErr.retryableJson = true;
+    throw badJsonErr;
   }
 
   function mapGeminiHttpError(status, errMsg) {
@@ -578,7 +648,8 @@
     var primaryModel = opts.modelOverride || getGeminiModel() || DEFAULT_MODEL;
     var genConfig = {
       responseMimeType: 'application/json',
-      maxOutputTokens: opts.maxOutputTokens || 8192
+      // Note: Gemini thinking tokens count toward maxOutputTokens, so keep generous headroom
+      maxOutputTokens: opts.maxOutputTokens || 16384
     };
     if (opts.responseSchema) {
       genConfig.responseSchema = opts.responseSchema;
@@ -599,8 +670,8 @@
       reqBody.systemInstruction = { parts: [{ text: String(opts.systemPrompt) }] };
     }
 
-    function runWithModel(modelName, allowStripThinking) {
-      return executeGeminiRequest(apiKey, modelName, reqBody).then(function (respJson) {
+    function runWithModel(modelName, bodyToSend, allowStripThinking, allowJsonRetry) {
+      return executeGeminiRequest(apiKey, modelName, bodyToSend).then(function (respJson) {
         return {
           data: extractJsonFromGeminiResponse(respJson),
           modelUsed: modelName
@@ -608,27 +679,37 @@
       }).catch(function (err) {
         var raw = String((err && err.rawMessage) || '').toLowerCase();
         // If model rejected thinkingConfig / thinkingLevel with 400, retry cleanly without thinkingConfig
-        if (allowStripThinking && err && err.status === 400 && reqBody.generationConfig.thinkingConfig &&
+        if (allowStripThinking && err && err.status === 400 && bodyToSend.generationConfig.thinkingConfig &&
             (raw.indexOf('thinking') >= 0 || raw.indexOf('unknown name') >= 0)) {
-          var retryBody = A.clone(reqBody);
+          var retryBody = A.clone(bodyToSend);
           delete retryBody.generationConfig.thinkingConfig;
-          return executeGeminiRequest(apiKey, modelName, retryBody).then(function (respJson2) {
-            return {
-              data: extractJsonFromGeminiResponse(respJson2),
-              modelUsed: modelName
-            };
-          });
+          return runWithModel(modelName, retryBody, false, allowJsonRetry);
+        }
+        // If response hit MAX_TOKENS or returned malformed JSON, automatically retry once with larger output cap & lighter thinking
+        if (allowJsonRetry && err && err.retryableJson) {
+          var retryJsonBody = A.clone(bodyToSend);
+          var prevCap = Number(retryJsonBody.generationConfig.maxOutputTokens) || 16384;
+          retryJsonBody.generationConfig.maxOutputTokens = Math.max(prevCap * 2, 32768);
+          if (retryJsonBody.generationConfig.thinkingConfig && retryJsonBody.generationConfig.thinkingConfig.thinkingLevel) {
+            var lvl = String(retryJsonBody.generationConfig.thinkingConfig.thinkingLevel).toLowerCase();
+            if (lvl === 'high' || lvl === 'medium') {
+              retryJsonBody.generationConfig.thinkingConfig.thinkingLevel = 'low';
+            } else if (lvl === 'low') {
+              retryJsonBody.generationConfig.thinkingConfig.thinkingLevel = 'minimal';
+            }
+          }
+          return runWithModel(modelName, retryJsonBody, allowStripThinking, false);
         }
         throw err;
       });
     }
 
-    return runWithModel(primaryModel, true).catch(function (err) {
+    return runWithModel(primaryModel, reqBody, true, true).catch(function (err) {
       // Automatic fallback to Flash-Lite if primary model is unavailable / rate-limited
       var canFallback = !opts.disableFallback && primaryModel !== FALLBACK_MODEL &&
         err && (err.status === 404 || err.status === 429 || err.status === 503);
       if (canFallback) {
-        return runWithModel(FALLBACK_MODEL, true);
+        return runWithModel(FALLBACK_MODEL, reqBody, true, true);
       }
       throw err;
     });
@@ -640,7 +721,7 @@
       apiKeyOverride: apiKey,
       modelOverride: model || DEFAULT_MODEL,
       thinkingLevel: 'minimal',
-      maxOutputTokens: 128,
+      maxOutputTokens: 1024,
       systemPrompt: 'Return strictly valid JSON.',
       userPrompt: 'Return {"ok": true, "greeting": "מחובר בהצלחה"}',
       responseSchema: {

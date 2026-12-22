@@ -1,4 +1,4 @@
-const CACHE_NAME = 'budget-app-shell-v22';
+const CACHE_NAME = 'budget-app-shell-v23';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -6,13 +6,13 @@ const SHELL_ASSETS = [
   './firebase-config.js',
   './charts.js',
   './js/core.js',
-  './js/gemini.js',
+  './js/gemini.js?v=23',
   './js/sync.js',
-  './js/insights.js',
+  './js/insights.js?v=23',
   './js/month-close.js',
   './js/loans.js',
   './js/general-notes.js',
-  './js/simulator.js',
+  './js/simulator.js?v=23',
   './app.js',
   './manifest.json',
   './icons/favicon.svg?v=2',

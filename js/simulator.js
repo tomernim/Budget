@@ -667,7 +667,7 @@
       contents: firstContents,
       responseSchema: GOAL_PLAN_SCHEMA,
       thinkingLevel: 'low',
-      maxOutputTokens: 8192
+      maxOutputTokens: 16384
     }).then(function (res) {
       var raw = res.data || {};
       raw.prompt = promptText;
@@ -754,7 +754,7 @@
       contents: nextContents,
       responseSchema: GOAL_PLAN_SCHEMA,
       thinkingLevel: 'low',
-      maxOutputTokens: 8192
+      maxOutputTokens: 16384
     }).then(function (res) {
       var raw = res.data || {};
       raw.prompt = simState.currentPlan ? simState.currentPlan.prompt : simState.promptText;

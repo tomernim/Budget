@@ -379,6 +379,7 @@
       '✅ מכפילים שנתיים וריבית דריבית של דפוסים "קטנים" (ongoingVelocity, categoryDeepMetrics, debitLeakage): למשל כמה בשנה נעלם בדביט/ביט מחוץ לאשראי, מה יחס אוכל מזדמן מסך המזון, או כמה שווה קיצוץ 25% בפנאי בעוד 5 שנים.',
       '✅ הצלבת סיכונים והערות (combinedShockRisk, topSpecialClusters, generalNotes, openLoans, notes): שילוב הוצאות מיוחדות דומות שחוזרות בחודשים שונים, חשיפת הלוואות מנזילות, או פגיעה צולבת מהערות ללא תאריך.',
       '✅ בכל כרטיס חובה למלא mathProof עם חישוב מספרי שקוף ומדויק מתוך הנתונים, ו-concreteMove קונקרטי עם סכום/אחוז/חודש ספציפי (בלי מליצות).',
+      '✅ שמור על טקסט חד וקצר בכל שדה (1–2 משפטים), והשתמש בסימן ₪ במקום ש"ח.',
       '✅ אל תמציא שום מספר שלא קיים או לא נגזר מתמטית מה-JSON.'
     ].join('\n');
 
@@ -393,7 +394,7 @@
       userPrompt: userPrompt,
       responseSchema: INSIGHTS_SCHEMA,
       thinkingLevel: 'medium',
-      maxOutputTokens: 4096
+      maxOutputTokens: 16384
     }).then(function (res) {
       aiInsightsState.loading = false;
       aiInsightsState.error = '';
