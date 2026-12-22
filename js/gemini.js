@@ -248,6 +248,184 @@
       };
     });
 
+    // ==================== DEEP SECOND-ORDER ANALYTICS FOR AI ====================
+    var avgInc = Math.round(series.totalIncome / rowCount);
+    var avgOng = Math.round(series.totalOngoing / rowCount);
+    var avgInv = Math.round(series.totalInvest / rowCount);
+    var avgSpec = Math.round(series.totalSpecial / rowCount);
+    var totalNetWithInvest = series.totalNetWithInvest != null
+      ? series.totalNetWithInvest
+      : ((series.totalIncome + series.totalLoanReturn - series.totalOutflows) + series.totalInvest);
+    var trueSavingsRatePct = series.totalIncome > 0
+      ? Math.round((totalNetWithInvest / series.totalIncome) * 100)
+      : 0;
+
+    // 1. Forecast Bias (Closed Actual vs Planned Ongoing -> True Projected End Balance)
+    var closedWithDelta = [];
+    var futureUnclosedCount = 0;
+    series.rows.forEach(function (r) {
+      var orig = rows[r.origIdx] || {};
+      if (orig.bankCloseMeta && typeof orig.bankCloseMeta.ongoingDelta === 'number' && typeof orig.bankCloseMeta.plannedOngoing === 'number') {
+        closedWithDelta.push({
+          month: r.month,
+          planned: orig.bankCloseMeta.plannedOngoing,
+          actual: orig.bankCloseMeta.actualOngoing != null ? orig.bankCloseMeta.actualOngoing : r.ongoing,
+          delta: orig.bankCloseMeta.ongoingDelta
+        });
+      } else if (curIdx < 0 || r.origIdx >= curIdx) {
+        futureUnclosedCount++;
+      }
+    });
+    var forecastBias = null;
+    if (closedWithDelta.length >= 1) {
+      var sumDelta = 0, sumPlanned = 0, overrunMonths = 0;
+      closedWithDelta.forEach(function (x) {
+        sumDelta += x.delta;
+        sumPlanned += x.planned;
+        if (x.delta > 0) overrunMonths++;
+      });
+      var avgMonthlyBias = Math.round(sumDelta / closedWithDelta.length);
+      var biasPct = sumPlanned > 0 ? Math.round((sumDelta / sumPlanned) * 100) : 0;
+      var projectedExtraDrift = avgMonthlyBias * futureUnclosedCount;
+      forecastBias = {
+        closedMonthsSampled: closedWithDelta.length,
+        overrunMonthsCount: overrunMonths,
+        avgMonthlyOngoingBiasShekels: avgMonthlyBias,
+        biasPct: biasPct,
+        remainingFutureMonths: futureUnclosedCount,
+        tableEndBalance: series.endBalance,
+        projectedTrueEndBalanceIfBiasContinues: Math.round(series.endBalance - projectedExtraDrift),
+        projectedTotalDriftShekels: projectedExtraDrift
+      };
+    }
+
+    // 2. Idle Cash Drag & Compound Opportunity Cost (at 7% annual return)
+    var minFutureBalVal = minFuture ? minFuture.endBalance : series.endBalance;
+    var recommendedBuffer = Math.max(cushion, avgOng * 2);
+    var permanentlyIdleCash = Math.max(0, Math.round(minFutureBalVal - recommendedBuffer));
+    var idleCashOpportunity = {
+      minFutureBalance: minFutureBalVal,
+      recommendedCashBuffer: recommendedBuffer,
+      permanentlyIdleCashAboveBuffer: permanentlyIdleCash,
+      lost5YearProfitAt7Pct: Math.round(permanentlyIdleCash * (Math.pow(1.07, 5) - 1)),
+      lost10YearProfitAt7Pct: Math.round(permanentlyIdleCash * (Math.pow(1.07, 10) - 1)),
+      futureValueOfIdleIn5Years: Math.round(permanentlyIdleCash * Math.pow(1.07, 5))
+    };
+
+    // 3. Ongoing Trend / Lifestyle Creep Velocity
+    var ongoingVelocity = null;
+    if (series.rows.length >= 4) {
+      var half = Math.floor(series.rows.length / 2);
+      var firstHalfSum = 0, secondHalfSum = 0;
+      for (var h1 = 0; h1 < half; h1++) firstHalfSum += series.rows[h1].ongoing;
+      for (var h2 = series.rows.length - half; h2 < series.rows.length; h2++) secondHalfSum += series.rows[h2].ongoing;
+      var firstAvg = Math.round(firstHalfSum / half);
+      var secondAvg = Math.round(secondHalfSum / half);
+      var slopeDelta = secondAvg - firstAvg;
+      ongoingVelocity = {
+        earlyMonthsAvgOngoing: firstAvg,
+        laterMonthsAvgOngoing: secondAvg,
+        monthlyChangeShekels: slopeDelta,
+        changePct: firstAvg > 0 ? Math.round((slopeDelta / firstAvg) * 100) : 0,
+        annualizedImpactShekels: slopeDelta * 12
+      };
+    }
+
+    // 4. Credit Card vs Invisible Debit/Bit Leakage (from Month Close)
+    var debitLeakage = null;
+    var ccMonths = [];
+    rows.forEach(function (orig, idx) {
+      if (orig && orig.bankCloseMeta && Number(orig.bankCloseMeta.actualTotalExpenses) > 0 && Number(orig.bankCloseMeta.pendingCc) >= 0) {
+        var tot = Number(orig.bankCloseMeta.actualTotalExpenses);
+        var cc = Math.max(0, Number(orig.bankCloseMeta.pendingCc) || 0);
+        if (cc > 0) {
+          ccMonths.push({ month: orig.month || ('חודש ' + (idx + 1)), cc: cc, debit: Math.max(0, tot - cc), total: tot });
+        }
+      }
+    });
+    if (ccMonths.length > 0) {
+      var sumCc = 0, sumDeb = 0;
+      ccMonths.forEach(function (x) { sumCc += x.cc; sumDeb += x.debit; });
+      var avgDeb = Math.round(sumDeb / ccMonths.length);
+      var debShare = (sumCc + sumDeb) > 0 ? Math.round((sumDeb / (sumCc + sumDeb)) * 100) : 0;
+      debitLeakage = {
+        monthsCount: ccMonths.length,
+        avgCreditCardShekels: Math.round(sumCc / ccMonths.length),
+        avgDebitOrBitShekels: avgDeb,
+        debitSharePct: debShare,
+        annualizedDebitShekels: avgDeb * 12,
+        latestMonth: ccMonths[ccMonths.length - 1]
+      };
+    }
+
+    // 5. Category Tradeoffs & Annualized Lifestyle Cost
+    var categoryDeepMetrics = null;
+    if (closedCategoryStats && closedCategoryStats.categories.length) {
+      var catByKey = {};
+      closedCategoryStats.categories.forEach(function (c) { catByKey[c.key] = c; });
+      var foodAmt = (catByKey.food && catByKey.food.avgMonthlyShekels) || 0;
+      var casualAmt = (catByKey.casualFood && catByKey.casualFood.avgMonthlyShekels) || 0;
+      var cultureAmt = (catByKey.culture && catByKey.culture.avgMonthlyShekels) || 0;
+      var shopAmt = (catByKey.shopping && catByKey.shopping.avgMonthlyShekels) || 0;
+      var otherAmt = (catByKey.other && catByKey.other.avgMonthlyShekels) || 0;
+      var discMonthly = casualAmt + cultureAmt + shopAmt;
+      var totalFoodMonthly = foodAmt + casualAmt;
+      var cut25Disc = Math.round(discMonthly * 0.25);
+      // 5-year future value of monthly deposit at 7%/yr
+      var mRate = Math.pow(1.07, 1 / 12) - 1;
+      var fvCut25In5Y = cut25Disc > 0 ? Math.round(cut25Disc * ((Math.pow(1 + mRate, 60) - 1) / mRate)) : 0;
+      categoryDeepMetrics = {
+        discretionaryMonthlyShekels: discMonthly,
+        discretionaryAnnualShekels: discMonthly * 12,
+        discretionaryAsPctOfIncome: avgInc > 0 ? Math.round((discMonthly / avgInc) * 100) : 0,
+        casualFoodShareOfTotalFoodPct: totalFoodMonthly > 0 ? Math.round((casualAmt / totalFoodMonthly) * 100) : 0,
+        unclassifiedOtherAnnualShekels: otherAmt * 12,
+        cuttingDiscretionaryBy25PctMonthly: cut25Disc,
+        investingThatCutFor5YearsAt7Pct: fvCut25In5Y
+      };
+    }
+
+    // 6. Combined Shock Risk (Open Loans + Unscheduled Expenses)
+    var openLentTotal = 0, openBorrowedTotal = 0;
+    openLoans.forEach(function (l) {
+      if (l.direction === 'lent_to_other') openLentTotal += l.amount;
+      else openBorrowedTotal += l.amount;
+    });
+    var unschedExp = 0, unschedInc = 0;
+    unscheduled.forEach(function (it) {
+      if (it.kind === 'expense') unschedExp += it.amount;
+      else if (it.kind === 'income') unschedInc += it.amount;
+    });
+    var combinedShockRisk = {
+      openLentShekels: openLentTotal,
+      openBorrowedShekels: openBorrowedTotal,
+      lentShareOfLiquidityPct: (Math.max(0, curBalance) + openLentTotal) > 0
+        ? Math.round((openLentTotal / (Math.max(0, curBalance) + openLentTotal)) * 100)
+        : 0,
+      unscheduledExpensesTotal: unschedExp,
+      unscheduledIncomeTotal: unschedInc,
+      minFutureBalanceIfUnscheduledExpHit: Math.round(minFutureBalVal - unschedExp),
+      breaksCushionIfUnscheduledExpHit: (minFutureBalVal - unschedExp) < cushion
+    };
+
+    // 7. Special Sub-Item Clusters & Income Concentration
+    var specClustersMap = {};
+    rows.forEach(function (orig) {
+      (orig.specialItems || []).forEach(function (it) {
+        var amt = Math.round(Number(it && it.amount) || 0);
+        if (amt <= 0) return;
+        var lbl = String((it && it.label) || '').trim() || 'הוצאה מיוחדת';
+        if (!specClustersMap[lbl]) specClustersMap[lbl] = { label: lbl, total: 0, count: 0 };
+        specClustersMap[lbl].total += amt;
+        specClustersMap[lbl].count++;
+      });
+    });
+    var topSpecialClusters = Object.keys(specClustersMap).map(function (k) { return specClustersMap[k]; })
+      .sort(function (a, b) { return b.total - a.total; })
+      .slice(0, 5);
+
+    var futureFromCurCount = curIdx >= 0 ? Math.max(0, series.rows.length - curIdx) : series.rows.length;
+
     var ctx = {
       todayIso: now.toISOString().slice(0, 10),
       currentYear: now.getFullYear(),
@@ -258,16 +436,27 @@
         startBalance: Number(m.v2StartBalance) || 0,
         safetyCushion: cushion,
         currentMonthBalance: curBalance,
-        minFutureBalance: minFuture ? minFuture.endBalance : series.endBalance,
+        minFutureBalance: minFutureBalVal,
         minFutureMonth: minFuture ? minFuture.month : '',
         endOfPlanBalance: series.endBalance,
         totalMonths: series.rows.length,
         openMonthsCount: openRowsCount,
-        avgMonthlyIncome: Math.round(series.totalIncome / rowCount),
-        avgMonthlyInvest: Math.round(series.totalInvest / rowCount),
-        avgMonthlyOngoing: Math.round(series.totalOngoing / rowCount),
-        avgMonthlySpecial: Math.round(series.totalSpecial / rowCount),
+        futureMonthsFromCurrentCount: futureFromCurCount,
+        avgMonthlyIncome: avgInc,
+        avgMonthlyInvest: avgInv,
+        avgMonthlyOngoing: avgOng,
+        avgMonthlySpecial: avgSpec,
+        trueSavingsRatePct: trueSavingsRatePct,
         totalInvestedInPlan: series.totalInvest
+      },
+      deepAnalytics: {
+        forecastBias: forecastBias,
+        idleCashOpportunity: idleCashOpportunity,
+        ongoingVelocity: ongoingVelocity,
+        debitLeakage: debitLeakage,
+        categoryDeepMetrics: categoryDeepMetrics,
+        combinedShockRisk: combinedShockRisk,
+        topSpecialClusters: topSpecialClusters
       },
       ongoingPresets: A.getOngoingPresets(m),
       months: monthsOut,
@@ -398,8 +587,12 @@
       genConfig.thinkingConfig = { thinkingLevel: opts.thinkingLevel };
     }
 
+    var contentsPayload = (Array.isArray(opts.contents) && opts.contents.length)
+      ? opts.contents
+      : [{ role: 'user', parts: [{ text: String(opts.userPrompt || '') }] }];
+
     var reqBody = {
-      contents: [{ role: 'user', parts: [{ text: String(opts.userPrompt || '') }] }],
+      contents: contentsPayload,
       generationConfig: genConfig
     };
     if (opts.systemPrompt) {

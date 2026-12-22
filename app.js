@@ -642,6 +642,8 @@
     }
     document.getElementById('panel-main').classList.toggle('hidden', !isMain);
     document.getElementById('panel-simulator').classList.toggle('hidden', isMain);
+    var mobileFabWrap = document.querySelector('.mobile-fab-wrap');
+    if (mobileFabWrap) mobileFabWrap.classList.toggle('hidden', !isMain);
     renderAll();
   }
 

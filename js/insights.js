@@ -6,16 +6,43 @@
   var S = A.state;
 
   // ==================== RUNTIME AI INSIGHTS STATE ====================
+  var INSIGHTS_PROMPT_VERSION = 2;
+
+  var FOCUS_LENSES = [
+    {
+      id: 'hidden',
+      label: '🧠 הפתעות ודפוסים נסתרים',
+      instruction: 'מצא את 3–4 הממצאים הכי מפתיעים ולא מובנים מאליהם בכל הנתונים: פער תכנון מול מציאות והשלכתו על סוף השנה, כסף רדום שמפסיד תשואה, עלויות שנתיות מצטברות של הרגלים קטנים, וסיכונים צולבים.'
+    },
+    {
+      id: 'bias',
+      label: '🔎 פער תכנון מול מציאות',
+      instruction: 'התמקד בניתוח דיוק התכנון של המשתמש (forecastBias, ongoingVelocity, vsPlannedDelta): האם הוא מתכנן אופטימי מדי או שמרני מדי, מה תהיה היתרה האמיתית בסוף השנה אם הפער יימשך, ובאיזה קטגוריות או חודשים התכנון נשבר.'
+    },
+    {
+      id: 'wealth',
+      label: '💸 כסף רדום וריבית דריבית',
+      instruction: 'התמקד באופטימיזציה של צבירת הון (idleCashOpportunity, trueSavingsRatePct, categoryDeepMetrics): כמה מזומן יושב ללא תועלת מעל הכרית, כמה רווח ריבית דריבית ל-5 ו-10 שנים מוותרים עליו, ואילו מהלכים קטנים יניבו את הקפיצה הגדולה ביותר בהון.'
+    },
+    {
+      id: 'leaks',
+      label: '🕵️ דליפות, הלוואות והפתעות',
+      instruction: 'התמקד בנקודות עיוורון וסיכונים נסתרים (debitLeakage, combinedShockRisk, topSpecialClusters, generalNotes, openLoans): הוצאות דביט/ביט מחוץ לאשראי, שטח אפור ב"כל השאר", הוצאות מיוחדות שחוזרות במסווה, חשיפת הלוואות ומבחן עמידות לפריטים ללא תאריך.'
+    }
+  ];
+
   var aiInsightsState = {
     loading: false,
-    error: ''
+    error: '',
+    activeLens: 'hidden',
+    customFocus: ''
   };
 
   var INSIGHTS_SCHEMA = {
     type: 'OBJECT',
     properties: {
-      headline: { type: 'STRING', description: 'One concise, personalized Hebrew executive summary of the user financial state right now' },
-      statusLabel: { type: 'STRING', description: 'Short Hebrew status badge (2-4 words, e.g. במצב חזק, דורש תשומת לב, במגמת שיפור)' },
+      headline: { type: 'STRING', description: 'One sharp, non-obvious Hebrew takeaway citing the biggest hidden number or projection (NO generic praise or restating table totals)' },
+      statusLabel: { type: 'STRING', description: 'Short Hebrew analytical tag (2-4 words, e.g. פער תכנון חבוי, מזומן לא מנוצל, פוטנציאל צמיחה)' },
       statusTone: { type: 'STRING', enum: ['good', 'warn', 'bad', 'info'] },
       cards: {
         type: 'ARRAY',
@@ -23,13 +50,14 @@
           type: 'OBJECT',
           properties: {
             icon: { type: 'STRING', description: 'Single relevant emoji' },
-            title: { type: 'STRING', description: 'Crisp Hebrew card title (3-6 words)' },
-            badge: { type: 'STRING', description: 'Short metric pill with real number or month (e.g. +450 ₪/ח׳, אוגוסט, 38% מהמזון)' },
+            title: { type: 'STRING', description: 'Intriguing, concrete Hebrew headline revealing a non-obvious discovery (3-7 words)' },
+            impactBadge: { type: 'STRING', description: 'Quantified impact pill (e.g. -2,900 ₪ עד סוף השנה, +14,500 ₪ ב-5 שנים, 38% בדביט/ביט)' },
             tone: { type: 'STRING', enum: ['good', 'warn', 'bad', 'info'] },
-            body: { type: 'STRING', description: '1-2 concise Hebrew sentences citing exact numbers, months, notes, categories, or loans from the user data' },
-            actionTip: { type: 'STRING', description: 'One concrete actionable tip in Hebrew for this week or month' }
+            finding: { type: 'STRING', description: '1-2 sharp Hebrew sentences explaining the NON-OBVIOUS discovery that the user would not spot just by glancing at their table' },
+            mathProof: { type: 'STRING', description: 'Concise transparent calculation proving the finding with real numbers from the JSON (e.g. +380 ₪/ח׳ חריגה × 6 חודשים = -2,280 ₪)' },
+            concreteMove: { type: 'STRING', description: 'One hyper-specific actionable move with exact ₪, % or month name (NEVER vague clichés)' }
           },
-          required: ['icon', 'title', 'badge', 'tone', 'body', 'actionTip']
+          required: ['icon', 'title', 'impactBadge', 'tone', 'finding', 'mathProof', 'concreteMove']
         }
       }
     },
@@ -308,48 +336,78 @@
     };
   }
 
-  // ==================== GEMINI AI INSIGHTS FETCH ====================
-  function refreshGeminiInsights() {
+  // ==================== GEMINI AI DEEP INSIGHTS FETCH ====================
+  function findLens(id) {
+    for (var i = 0; i < FOCUS_LENSES.length; i++) {
+      if (FOCUS_LENSES[i].id === id) return FOCUS_LENSES[i];
+    }
+    return FOCUS_LENSES[0];
+  }
+
+  function refreshGeminiInsights(lensOverride, customQuestionOverride) {
     if (aiInsightsState.loading) return;
     if (!A.hasGeminiApiKey || !A.hasGeminiApiKey()) {
       if (A.openGeminiSettingsModal) A.openGeminiSettingsModal();
       return;
     }
 
+    if (lensOverride) aiInsightsState.activeLens = lensOverride;
+    var customInp = document.getElementById('aiInsightsCustomInput');
+    var customQ = customQuestionOverride != null
+      ? String(customQuestionOverride).trim()
+      : (customInp ? customInp.value.trim() : aiInsightsState.customFocus.trim());
+    aiInsightsState.customFocus = customQ;
+
+    var lens = findLens(aiInsightsState.activeLens);
     var ctxPack = A.buildBudgetAiContext();
     aiInsightsState.loading = true;
     aiInsightsState.error = '';
     if (A.renderMain) A.renderMain();
 
     var systemPrompt = [
-      'אתה יועץ פיננסי אישי חד, פרקטי ומעודד בעברית עבור אפליקציית ניהול תקציב אישי (בשקלים ₪).',
-      'תפקידך לנתח לעומק את כל הנתונים של המשתמש (חודשים סגורים מול פתוחים, מגמת הוצאות שוטפות, פילוח קטגוריות כמו אוכל מול אוכל מזדמן/תרבות/קניות, יחס אשראי/דביט, הוצאות מיוחדות, הלוואות פתוחות, פריטים ללא תאריך והערות חופשיות) ולהפיק 4 עד 6 תובנות חכמות ומותאמות אישית באמת.',
-      'כללים:',
-      '1. אל תחזור בצורה רובוטית על 3 המדדים שכבר מוצגים מעליך (חודשי ביטחון, פנוי להוצאה, חודש הלחץ) — הבא ערך מוסף עמוק: זיהוי מגמות וזחילת הוצאות, חריגות בקטגוריות, הלוואות פתוחות/באיחור, השפעת פריטים ללא תאריך, הזדמנויות להגדלת השקעה, או תובנות מהערות המשתמש.',
-      '2. כל תובנה חייבת להתבסס על מספרים אמיתיים, שמות חודשים או פרטים ספציפיים מתוך ה-JSON — לעולם אל תמציא נתונים.',
-      '3. שלב בין נקודות לתשומת לב/חיסכון לבין חיזוק חיובי אמיתי על מה שעובד טוב.',
-      '4. כל actionTip צריך להיות פעולה קצרה, ברורה ומעשית בעברית.'
+      'אתה אנליסט פיננסי אישי חד ברמת "חוקר נתונים" (Data Detective) בעברית. המשתמש כבר מכיר את הטבלה שלו בעל-פה, ושונא תובנות גנריות או מובנות מאליהן.',
+      'המטרה היחידה שלך: להציף בדיוק 3 עד 4 תגליות **מסדר שני** (second-order insights) שהוא לא היה מחשב בראש לבד ממבט בטבלה.',
+      '',
+      'איסורים מוחלטים (אם תכתוב אחד מאלה — נכשלת):',
+      '❌ אסור לדווח עובדות גלויות מהטבלה או מהכרטיסים למעלה (כמו "המשכורת שלך היא X", "הוצאות השוטפות הן Y", "בחודש Z יש הוצאה מיוחדת גדולה", "היתרה הסופית היא W").',
+      '❌ אסור לחזור על 3 המדדים שכבר מוצגים מעליך (חודשי ביטחון, פנוי להוצאה עכשיו, חודש הלחץ הקרוב).',
+      '❌ אסור קלישאות וחנופה ("כל הכבוד על ההתמדה", "אתה בדרך הנכונה", "מומלץ להמשיך לחסוך", "כדאי להגדיר כרית ביטחון", "שים לב להוצאות הפנאי").',
+      '',
+      'מה חובה להציף (השתמש ב-deepAnalytics שחושבו במדויק ובקשרים צולבים בין כל השדות):',
+      '✅ השלכת פער תכנון מול מציאות קדימה (forecastBias): אם בחודשים שנסגרו הייתה סטייה חודשית ממוצעת, כמה שקלים היא באמת תגרע או תוסיף ליתרה בסוף השנה לעומת מה שמופיע בטבלה.',
+      '✅ עלות אלטרנטיבית של מזומן רדום (idleCashOpportunity): כסף שיושב קבוע מעבר לכרית — כמה רווח ריבית דריבית ב-5 וב-10 שנים הולך לאיבוד אם לא מושקע.',
+      '✅ מכפילים שנתיים וריבית דריבית של דפוסים "קטנים" (ongoingVelocity, categoryDeepMetrics, debitLeakage): למשל כמה בשנה נעלם בדביט/ביט מחוץ לאשראי, מה יחס אוכל מזדמן מסך המזון, או כמה שווה קיצוץ 25% בפנאי בעוד 5 שנים.',
+      '✅ הצלבת סיכונים והערות (combinedShockRisk, topSpecialClusters, generalNotes, openLoans, notes): שילוב הוצאות מיוחדות דומות שחוזרות בחודשים שונים, חשיפת הלוואות מנזילות, או פגיעה צולבת מהערות ללא תאריך.',
+      '✅ בכל כרטיס חובה למלא mathProof עם חישוב מספרי שקוף ומדויק מתוך הנתונים, ו-concreteMove קונקרטי עם סכום/אחוז/חודש ספציפי (בלי מליצות).',
+      '✅ אל תמציא שום מספר שלא קיים או לא נגזר מתמטית מה-JSON.'
     ].join('\n');
 
-    var userPrompt = 'נתח את מצב התקציב הבא והפק תובנות חכמות אישיות:\n' + JSON.stringify(ctxPack.context);
+    var focusBlock = customQ
+      ? ('שאלת המיקוד הספציפית של המשתמש לניתוח הזה:\n"' + customQ + '"\nענה עליה לעומק בעזרת המספרים האמיתיים שלו, ושלב ממצאים לא מובנים מאליהם סביבה.')
+      : ('זווית החקירה שנבחרה (' + lens.label + '):\n' + lens.instruction);
+
+    var userPrompt = focusBlock + '\n\nנתוני התקציב והאנליטיקה המעמיקה (JSON):\n' + JSON.stringify(ctxPack.context);
 
     A.callGeminiJson({
       systemPrompt: systemPrompt,
       userPrompt: userPrompt,
       responseSchema: INSIGHTS_SCHEMA,
-      thinkingLevel: 'low',
+      thinkingLevel: 'medium',
       maxOutputTokens: 4096
     }).then(function (res) {
       aiInsightsState.loading = false;
       aiInsightsState.error = '';
       saveCachedAiInsights({
+        promptVersion: INSIGHTS_PROMPT_VERSION,
+        lensId: customQ ? 'custom' : lens.id,
+        lensLabel: customQ ? ('שאלה: ' + customQ) : lens.label,
         data: res.data,
         modelUsed: res.modelUsed || A.getGeminiModel(),
         dataHash: ctxPack.dataHash,
         updatedAt: new Date().toISOString()
       });
       if (A.renderMain) A.renderMain();
-      A.showToast('תובנות Gemini AI עודכנו ✓');
+      A.showToast('ניתוח העומק של Gemini AI עודכן ✓');
     }).catch(function (err) {
       aiInsightsState.loading = false;
       aiInsightsState.error = (err && err.message) ? err.message : 'שגיאה בקבלת תובנות מ-Gemini';
@@ -361,14 +419,15 @@
   function renderAiInsightsSection(currentDataHash) {
     var hasKey = A.hasGeminiApiKey && A.hasGeminiApiKey();
     var cached = getCachedAiInsights();
-    var isStale = !!(cached && cached.dataHash && currentDataHash && cached.dataHash !== currentDataHash);
+    var isStaleData = !!(cached && cached.dataHash && currentDataHash && cached.dataHash !== currentDataHash);
+    var isOldVersion = !!(cached && Number(cached.promptVersion || 1) < INSIGHTS_PROMPT_VERSION);
 
     var headerActionHtml = '';
     if (!hasKey) {
       headerActionHtml = '<button type="button" class="btn btn-primary insight-action-btn" data-insight-open-gemini="1">🔑 הגדר מפתח Gemini</button>';
     } else {
-      headerActionHtml = '<button type="button" class="btn ' + (cached && !isStale ? 'btn-outlined' : 'btn-primary') + ' insight-action-btn" data-insight-run-gemini="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>' +
-        (aiInsightsState.loading ? '✨ מנתח...' : (cached ? '↻ רענן תובנות AI' : '✨ נתח עם Gemini AI')) +
+      headerActionHtml = '<button type="button" class="btn ' + (cached && !isStaleData && !isOldVersion ? 'btn-outlined' : 'btn-primary') + ' insight-action-btn" data-insight-run-gemini="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>' +
+        (aiInsightsState.loading ? '✨ חוקר נתונים...' : (cached ? '↻ רענן ניתוח עומק' : '✨ הפק ניתוח עומק AI')) +
       '</button>';
     }
 
@@ -376,9 +435,29 @@
     if (cached && cached.updatedAt) {
       metaChips.push('<span class="note-tag">עודכן ' + A.esc(formatAiTimestamp(cached.updatedAt)) + (cached.modelUsed ? (' · ' + A.esc(cached.modelUsed)) : '') + '</span>');
     }
-    if (isStale) {
+    if (cached && cached.lensLabel) {
+      metaChips.push('<span class="note-tag" style="color:var(--primary);">' + A.esc(cached.lensLabel) + '</span>');
+    }
+    if (isOldVersion) {
+      metaChips.push('<span class="insight-pill is-warn">מנוע עומק חדש זמין — לחץ לרענון</span>');
+    } else if (isStaleData) {
       metaChips.push('<span class="insight-pill is-warn">התקציב עודכן מאז הניתוח האחרון</span>');
     }
+
+    var lensBarHtml = hasKey
+      ? '<div class="ai-lens-controls">' +
+          '<div class="ai-lens-chips" role="group" aria-label="בחר זווית ניתוח עומק">' +
+            FOCUS_LENSES.map(function (l) {
+              var isAct = aiInsightsState.activeLens === l.id && !aiInsightsState.customFocus;
+              return '<button type="button" class="ai-lens-chip' + (isAct ? ' is-active' : '') + '" data-insight-lens="' + l.id + '"' + (aiInsightsState.loading ? ' disabled' : '') + '>' + A.esc(l.label) + '</button>';
+            }).join('') +
+          '</div>' +
+          '<div class="ai-lens-ask-row">' +
+            '<input id="aiInsightsCustomInput" type="text" class="input ai-lens-input" value="' + A.esc(aiInsightsState.customFocus || '') + '" placeholder="או שאל שאלה חופשית על המספרים שלך (למשל: איפה אני מדמם כסף בלי לשים לב?)" aria-label="שאלה חופשית לניתוח התקציב"' + (aiInsightsState.loading ? ' disabled' : '') + ' />' +
+            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-ask-custom="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>🔍 חקור</button>' +
+          '</div>' +
+        '</div>'
+      : '';
 
     var innerHtml = '';
     if (aiInsightsState.loading) {
@@ -386,8 +465,8 @@
         '<div class="ai-loading-card ai-loading-compact">' +
           '<div class="ai-spinner" aria-hidden="true"></div>' +
           '<div class="stack" style="gap:2px;">' +
-            '<strong>Gemini AI סורק את ההוצאות, הקטגוריות, ההלוואות וההערות שלך...</strong>' +
-            '<span class="muted" style="font-size:12px;">מאתר דפוסים והזדמנויות חיסכון מותאמות אישית</span>' +
+            '<strong>Gemini AI מריץ ניתוח עומק על המספרים שלך...</strong>' +
+            '<span class="muted" style="font-size:12px;">בודק פערי תכנון מול מציאות, מזומן רדום, דליפות דביט/ביט, קטגוריות והשלכות ל-5 שנים</span>' +
           '</div>' +
         '</div>';
     } else if (aiInsightsState.error) {
@@ -403,8 +482,8 @@
       innerHtml =
         '<div class="ai-setup-callout">' +
           '<div class="stack" style="gap:4px;">' +
-            '<strong>✨ הפעל מאמן פיננסי אישי מבוסס Gemini AI</strong>' +
-            '<div class="muted" style="font-size:13px;">חבר פעם אחת מפתח Gemini API (חינמי ב-Google AI Studio, מסתנכרן בחשבון ה-Firebase שלך) כדי לקבל תובנות חכמות ואישיות על מגמות הוצאות, קטגוריות, הלוואות, מיוחדות והערות — וגם להפעיל את סימולטור היעדים החופשי.</div>' +
+            '<strong>🔬 ניתוח עומק לא מובן מאליו עם Gemini AI</strong>' +
+            '<div class="muted" style="font-size:13px;">חבר פעם אחת מפתח Gemini API (חינמי ב-Google AI Studio) כדי לגלות פערי תכנון נסתרים, עלות מזומן רדום בריבית דריבית, דליפות דביט/ביט והצלבות בין הלוואות לקטגוריות.</div>' +
           '</div>' +
           '<button type="button" class="btn btn-primary" data-insight-open-gemini="1">🔑 חבר מפתח Gemini בהגדרות</button>' +
         '</div>';
@@ -412,10 +491,10 @@
       innerHtml =
         '<div class="ai-setup-callout">' +
           '<div class="stack" style="gap:4px;">' +
-            '<strong>✨ Gemini AI מוכן לנתח את התקציב שלך</strong>' +
-            '<div class="muted" style="font-size:13px;">לחץ על "נתח עם Gemini AI" כדי לקבל ניתוח עומק מותאם אישית. התוצאה נשמרת במטמון ומתעדכנת רק כשאתה מבקש לרענן.</div>' +
+            '<strong>🔬 Gemini AI מוכן לחקור דפוסים נסתרים בתקציב שלך</strong>' +
+            '<div class="muted" style="font-size:13px;">בחר זווית חקירה למעלה או לחץ על "הפק ניתוח עומק AI" כדי לגלות תובנות מסדר שני עם הוכחות מתמטיות.</div>' +
           '</div>' +
-          '<button type="button" class="btn btn-primary" data-insight-run-gemini="1">✨ נתח עם Gemini AI</button>' +
+          '<button type="button" class="btn btn-primary" data-insight-run-gemini="1">✨ הפק ניתוח עומק AI</button>' +
         '</div>';
     } else {
       var d = cached.data || {};
@@ -424,20 +503,25 @@
       var cardsHtml = cards.map(function (c) {
         var toneCls = c.tone === 'good' ? 'is-good' : (c.tone === 'bad' ? 'is-bad' : (c.tone === 'warn' ? 'is-warn' : 'is-neutral'));
         var isAlert = c.tone === 'bad' || c.tone === 'warn';
+        var pillTxt = c.impactBadge || c.badge || '';
+        var mainTxt = c.finding || c.body || '';
+        var moveTxt = c.concreteMove || c.actionTip || '';
+        var proofTxt = c.mathProof || '';
         return '<div class="insight-tile' + (isAlert ? ' is-alert' : '') + '">' +
           '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">' + A.esc(c.icon || '✨') + ' ' + A.esc(c.title || '') + '</span>' +
-            (c.badge ? '<span class="insight-pill ' + toneCls + ' num">' + A.esc(c.badge) + '</span>' : '') +
+            '<span class="insight-tile-title">' + A.esc(c.icon || '🔬') + ' ' + A.esc(c.title || '') + '</span>' +
+            (pillTxt ? '<span class="insight-pill ' + toneCls + ' num">' + A.esc(pillTxt) + '</span>' : '') +
           '</div>' +
-          '<div class="insight-explain">' + A.esc(c.body || '') + '</div>' +
-          (c.actionTip ? '<div class="insight-tip-box">💡 <strong>מה לעשות:</strong> ' + A.esc(c.actionTip) + '</div>' : '') +
+          '<div class="insight-explain">' + A.esc(mainTxt) + '</div>' +
+          (proofTxt ? '<div class="ai-math-proof num">📐 ' + A.esc(proofTxt) + '</div>' : '') +
+          (moveTxt ? '<div class="insight-tip-box">⚡ <strong>מהלך מומלץ:</strong> ' + A.esc(moveTxt) + '</div>' : '') +
         '</div>';
       }).join('');
 
       innerHtml =
         (d.headline
           ? '<div class="ai-insights-headline-bar">' +
-              '<span class="insight-pill ' + stTone + '">' + A.esc(d.statusLabel || 'ניתוח AI') + '</span>' +
+              '<span class="insight-pill ' + stTone + '">' + A.esc(d.statusLabel || 'ממצא מרכזי') + '</span>' +
               '<span>' + A.esc(d.headline) + '</span>' +
             '</div>'
           : '') +
@@ -447,11 +531,12 @@
     return '<div class="ai-insights-panel">' +
       '<div class="ai-insights-panel-head">' +
         '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
-          '<span class="insight-tile-title">✨ תובנות אישיות של Gemini AI</span>' +
+          '<span class="insight-tile-title">🔬 ניתוח עומק וממצאים נסתרים (Gemini AI)</span>' +
           metaChips.join('') +
         '</div>' +
         headerActionHtml +
       '</div>' +
+      lensBarHtml +
       innerHtml +
     '</div>';
   }
@@ -489,7 +574,6 @@
     summaryEl.innerHTML = headerPills.join('');
 
     // ==================== HERO ROW (3 INSTANT MATH CARDS) ====================
-    // HERO 1: חודשי ביטחון
     var sm = ins.securityMonths;
     var smCls = sm.runwayOngoing >= 3 ? 'is-good' : (sm.runwayOngoing >= 1 ? 'is-warn' : 'is-bad');
     var smBadge = sm.burnOngoing <= 0
@@ -527,7 +611,6 @@
         '<div class="kpi-sub-chips">' + smChips.join('') + '</div>' +
       '</div>';
 
-    // HERO 2: כמה מותר לי להוציא עכשיו? (Safe-to-Spend)
     var sts = ins.safeToSpend;
     var stsCls = sts.amount > 1000 ? 'is-good' : (sts.amount >= 0 ? 'is-warn' : 'is-bad');
     var stsColor = sts.amount > 0 ? 'var(--net-pos)' : 'var(--error)';
@@ -562,7 +645,6 @@
         '<div class="kpi-sub-chips">' + stsChips.join('') + '</div>' +
       '</div>';
 
-    // HERO 3: חודש הלחץ הקרוב והמלצת פתרון
     var st = ins.stressMonth;
     var heroStressHtml = '';
     if (st.row) {
@@ -716,7 +798,7 @@
         '</div>';
     }
 
-    // ==================== GEMINI AI INSIGHTS SECTION ====================
+    // ==================== GEMINI AI DEEP INSIGHTS SECTION ====================
     var aiSectionHtml = renderAiInsightsSection(ctxPack.dataHash);
 
     body.innerHTML =
@@ -740,10 +822,39 @@
     var body = document.getElementById('mainInsightsBody');
     if (!body) return;
 
+    body.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'aiInsightsCustomInput') {
+        aiInsightsState.customFocus = e.target.value;
+      }
+    });
+
+    body.addEventListener('keydown', function (e) {
+      if (e.target && e.target.id === 'aiInsightsCustomInput' && e.key === 'Enter') {
+        e.preventDefault();
+        refreshGeminiInsights(null, e.target.value);
+      }
+    });
+
     body.addEventListener('click', function (e) {
       var runAi = e.target.closest ? e.target.closest('[data-insight-run-gemini]') : null;
       if (runAi) {
         refreshGeminiInsights();
+        return;
+      }
+
+      var askCustom = e.target.closest ? e.target.closest('[data-insight-ask-custom]') : null;
+      if (askCustom) {
+        var inp = document.getElementById('aiInsightsCustomInput');
+        refreshGeminiInsights(null, inp ? inp.value : aiInsightsState.customFocus);
+        return;
+      }
+
+      var lensBtn = e.target.closest ? e.target.closest('[data-insight-lens]') : null;
+      if (lensBtn) {
+        var chosenLens = lensBtn.dataset.insightLens || 'hidden';
+        aiInsightsState.activeLens = chosenLens;
+        aiInsightsState.customFocus = '';
+        refreshGeminiInsights(chosenLens, '');
         return;
       }
 
