@@ -1,17 +1,99 @@
 rules_version = '2';
 
+// Assumed Data Model:
+//   Document /users/{userId}/budget/main -> single per-user budget payload:
+//     - mainData: map (required; v2Rows list <= 600, optional v2Loans list <= 500, optional ongoingPresets list <= 20)
+//     - version: number (optional)
+//     - updatedAt: string <= 64 (optional ISO timestamp)
+//     - generalNotes: map (optional; freeText string <= 50000, items list <= 500, collapsed bool)
+//     - aiSettings: map (optional; apiKey string <= 256, model string <= 100)
+//     - aiGoalHistory: list <= 50 (optional)
+//     - aiInsightsCache: map <= 20 keys or null (optional)
+//     - syncClientId: string <= 128, syncRev: number, syncToken: string <= 128 (optional sync metadata)
+//     - simulatorData / simulatorScenarios / activeScenarioId: optional legacy fields for un-refreshed clients
+//
+// Access Matrix:
+//   - /users/{userId}/budget/main:
+//       get: owner only (request.auth.uid == userId)
+//       list: denied (app only accesses fixed doc 'main' via doc().get() / onSnapshot())
+//       create, update: owner only + isValidBudgetDoc(request.resource.data)
+//       delete: denied (app never deletes the budget document)
+//   - All other paths: denied by default
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each authenticated user can read and write only their own budget document(s)
-    match /users/{userId}/budget/{docId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.mainData is map
-        && request.resource.data.mainData.v2Rows is list;
+    function isAuthenticated() {
+      return request.auth != null;
     }
 
-    // Deny all other paths by default
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidMainData(m) {
+      return m is map
+        && m.keys().size() <= 30
+        && ('v2Rows' in m)
+        && m.v2Rows is list
+        && m.v2Rows.size() <= 600
+        && (!('v2Loans' in m) || (m.v2Loans is list && m.v2Loans.size() <= 500))
+        && (!('ongoingPresets' in m) || (m.ongoingPresets is list && m.ongoingPresets.size() <= 20));
+    }
+
+    function isValidGeneralNotes(gn) {
+      return gn is map
+        && gn.keys().size() <= 10
+        && (!('freeText' in gn) || (gn.freeText is string && gn.freeText.size() <= 50000))
+        && (!('items' in gn) || (gn.items is list && gn.items.size() <= 500))
+        && (!('collapsed' in gn) || gn.collapsed is bool);
+    }
+
+    function isValidAiSettings(ai) {
+      return ai is map
+        && ai.keys().size() <= 10
+        && (!('apiKey' in ai) || (ai.apiKey is string && ai.apiKey.size() <= 256))
+        && (!('model' in ai) || (ai.model is string && ai.model.size() <= 100));
+    }
+
+    function isValidBudgetDoc(data) {
+      return data.keys().hasAll(['mainData'])
+        && data.keys().hasOnly([
+          'version',
+          'updatedAt',
+          'mainData',
+          'generalNotes',
+          'aiSettings',
+          'aiGoalHistory',
+          'aiInsightsCache',
+          'syncClientId',
+          'syncRev',
+          'syncToken',
+          'simulatorData',
+          'simulatorScenarios',
+          'activeScenarioId'
+        ])
+        && isValidMainData(data.mainData)
+        && (!('version' in data) || data.version is number)
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('generalNotes' in data) || isValidGeneralNotes(data.generalNotes))
+        && (!('aiSettings' in data) || isValidAiSettings(data.aiSettings))
+        && (!('aiGoalHistory' in data) || (data.aiGoalHistory is list && data.aiGoalHistory.size() <= 50))
+        && (!('aiInsightsCache' in data) || data.aiInsightsCache == null || (data.aiInsightsCache is map && data.aiInsightsCache.keys().size() <= 20))
+        && (!('syncClientId' in data) || (data.syncClientId is string && data.syncClientId.size() <= 128))
+        && (!('syncRev' in data) || data.syncRev is number)
+        && (!('syncToken' in data) || (data.syncToken is string && data.syncToken.size() <= 128))
+        && (!('simulatorData' in data) || (data.simulatorData is map && data.simulatorData.keys().size() <= 30))
+        && (!('simulatorScenarios' in data) || (data.simulatorScenarios is list && data.simulatorScenarios.size() <= 50))
+        && (!('activeScenarioId' in data) || data.activeScenarioId == null || (data.activeScenarioId is string && data.activeScenarioId.size() <= 128));
+    }
+
+    match /users/{userId}/budget/main {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update: if isOwner(userId) && isValidBudgetDoc(request.resource.data);
+      allow delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
