@@ -14,37 +14,16 @@
   <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=2" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=2" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://lh3.googleusercontent.com https://*.googleusercontent.com; connect-src 'self' https://www.gstatic.com https://*.googleapis.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://generativelanguage.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@700;800;900&display=swap" rel="stylesheet" />
-  <script>
-    (function () {
-      try {
-        var palettes = {
-          pink: { light: '#c21872', dark: '#181015' },
-          mediterranean: { light: '#006b5e', dark: '#0e1513' },
-          citrus: { light: '#8a5100', dark: '#17130e' },
-          ocean: { light: '#1858a8', dark: '#10141c' },
-          pomegranate: { light: '#9c2f4f', dark: '#191113' },
-          orchid: { light: '#8b2699', dark: '#161118' }
-        };
-        var savedPalette = window.localStorage.getItem('budget_v2_palette');
-        var pal = (savedPalette && palettes[savedPalette]) ? savedPalette : 'pink';
-        var savedTheme = window.localStorage.getItem('budget_v2_theme');
-        var theme = (savedTheme === 'dark' || savedTheme === 'light')
-          ? savedTheme
-          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        document.documentElement.setAttribute('data-palette', pal);
-        document.documentElement.setAttribute('data-theme', theme);
-        var meta = document.getElementById('themeColorMeta');
-        if (meta) meta.setAttribute('content', palettes[pal][theme]);
-      } catch (e) {}
-    })();
-  </script>
-  <link rel="stylesheet" href="styles.css?v=25" />
+  <script src="js/theme-init.js?v=26"></script>
+  <link rel="stylesheet" href="styles.css?v=26" />
 </head>
 <body>
 
@@ -641,17 +620,6 @@
           <button id="uploadJsonBackupBtn" type="button" class="btn">טען JSON</button>
           <input id="uploadJsonBackupInput" type="file" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" />
         </div>
-
-        <details class="legacy-import-details">
-          <summary class="muted" style="cursor: pointer; font-weight: 600;">ייבוא חד-פעמי מ-Apps Script ישן (אופציונלי)</summary>
-          <div class="stack" style="gap: 8px; margin-top: 8px;">
-            <input id="legacyScriptUrlInput" type="url" dir="ltr" class="input" placeholder="https://script.google.com/macros/s/.../exec" aria-label="כתובת Apps Script לייבוא" />
-            <div class="row">
-              <input id="legacyScriptPassInput" type="password" inputmode="numeric" class="input" style="flex: 1;" placeholder="קוד גישה ישן" aria-label="קוד גישה לייבוא" />
-              <button id="importLegacyScriptBtn" type="button" class="btn btn-outlined">ייבא ל-Firebase</button>
-            </div>
-          </div>
-        </details>
       </div>
     </div>
   </div>
@@ -851,16 +819,16 @@
   </div>
 
   <!-- App Shell Scripts (served instantaneously from SW cache; Firebase SDKs load asynchronously in js/sync.js) -->
-  <script src="firebase-config.js?v=25" defer></script>
-  <script src="charts.js?v=25" defer></script>
-  <script src="js/core.js?v=25" defer></script>
-  <script src="js/gemini.js?v=25" defer></script>
-  <script src="js/sync.js?v=25" defer></script>
-  <script src="js/insights.js?v=25" defer></script>
-  <script src="js/month-close.js?v=25" defer></script>
-  <script src="js/loans.js?v=25" defer></script>
-  <script src="js/general-notes.js?v=25" defer></script>
-  <script src="js/simulator.js?v=25" defer></script>
-  <script src="app.js?v=25" defer></script>
+  <script src="firebase-config.js?v=26" defer></script>
+  <script src="charts.js?v=26" defer></script>
+  <script src="js/core.js?v=26" defer></script>
+  <script src="js/gemini.js?v=26" defer></script>
+  <script src="js/sync.js?v=26" defer></script>
+  <script src="js/insights.js?v=26" defer></script>
+  <script src="js/month-close.js?v=26" defer></script>
+  <script src="js/loans.js?v=26" defer></script>
+  <script src="js/general-notes.js?v=26" defer></script>
+  <script src="js/simulator.js?v=26" defer></script>
+  <script src="app.js?v=26" defer></script>
 </body>
 </html>

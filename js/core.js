@@ -118,7 +118,26 @@
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeHttpsUrl(url) {
+    if (typeof url !== 'string' || !url.trim()) return '';
+    try {
+      var parsed = new URL(url.trim());
+      return parsed.protocol === 'https:' ? parsed.href : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function cssEscapeValue(str) {
+    var s = String(str == null ? '' : str);
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      return CSS.escape(s);
+    }
+    return s.replace(/([\\"\[\]])/g, '\\$1');
   }
 
   function highlightMatch(text, query) {
@@ -548,18 +567,23 @@
 
   function ensureMainSettings(mainData) {
     if (!mainData || typeof mainData !== 'object') return mainData;
+    if ('v2Goals' in mainData) delete mainData.v2Goals;
+    if ('v2GoalsCollapsed' in mainData) delete mainData.v2GoalsCollapsed;
+    if ('_syncToken' in mainData) delete mainData._syncToken;
     if (!Array.isArray(mainData.v2Rows)) mainData.v2Rows = [];
-    mainData.v2Rows = mainData.v2Rows.filter(function (r) { return r && typeof r === 'object'; });
+    mainData.v2Rows = mainData.v2Rows.filter(function (r) { return r && typeof r === 'object'; }).slice(0, 600);
     mainData.v2Rows.forEach(function (r, idx) {
       if (!r.id) r.id = 'r-' + idx + '-' + Date.now();
       r.investPct = getRowInvestPct(r);
     });
-    mainData.v2Loans = normalizeLoansList(mainData.v2Loans);
+    mainData.v2Loans = normalizeLoansList(mainData.v2Loans).slice(0, 500);
     if (typeof mainData.v2LoansCollapsed !== 'boolean') mainData.v2LoansCollapsed = false;
     if (typeof mainData.v2InsightsCollapsed !== 'boolean') mainData.v2InsightsCollapsed = false;
     mainData.v2SafetyCushion = Math.max(0, Math.round(Number(mainData.v2SafetyCushion) || 0));
     if (!Array.isArray(mainData.ongoingPresets) || mainData.ongoingPresets.length < 2) {
       mainData.ongoingPresets = clone(CONSTANTS.DEFAULT_ONGOING_PRESETS);
+    } else if (mainData.ongoingPresets.length > 20) {
+      mainData.ongoingPresets = mainData.ongoingPresets.slice(0, 20);
     }
     return mainData;
   }
@@ -578,12 +602,15 @@
     // Strip removed legacy v2 spreadsheet simulator blobs so Firestore & localStorage stay lean
     if ('simulatorData' in payload) delete payload.simulatorData;
     if ('simulatorScenarios' in payload) delete payload.simulatorScenarios;
+    if ('activeScenarioId' in payload) delete payload.activeScenarioId;
 
     if (!payload.generalNotes || typeof payload.generalNotes !== 'object') {
       payload.generalNotes = createDefaultGeneralNotes();
     }
     if (typeof payload.generalNotes.freeText !== 'string') payload.generalNotes.freeText = '';
+    else if (payload.generalNotes.freeText.length > 50000) payload.generalNotes.freeText = payload.generalNotes.freeText.slice(0, 50000);
     if (!Array.isArray(payload.generalNotes.items)) payload.generalNotes.items = [];
+    else if (payload.generalNotes.items.length > 500) payload.generalNotes.items = payload.generalNotes.items.slice(0, 500);
     if (typeof payload.generalNotes.collapsed !== 'boolean') payload.generalNotes.collapsed = false;
 
     if (!payload.aiSettings || typeof payload.aiSettings !== 'object') {
@@ -595,10 +622,68 @@
       }
     }
     if (!Array.isArray(payload.aiGoalHistory)) payload.aiGoalHistory = [];
+    else if (payload.aiGoalHistory.length > 50) payload.aiGoalHistory = payload.aiGoalHistory.slice(0, 50);
     if (payload.aiInsightsCache !== null && typeof payload.aiInsightsCache !== 'object') {
       payload.aiInsightsCache = null;
     }
     return payload;
+  }
+
+  function sanitizeImportedPayload(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    if (!raw.mainData || typeof raw.mainData !== 'object' || !Array.isArray(raw.mainData.v2Rows)) return null;
+
+    var srcMain = raw.mainData;
+    var cleanMain = {
+      v2StartBalance: isFinite(Number(srcMain.v2StartBalance)) ? Number(srcMain.v2StartBalance) : CONSTANTS.DEFAULT_MAIN_DATA.v2StartBalance,
+      ongoingPresets: Array.isArray(srcMain.ongoingPresets) ? clone(srcMain.ongoingPresets.slice(0, 20)) : clone(CONSTANTS.DEFAULT_ONGOING_PRESETS),
+      v2Rows: clone(srcMain.v2Rows.filter(function (r) { return r && typeof r === 'object' && !Array.isArray(r); }).slice(0, 600)),
+      v2Loans: Array.isArray(srcMain.v2Loans) ? clone(srcMain.v2Loans.slice(0, 500)) : [],
+      v2LoansCollapsed: !!srcMain.v2LoansCollapsed,
+      v2InsightsCollapsed: !!srcMain.v2InsightsCollapsed,
+      v2SafetyCushion: Math.max(0, Math.round(Number(srcMain.v2SafetyCushion) || 0)),
+      v2NovRoundingAdj: srcMain.v2NovRoundingAdj == null ? 0 : (isFinite(Number(srcMain.v2NovRoundingAdj)) ? Number(srcMain.v2NovRoundingAdj) : 0),
+      lastModifiedAt: typeof srcMain.lastModifiedAt === 'string' ? srcMain.lastModifiedAt.slice(0, 64) : new Date().toISOString()
+    };
+
+    var srcGn = (raw.generalNotes && typeof raw.generalNotes === 'object' && !Array.isArray(raw.generalNotes))
+      ? raw.generalNotes
+      : createDefaultGeneralNotes();
+    var cleanGnItems = Array.isArray(srcGn.items)
+      ? srcGn.items
+          .filter(function (it) { return it && typeof it === 'object' && !Array.isArray(it); })
+          .slice(0, 500)
+          .map(function (it, idx) {
+            return {
+              id: typeof it.id === 'string' && it.id ? it.id.slice(0, 80) : ('gn-' + idx + '-' + Date.now()),
+              kind: (it.kind === 'income' || it.kind === 'expense') ? it.kind : 'note',
+              text: typeof it.text === 'string' ? it.text.slice(0, 1000) : '',
+              amount: (it.amount === '' || it.amount == null) ? '' : Math.max(0, Math.round(Number(it.amount) || 0))
+            };
+          })
+      : [];
+
+    var cleanPayload = {
+      version: (typeof raw.version === 'number' && isFinite(raw.version) && raw.version >= 0 && raw.version <= 100) ? Math.round(raw.version) : 3,
+      updatedAt: new Date().toISOString(),
+      mainData: cleanMain,
+      generalNotes: {
+        collapsed: !!srcGn.collapsed,
+        freeText: typeof srcGn.freeText === 'string' ? srcGn.freeText.slice(0, 50000) : '',
+        items: cleanGnItems
+      },
+      // Never import apiKey from an untrusted backup JSON file
+      aiSettings: {
+        apiKey: '',
+        model: (raw.aiSettings && typeof raw.aiSettings.model === 'string' && raw.aiSettings.model.trim())
+          ? raw.aiSettings.model.trim().slice(0, 100)
+          : 'gemini-helium'
+      },
+      aiGoalHistory: Array.isArray(raw.aiGoalHistory) ? clone(raw.aiGoalHistory.slice(0, 50)) : [],
+      aiInsightsCache: null
+    };
+
+    return ensurePayloadIntegrity(cleanPayload);
   }
 
   function createDefaultPayload() {
@@ -1739,9 +1824,10 @@
       '</div>';
     }).filter(Boolean).join('');
 
+    var escapedKey = cssEscapeValue(key);
     var tbody = document.getElementById('mainTableBody');
     if (tbody) {
-      var toggleBtn = tbody.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
+      var toggleBtn = tbody.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + escapedKey + '"]');
       if (toggleBtn && toggleBtn.parentElement) {
         var wrap = toggleBtn.parentElement;
         var existingList = wrap.querySelector('.notes-preview-list');
@@ -1760,7 +1846,7 @@
 
     var mobile = document.getElementById('mainMobileList');
     if (mobile) {
-      var mBtn = mobile.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
+      var mBtn = mobile.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + escapedKey + '"]');
       var box = mBtn && mBtn.closest ? mBtn.closest('.m-notes-box') : null;
       if (box) {
         var detailCount = countRowDetails(row);
@@ -2196,6 +2282,8 @@
   BudgetApp.fmtSigned = fmtSigned;
   BudgetApp.fmtSignedPlain = fmtSignedPlain;
   BudgetApp.esc = esc;
+  BudgetApp.safeHttpsUrl = safeHttpsUrl;
+  BudgetApp.cssEscapeValue = cssEscapeValue;
   BudgetApp.highlightMatch = highlightMatch;
 
   BudgetApp.ICONS = ICONS;
@@ -2220,6 +2308,7 @@
   BudgetApp.ensureMainSettings = ensureMainSettings;
   BudgetApp.createDefaultGeneralNotes = createDefaultGeneralNotes;
   BudgetApp.ensurePayloadIntegrity = ensurePayloadIntegrity;
+  BudgetApp.sanitizeImportedPayload = sanitizeImportedPayload;
   BudgetApp.createDefaultPayload = createDefaultPayload;
   BudgetApp.loadLocalPayload = loadLocalPayload;
   BudgetApp.onMainDataChanged = onMainDataChanged;

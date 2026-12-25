@@ -1,62 +1,208 @@
 rules_version = '2';
 
-// Assumed Data Model:
-//   Document /users/{userId}/budget/main -> single per-user budget payload:
-//     - mainData: map (required; v2Rows list <= 600, optional v2Loans list <= 500, optional ongoingPresets list <= 20)
-//     - version: number (optional)
-//     - updatedAt: string <= 64 (optional ISO timestamp)
-//     - generalNotes: map (optional; freeText string <= 50000, items list <= 500, collapsed bool)
-//     - aiSettings: map (optional; apiKey string <= 256, model string <= 100)
-//     - aiGoalHistory: list <= 50 (optional)
-//     - aiInsightsCache: map <= 20 keys or null (optional)
-//     - syncClientId: string <= 128, syncRev: number, syncToken: string <= 128 (optional sync metadata)
-//     - simulatorData / simulatorScenarios / activeScenarioId: optional legacy fields for un-refreshed clients
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
 //
-// Access Matrix:
+// Collection path: /users/{userId}/budget
+// Document ID:     main (single-owner personal budget payload)
+//
+// Top-level fields:
+//   - mainData: map (required)
+//       - v2Rows: list <= 600 (required) - monthly budget rows
+//       - v2StartBalance: number (optional) - opening account balance (may be negative)
+//       - ongoingPresets: list <= 20 (optional) - quick ongoing expense presets
+//       - v2Loans: list <= 500 (optional) - tracked lent/borrowed loans
+//       - v2LoansCollapsed: bool (optional) - loans section UI state
+//       - v2InsightsCollapsed: bool (optional) - insights section UI state
+//       - v2SafetyCushion: number >= 0 (optional) - minimum balance cushion
+//       - v2NovRoundingAdj: number or null (optional) - legacy rounding adjustment
+//       - lastModifiedAt: string <= 64 (optional) - ISO timestamp of last budget edit
+//       - v2Goals: list <= 100 (optional legacy) - removed goals list for compatibility
+//       - v2GoalsCollapsed: bool (optional legacy) - removed goals UI state
+//       - _syncToken: string <= 128 (optional legacy) - legacy Apps Script sync token
+//   - version: number 0..100 (optional) - payload schema version
+//   - updatedAt: string <= 64 (optional) - ISO timestamp written on each sync
+//   - generalNotes: map (optional)
+//       - freeText: string <= 50000 (optional) - free-form notes text
+//       - items: list <= 500 (optional) - unscheduled note/income/expense items
+//       - collapsed: bool (optional) - general notes UI state
+//   - aiSettings: map (optional)
+//       - apiKey: string <= 256 (optional) - owner's Gemini API key
+//       - model: string <= 100 (optional) - selected Gemini model ID
+//   - aiGoalHistory: list <= 50 (optional) - recent AI simulator goal prompts
+//   - aiInsightsCache: map or null (optional) - cached Gemini deep insights (v1 & v2)
+//       - promptVersion: number >= 0 (optional, v2+)
+//       - lensId: string <= 64 (optional, v2+)
+//       - lensLabel: string <= 500 (optional, v2+)
+//       - data: map (optional)
+//           - headline: string <= 1000 (optional)
+//           - statusLabel: string <= 200 (optional)
+//           - statusTone: string in ['good', 'warn', 'bad', 'info'] (optional)
+//           - cards: list <= 20 (optional)
+//       - modelUsed: string <= 100 (optional)
+//       - dataHash: string <= 64 (optional)
+//       - updatedAt: string <= 64 (optional)
+//   - syncClientId: string <= 128 (optional) - device sync identifier
+//   - syncRev: number >= 0 (optional) - monotonic per-client revision counter
+//   - syncToken: string <= 128 (optional) - echo-suppression token
+//   - simulatorData: map or null (optional legacy; strictly schema-validated for un-refreshed PWAs)
+//   - simulatorScenarios: list <= 50 or null (optional legacy)
+//   - activeScenarioId: string <= 128 or null (optional legacy)
+//
+// ===============================================================
+// Access Matrix (Single-Owner Personal App)
+// ===============================================================
+//
 //   - /users/{userId}/budget/main:
-//       get: owner only (request.auth.uid == userId)
-//       list: denied (app only accesses fixed doc 'main' via doc().get() / onSnapshot())
-//       create, update: owner only + isValidBudgetDoc(request.resource.data)
+//       get:    verified owner only (auth.uid == userId && email_verified && email == '148tomer@gmail.com')
+//       list:   denied (app only accesses fixed doc 'main' via doc().get() / onSnapshot())
+//       create: verified owner only + isValidBudgetDoc(request.resource.data)
+//       update: verified owner only + isValidBudgetDoc(request.resource.data)
 //       delete: denied (app never deletes the budget document)
 //   - All other paths: denied by default
+//
+// ===============================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ==================== AUTH & IDENTITY HELPERS ====================
     function isAuthenticated() {
       return request.auth != null;
     }
 
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+      return isAuthenticated()
+        && request.auth.uid == userId
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true
+        && ('email' in request.auth.token)
+        && request.auth.token.email == '148tomer@gmail.com';
     }
 
+    // ==================== PRIMITIVE VALIDATION HELPERS ====================
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    // ==================== DOMAIN VALIDATORS ====================
     function isValidMainData(m) {
       return m is map
-        && m.keys().size() <= 30
-        && ('v2Rows' in m)
-        && m.v2Rows is list
-        && m.v2Rows.size() <= 600
-        && (!('v2Loans' in m) || (m.v2Loans is list && m.v2Loans.size() <= 500))
-        && (!('ongoingPresets' in m) || (m.ongoingPresets is list && m.ongoingPresets.size() <= 20));
+        && m.keys().hasAll(['v2Rows'])
+        && m.keys().hasOnly([
+          'v2StartBalance',
+          'ongoingPresets',
+          'v2Rows',
+          'v2Loans',
+          'v2LoansCollapsed',
+          'v2InsightsCollapsed',
+          'v2SafetyCushion',
+          'v2NovRoundingAdj',
+          'lastModifiedAt',
+          'v2Goals',
+          'v2GoalsCollapsed',
+          '_syncToken'
+        ])
+        && isValidList(m.v2Rows, 600)
+        && (!('v2StartBalance' in m) || m.v2StartBalance is number)
+        && (!('v2SafetyCushion' in m) || (m.v2SafetyCushion is number && m.v2SafetyCushion >= 0))
+        && (!('v2NovRoundingAdj' in m) || m.v2NovRoundingAdj == null || m.v2NovRoundingAdj is number)
+        && (!('v2LoansCollapsed' in m) || m.v2LoansCollapsed is bool)
+        && (!('v2InsightsCollapsed' in m) || m.v2InsightsCollapsed is bool)
+        && (!('lastModifiedAt' in m) || isValidString(m.lastModifiedAt, 64))
+        && (!('v2Loans' in m) || isValidList(m.v2Loans, 500))
+        && (!('ongoingPresets' in m) || isValidList(m.ongoingPresets, 20))
+        && (!('v2Goals' in m) || isValidList(m.v2Goals, 100))
+        && (!('v2GoalsCollapsed' in m) || m.v2GoalsCollapsed is bool)
+        && (!('_syncToken' in m) || isValidString(m._syncToken, 128));
     }
 
     function isValidGeneralNotes(gn) {
       return gn is map
-        && gn.keys().size() <= 10
-        && (!('freeText' in gn) || (gn.freeText is string && gn.freeText.size() <= 50000))
-        && (!('items' in gn) || (gn.items is list && gn.items.size() <= 500))
+        && gn.keys().hasOnly(['freeText', 'items', 'collapsed'])
+        && (!('freeText' in gn) || isValidString(gn.freeText, 50000))
+        && (!('items' in gn) || isValidList(gn.items, 500))
         && (!('collapsed' in gn) || gn.collapsed is bool);
     }
 
     function isValidAiSettings(ai) {
       return ai is map
-        && ai.keys().size() <= 10
-        && (!('apiKey' in ai) || (ai.apiKey is string && ai.apiKey.size() <= 256))
-        && (!('model' in ai) || (ai.model is string && ai.model.size() <= 100));
+        && ai.keys().hasOnly(['apiKey', 'model'])
+        && (!('apiKey' in ai) || isValidString(ai.apiKey, 256))
+        && (!('model' in ai) || isValidString(ai.model, 100));
+    }
+
+    function isValidAiInsightsData(d) {
+      return d is map
+        && d.keys().hasOnly(['headline', 'statusLabel', 'statusTone', 'cards'])
+        && (!('headline' in d) || isValidString(d.headline, 1000))
+        && (!('statusLabel' in d) || isValidString(d.statusLabel, 200))
+        && (!('statusTone' in d) || (d.statusTone is string && d.statusTone in ['good', 'warn', 'bad', 'info']))
+        && (!('cards' in d) || isValidList(d.cards, 20));
+    }
+
+    function isValidAiInsightsCache(cache) {
+      return cache == null
+        || (cache is map
+          && cache.keys().hasOnly([
+            'promptVersion',
+            'lensId',
+            'lensLabel',
+            'data',
+            'modelUsed',
+            'dataHash',
+            'updatedAt'
+          ])
+          && (!('promptVersion' in cache) || (cache.promptVersion is number && cache.promptVersion >= 0))
+          && (!('lensId' in cache) || isValidString(cache.lensId, 64))
+          && (!('lensLabel' in cache) || isValidString(cache.lensLabel, 500))
+          && (!('data' in cache) || isValidAiInsightsData(cache.data))
+          && (!('modelUsed' in cache) || isValidString(cache.modelUsed, 100))
+          && (!('dataHash' in cache) || isValidString(cache.dataHash, 64))
+          && (!('updatedAt' in cache) || isValidString(cache.updatedAt, 64)));
+    }
+
+    function isValidLegacySimulatorData(sim) {
+      return sim == null
+        || (sim is map
+          && sim.keys().hasOnly([
+            'startBalance',
+            'investPct',
+            'autoSyncInvest',
+            'annualReturn',
+            'horizonYears',
+            'postJulyInvest',
+            'applyFromRowId',
+            'isCustomized',
+            'syncedFromMainAt',
+            'rows',
+            'loans',
+            'loansCollapsed',
+            'activeScenarioId'
+          ])
+          && (!('startBalance' in sim) || sim.startBalance is number)
+          && (!('investPct' in sim) || sim.investPct is number)
+          && (!('autoSyncInvest' in sim) || sim.autoSyncInvest is bool)
+          && (!('annualReturn' in sim) || sim.annualReturn is number)
+          && (!('horizonYears' in sim) || sim.horizonYears is number)
+          && (!('postJulyInvest' in sim) || sim.postJulyInvest is number)
+          && (!('applyFromRowId' in sim) || sim.applyFromRowId == null || isValidString(sim.applyFromRowId, 128))
+          && (!('isCustomized' in sim) || sim.isCustomized is bool)
+          && (!('syncedFromMainAt' in sim) || sim.syncedFromMainAt == null || isValidString(sim.syncedFromMainAt, 64))
+          && (!('rows' in sim) || isValidList(sim.rows, 600))
+          && (!('loans' in sim) || isValidList(sim.loans, 500))
+          && (!('loansCollapsed' in sim) || sim.loansCollapsed is bool)
+          && (!('activeScenarioId' in sim) || sim.activeScenarioId == null || isValidString(sim.activeScenarioId, 128)));
     }
 
     function isValidBudgetDoc(data) {
-      return data.keys().hasAll(['mainData'])
+      return data is map
+        && data.keys().hasAll(['mainData'])
         && data.keys().hasOnly([
           'version',
           'updatedAt',
@@ -73,20 +219,21 @@ service cloud.firestore {
           'activeScenarioId'
         ])
         && isValidMainData(data.mainData)
-        && (!('version' in data) || data.version is number)
-        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('version' in data) || (data.version is number && data.version >= 0 && data.version <= 100))
+        && (!('updatedAt' in data) || isValidString(data.updatedAt, 64))
         && (!('generalNotes' in data) || isValidGeneralNotes(data.generalNotes))
         && (!('aiSettings' in data) || isValidAiSettings(data.aiSettings))
-        && (!('aiGoalHistory' in data) || (data.aiGoalHistory is list && data.aiGoalHistory.size() <= 50))
-        && (!('aiInsightsCache' in data) || data.aiInsightsCache == null || (data.aiInsightsCache is map && data.aiInsightsCache.keys().size() <= 20))
-        && (!('syncClientId' in data) || (data.syncClientId is string && data.syncClientId.size() <= 128))
-        && (!('syncRev' in data) || data.syncRev is number)
-        && (!('syncToken' in data) || (data.syncToken is string && data.syncToken.size() <= 128))
-        && (!('simulatorData' in data) || (data.simulatorData is map && data.simulatorData.keys().size() <= 30))
-        && (!('simulatorScenarios' in data) || (data.simulatorScenarios is list && data.simulatorScenarios.size() <= 50))
-        && (!('activeScenarioId' in data) || data.activeScenarioId == null || (data.activeScenarioId is string && data.activeScenarioId.size() <= 128));
+        && (!('aiGoalHistory' in data) || isValidList(data.aiGoalHistory, 50))
+        && (!('aiInsightsCache' in data) || isValidAiInsightsCache(data.aiInsightsCache))
+        && (!('syncClientId' in data) || isValidString(data.syncClientId, 128))
+        && (!('syncRev' in data) || (data.syncRev is number && data.syncRev >= 0))
+        && (!('syncToken' in data) || isValidString(data.syncToken, 128))
+        && (!('simulatorData' in data) || isValidLegacySimulatorData(data.simulatorData))
+        && (!('simulatorScenarios' in data) || data.simulatorScenarios == null || isValidList(data.simulatorScenarios, 50))
+        && (!('activeScenarioId' in data) || data.activeScenarioId == null || isValidString(data.activeScenarioId, 128));
     }
 
+    // ==================== COLLECTION RULES ====================
     match /users/{userId}/budget/main {
       allow get: if isOwner(userId);
       allow list: if false;

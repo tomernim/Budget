@@ -73,11 +73,20 @@
     var modelSel = document.getElementById('geminiModelSelect');
     var statusEl = document.getElementById('geminiStatusBadge');
     var clearBtn = document.getElementById('clearGeminiKeyBtn');
+    var toggleVisBtn = document.getElementById('toggleGeminiKeyVisBtn');
 
     var curKey = getGeminiApiKey();
     var curModel = getGeminiModel();
+    var masked = curKey ? (curKey.length > 8 ? (curKey.slice(0, 4) + '•••' + curKey.slice(-4)) : '••••') : '';
 
-    if (keyInp) keyInp.value = curKey;
+    if (keyInp) {
+      keyInp.value = '';
+      keyInp.type = 'password';
+      keyInp.placeholder = curKey
+        ? ('מפתח שמור (' + masked + ') — הדבק מפתח חדש להחלפה')
+        : 'AIzaSy...';
+    }
+    if (toggleVisBtn) toggleVisBtn.textContent = '👁️ הצג';
     if (modelSel) {
       var exists = AVAILABLE_MODELS.some(function (m) { return m.id === curModel; });
       modelSel.innerHTML = AVAILABLE_MODELS.map(function (m) {
@@ -86,7 +95,6 @@
     }
     if (statusEl) {
       if (curKey) {
-        var masked = curKey.length > 8 ? (curKey.slice(0, 4) + '•••' + curKey.slice(-4)) : '••••';
         statusEl.textContent = '✓ מפתח מחובר (' + masked + ')';
         statusEl.className = 'insight-pill is-good';
       } else {
@@ -901,18 +909,22 @@
 
     if (saveBtn) {
       saveBtn.addEventListener('click', function () {
-        var keyVal = keyInp ? keyInp.value.trim() : '';
+        var enteredKey = keyInp ? keyInp.value.trim() : '';
+        var existingKey = getGeminiApiKey();
+        var effectiveKey = enteredKey || existingKey;
         var modelVal = modelSel ? modelSel.value : DEFAULT_MODEL;
-        saveGeminiSettings(keyVal, modelVal);
+        saveGeminiSettings(effectiveKey, modelVal);
         setFeedback(
-          keyVal
-            ? (A.isCloudConfigured && A.isCloudConfigured()
-                ? '✓ מפתח Gemini נשמר ומסונכרן בחשבון ה-Firebase הפרטי שלך (מחשב + טלפון).'
-                : '✓ מפתח Gemini נשמר בדפדפן.')
-            : 'המפתח הוסר.',
-          keyVal ? 'good' : 'info'
+          effectiveKey
+            ? (enteredKey
+                ? (A.isCloudConfigured && A.isCloudConfigured()
+                    ? '✓ מפתח Gemini נשמר ומסונכרן בחשבון ה-Firebase הפרטי שלך (מחשב + טלפון).'
+                    : '✓ מפתח Gemini נשמר בדפדפן.')
+                : '✓ הגדרות מודל Gemini נשמרו (המפתח הקיים נשמר ללא שינוי).')
+            : 'הגדרות המודל נשמרו (טרם הוזן מפתח API).',
+          effectiveKey ? 'good' : 'info'
         );
-        A.showToast(keyVal ? 'הגדרות Gemini AI נשמרו ✓' : 'מפתח Gemini הוסר');
+        A.showToast(effectiveKey ? 'הגדרות Gemini AI נשמרו ✓' : 'הגדרות מודל Gemini נשמרו');
       });
     }
 
@@ -927,7 +939,7 @@
 
     if (testBtn) {
       testBtn.addEventListener('click', function () {
-        var keyVal = keyInp ? keyInp.value.trim() : getGeminiApiKey();
+        var keyVal = (keyInp && keyInp.value.trim()) || getGeminiApiKey();
         var modelVal = modelSel ? modelSel.value : getGeminiModel();
         if (!keyVal) {
           setFeedback('הדבק קודם מפתח Gemini API מ-Google AI Studio.', 'warn');

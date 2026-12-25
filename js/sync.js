@@ -158,8 +158,9 @@
       if (refreshBtn) refreshBtn.disabled = false;
       if (chipName) chipName.textContent = who;
       if (chipAvatar) {
-        if (S.currentUser.photoURL) {
-          chipAvatar.innerHTML = '<img src="' + A.esc(S.currentUser.photoURL) + '" alt="" referrerpolicy="no-referrer" />';
+        var safeChipPhoto = A.safeHttpsUrl ? A.safeHttpsUrl(S.currentUser.photoURL) : '';
+        if (safeChipPhoto) {
+          chipAvatar.innerHTML = '<img src="' + A.esc(safeChipPhoto) + '" alt="" referrerpolicy="no-referrer" />';
         } else {
           chipAvatar.textContent = who.charAt(0).toUpperCase();
         }
@@ -182,10 +183,19 @@
   }
 
   // ==================== ASYNC FIREBASE SDK LOADER ====================
-  var FIREBASE_SDK_URLS = [
-    'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
-    'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js',
-    'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js'
+  var FIREBASE_SDK_SCRIPTS = [
+    {
+      url: 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
+      integrity: 'sha384-vUeQRrZnYEGSJG28QTRheyEPzsOvJZ7eZtcwAXRYwqdXxbds3zzelpA5IkfJst4T'
+    },
+    {
+      url: 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js',
+      integrity: 'sha384-8vGoPNF0eSBQDVwYPTtpMBKGLPlwt3i4Fcm0S2n/yBS9Hm/K73f8BEbq5QVm8LGu'
+    },
+    {
+      url: 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js',
+      integrity: 'sha384-rX+cv4PoaSGY6KO8wZfVsz7XHAPPHA2DR1joMSeNnOyo+O9YN4Ed7x9W4A+9rZbM'
+    }
   ];
   var firebaseSdkState = 'idle'; // 'idle' | 'loading' | 'loaded' | 'failed'
   var firebaseSdkCallbacks = [];
@@ -216,15 +226,17 @@
     var failed = false;
     var loadedCount = 0;
 
-    FIREBASE_SDK_URLS.forEach(function (url) {
+    FIREBASE_SDK_SCRIPTS.forEach(function (entry) {
       var s = document.createElement('script');
-      s.src = url;
+      s.src = entry.url;
+      s.integrity = entry.integrity;
+      s.crossOrigin = 'anonymous';
       // async = false downloads all 3 in parallel while guaranteeing strict app -> auth -> firestore order
       s.async = false;
       s.onload = function () {
         if (failed) return;
         loadedCount++;
-        if (loadedCount === FIREBASE_SDK_URLS.length) {
+        if (loadedCount === FIREBASE_SDK_SCRIPTS.length) {
           var ready = isFirebaseSdkReady();
           firebaseSdkState = ready ? 'loaded' : 'failed';
           flushFirebaseSdkCallbacks(ready);
@@ -456,8 +468,11 @@
 
     if (!isCloudConfigured()) {
       // Strictly Local-Only Mode writes to C.STORAGE_KEY; never touches cloud preview cache
+      // Strip aiSettings.apiKey from the main storage blob (dedicated GEMINI_KEY_STORAGE holds it locally)
       if (isLocalOnlyMode() || !getFirebaseConfig()) {
-        var savedOk = A.safeLocSet(C.STORAGE_KEY, JSON.stringify(payload));
+        var localCopy = A.clone(payload);
+        if (localCopy && localCopy.aiSettings) localCopy.aiSettings.apiKey = '';
+        var savedOk = A.safeLocSet(C.STORAGE_KEY, JSON.stringify(localCopy));
         if (savedOk) {
           setSaveStatus('saved');
         } else {
@@ -866,8 +881,9 @@
     if (S.currentUser) {
       var name = S.currentUser.displayName || 'משתמש Google';
       var email = S.currentUser.email || '';
-      var avatarHtml = S.currentUser.photoURL
-        ? '<img src="' + A.esc(S.currentUser.photoURL) + '" alt="" class="account-avatar" referrerpolicy="no-referrer" />'
+      var safePhoto = A.safeHttpsUrl ? A.safeHttpsUrl(S.currentUser.photoURL) : '';
+      var avatarHtml = safePhoto
+        ? '<img src="' + A.esc(safePhoto) + '" alt="" class="account-avatar" referrerpolicy="no-referrer" />'
         : '<span class="account-avatar">' + A.esc((name || email || 'G').charAt(0).toUpperCase()) + '</span>';
       box.innerHTML = avatarHtml +
         '<div class="account-meta"><strong>' + A.esc(name) + '</strong><span>' + A.esc(email) + ' · מסונכרן בזמן אמת</span></div>';
@@ -924,17 +940,23 @@
   }
 
   // ==================== CSV EXPORT & SETTINGS/BACKUP HANDLERS ====================
+  function csvSafeCell(val) {
+    var raw = String(val == null ? '' : val);
+    var neutralized = /^[=+\-@\t\r]/.test(raw.replace(/^[\u200B-\u200F\s]+/, '')) ? ("'" + raw) : raw;
+    return '"' + neutralized.replace(/"/g, '""') + '"';
+  }
+
   function exportBudgetCsv() {
     var m = S.appPayload.mainData;
     var novAdj = m.v2NovRoundingAdj != null ? Number(m.v2NovRoundingAdj) : 0;
     var d = A.computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
     var csv = '\uFEFFחודש,הכנסות צפויות,הלוואה נכנסת,הפרשה להשקעה,הוצאות מיוחדות,הוצאות שוטפות,הלוואה יוצאת,תזרים נטו,תזרים נטו + השקעות,כסף בחשבון בסוף החודש,פירוט והערות הכנסות,פירוט והערות הוצאות שוטפות,פירוט והערות הוצאות מיוחדות\n';
     d.rows.forEach(function (r) {
-      var incNote = A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[0]).replace(/"/g, '""');
-      var ongNote = A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[1]).replace(/"/g, '""');
-      var specNote = A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[2]).replace(/"/g, '""');
+      var incNote = csvSafeCell(A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[0]));
+      var ongNote = csvSafeCell(A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[1]));
+      var specNote = csvSafeCell(A.getCategoryPreviewText(r, C.NOTE_CATEGORIES[2]));
       var netWithInv = r.netWithInvest != null ? r.netWithInvest : (r.net + r.invest);
-      csv += '"' + String(r.month || '').replace(/"/g, '""') + '",' + r.income + ',' + r.loanReturn + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.loanGiven + ',' + r.net + ',' + netWithInv + ',' + r.endBalance + ',"' + incNote + '","' + ongNote + '","' + specNote + '"\n';
+      csv += csvSafeCell(r.month || '') + ',' + r.income + ',' + r.loanReturn + ',' + r.invest + ',' + r.special + ',' + r.ongoing + ',' + r.loanGiven + ',' + r.net + ',' + netWithInv + ',' + r.endBalance + ',' + incNote + ',' + ongNote + ',' + specNote + '\n';
     });
     var loansList = m.v2Loans || [];
     if (loansList.length) {
@@ -948,7 +970,7 @@
         var retName = loan.returnMonthId ? (rowNameById[loan.returnMonthId] || '') : '';
         var instCount = Math.min(24, Math.max(1, Math.round(Number(loan.installments) || 1)));
         var statusLbl = loan.repaid ? (isBorrowed ? 'שולם' : 'הוחזר') : 'פתוחה';
-        csv += '"הלוואה","' + dirLbl + '",' + (Number(loan.amount) || 0) + ',"' + String(loan.note || '').replace(/"/g, '""') + '","' + String(giveName).replace(/"/g, '""') + '","' + String(retName).replace(/"/g, '""') + '",' + instCount + ',"' + statusLbl + '"\n';
+        csv += '"הלוואה",' + csvSafeCell(dirLbl) + ',' + (Number(loan.amount) || 0) + ',' + csvSafeCell(loan.note || '') + ',' + csvSafeCell(giveName) + ',' + csvSafeCell(retName) + ',' + instCount + ',' + csvSafeCell(statusLbl) + '\n';
       });
     }
     A.ensurePayloadIntegrity(S.appPayload);
@@ -958,12 +980,11 @@
       var kindLabels = { note: 'הערה כללית', income: 'הכנסה אפשרית', expense: 'הוצאה אפשרית' };
       gn.items.forEach(function (it) {
         var lbl = kindLabels[it.kind] || 'הערה כללית';
-        var txt = String(it.text || '').replace(/"/g, '""');
         var amt = (it.amount !== '' && it.amount != null) ? it.amount : '';
-        csv += '"פריט","' + lbl + '","' + txt + '",' + amt + '\n';
+        csv += '"פריט",' + csvSafeCell(lbl) + ',' + csvSafeCell(it.text || '') + ',' + amt + '\n';
       });
       if (gn.freeText && gn.freeText.trim()) {
-        csv += '"הערות חופשיות","כללי","' + gn.freeText.replace(/"/g, '""') + '",\n';
+        csv += '"הערות חופשיות","כללי",' + csvSafeCell(gn.freeText) + ',\n';
       }
     }
     var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1037,10 +1058,6 @@
       if (cushionSettingEl) {
         cushionSettingEl.value = Math.max(0, Number(S.appPayload.mainData && S.appPayload.mainData.v2SafetyCushion) || 0);
       }
-      var legacyUrlInput = document.getElementById('legacyScriptUrlInput');
-      if (legacyUrlInput && !legacyUrlInput.value) {
-        legacyUrlInput.value = A.safeLocGet('budget_v2_cloud_endpoint') || '';
-      }
       var geminiFb = document.getElementById('geminiTestFeedback');
       if (geminiFb) geminiFb.classList.add('hidden');
       var modal = document.getElementById('cloudModal');
@@ -1098,51 +1115,6 @@
       A.showToast(nextVal > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(nextVal) + ' ✓') : 'כרית הביטחון כובתה ✓');
     });
 
-    document.getElementById('importLegacyScriptBtn').addEventListener('click', function () {
-      if (S.isBootSyncPending) {
-        A.showToast('ממתין להשלמת הסנכרון מ-Firebase לפני ייבוא');
-        return;
-      }
-      var urlVal = document.getElementById('legacyScriptUrlInput').value.trim();
-      var passVal = document.getElementById('legacyScriptPassInput').value.trim();
-      if (!urlVal || urlVal.indexOf('https://') !== 0) {
-        A.showToast('הזן כתובת Apps Script תקינה (https://...)');
-        return;
-      }
-      var btn = document.getElementById('importLegacyScriptBtn');
-      btn.disabled = true;
-      btn.textContent = 'מייבא...';
-      fetch(urlVal + '?action=load&password=' + encodeURIComponent(passVal))
-        .then(function (res) { return res.json(); })
-        .then(function (json) {
-          btn.disabled = false;
-          btn.textContent = 'ייבא ל-Firebase';
-          if (json && json.ok === false) {
-            A.showToast(json.error || 'קוד גישה ישן שגוי');
-            return;
-          }
-          var remote = json && (json.payload || (json.mainData ? json : null));
-          if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
-            A.pushUndo('main', 'ייבוא מ-Apps Script');
-            var keepAi = S.appPayload && S.appPayload.aiSettings ? A.clone(S.appPayload.aiSettings) : null;
-            S.appPayload = A.ensurePayloadIntegrity(remote);
-            if (keepAi && keepAi.apiKey && !S.appPayload.aiSettings.apiKey) S.appPayload.aiSettings = keepAi;
-            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
-            if (A.renderAll) A.renderAll();
-            persistState();
-            closeCloudModal();
-            A.showToast('הנתונים יובאו ונשמרו ב-Firebase ✓');
-          } else {
-            A.showToast('לא נמצאו נתונים בכתובת הזו');
-          }
-        })
-        .catch(function () {
-          btn.disabled = false;
-          btn.textContent = 'ייבא ל-Firebase';
-          A.showToast('שגיאה בחיבור ל-Apps Script הישן');
-        });
-    });
-
     document.getElementById('downloadBackupBtn').addEventListener('click', function () {
       var safeExport = A.clone(S.appPayload);
       if (safeExport && safeExport.aiSettings) {
@@ -1179,12 +1151,15 @@
         reader.onload = function () {
           try {
             var parsed = JSON.parse(reader.result);
-            if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
+            var sanitized = A.sanitizeImportedPayload ? A.sanitizeImportedPayload(parsed) : null;
+            if (sanitized) {
               A.pushUndo('main', 'טעינת גיבוי JSON');
               var keepAi = S.appPayload && S.appPayload.aiSettings ? A.clone(S.appPayload.aiSettings) : null;
-              S.appPayload = A.ensurePayloadIntegrity(parsed);
-              if (keepAi && keepAi.apiKey && !S.appPayload.aiSettings.apiKey) {
-                S.appPayload.aiSettings = keepAi;
+              S.appPayload = sanitized;
+              if (keepAi && keepAi.apiKey) {
+                S.appPayload.aiSettings.apiKey = keepAi.apiKey;
+              } else {
+                S.appPayload.aiSettings.apiKey = '';
               }
               if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
               if (A.renderAll) A.renderAll();
