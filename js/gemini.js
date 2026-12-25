@@ -36,12 +36,13 @@
     return !!getGeminiApiKey();
   }
 
-  function syncGeminiLocalFromPayload(payload) {
+  function syncGeminiLocalFromPayload(payload, opts) {
     if (!payload || !payload.aiSettings || typeof payload.aiSettings !== 'object') return;
+    var allowClear = !!(opts && opts.allowClear);
     if (typeof payload.aiSettings.apiKey === 'string') {
       var k = payload.aiSettings.apiKey.trim();
       if (k) A.safeLocSet(C.GEMINI_KEY_STORAGE, k);
-      else A.safeLocDel(C.GEMINI_KEY_STORAGE);
+      else if (allowClear) A.safeLocDel(C.GEMINI_KEY_STORAGE);
     }
     if (typeof payload.aiSettings.model === 'string') {
       var m = payload.aiSettings.model.trim();

@@ -375,15 +375,34 @@
             S.appPayload = A.ensurePayloadIntegrity(remote);
             S.pendingMainPropagate = null;
             S.mainSliderUndoSnapshot = null;
-            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload, { allowClear: !isFromCache });
             saveCloudPreviewCache(user, S.appPayload, remoteSig);
             if (A.renderAll) A.renderAll();
             A.restoreFocusedField(refocusInit);
             updatedFromCloudOnBoot = true;
           } else {
-            // Data matches our instant preview cache — zero DOM re-render needed!
-            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
-            saveCloudPreviewCache(user, S.appPayload, remoteSig);
+            // Data matches our instant preview cache — avoid full re-render unless the
+            // Gemini API key (intentionally stripped from preview cache) changed on hydrate.
+            var prevAiKey = (S.appPayload && S.appPayload.aiSettings && typeof S.appPayload.aiSettings.apiKey === 'string')
+              ? S.appPayload.aiSettings.apiKey.trim()
+              : '';
+            if (remote.aiSettings && typeof remote.aiSettings === 'object') {
+              A.ensurePayloadIntegrity(S.appPayload);
+              S.appPayload.aiSettings = {
+                apiKey: typeof remote.aiSettings.apiKey === 'string' ? remote.aiSettings.apiKey.trim() : '',
+                model: (typeof remote.aiSettings.model === 'string' && remote.aiSettings.model.trim())
+                  ? remote.aiSettings.model.trim()
+                  : S.appPayload.aiSettings.model
+              };
+            }
+            var nextAiKey = (S.appPayload && S.appPayload.aiSettings && typeof S.appPayload.aiSettings.apiKey === 'string')
+              ? S.appPayload.aiSettings.apiKey.trim()
+              : '';
+            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(remote, { allowClear: !isFromCache });
+            saveCloudPreviewCache(user, remote, remoteSig);
+            if (prevAiKey !== nextAiKey && A.renderAll) {
+              A.renderAll();
+            }
           }
 
           isInitialSnapshot = false;
@@ -419,7 +438,7 @@
         S.appPayload = A.ensurePayloadIntegrity(remote);
         S.pendingMainPropagate = null;
         S.mainSliderUndoSnapshot = null;
-        if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+        if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload, { allowClear: !isFromCache });
         saveCloudPreviewCache(user, S.appPayload, remoteSig);
         if (A.renderAll) A.renderAll();
         A.restoreFocusedField(refocus);
@@ -564,7 +583,7 @@
             S.appPayload = A.ensurePayloadIntegrity(remote);
             S.pendingMainPropagate = null;
             S.mainSliderUndoSnapshot = null;
-            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload, { allowClear: true });
             saveCloudPreviewCache(user, S.appPayload, computePayloadSig(remote));
             if (A.renderAll) A.renderAll();
           }
