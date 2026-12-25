@@ -44,7 +44,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=22" />
+  <link rel="stylesheet" href="styles.css?v=24" />
 </head>
 <body>
 
@@ -685,12 +685,12 @@
       <div class="stack" style="gap: 10px;">
         <div class="mc-timing-toggle" role="group" aria-label="מתי אתה בודק את היתרה">
           <button id="mcTimingEndBtn" type="button" class="mc-timing-btn" aria-pressed="true">
-            <strong>📅 סוף חודש <bdi dir="ltr" class="nowrap">(30–31)</bdi></strong>
-            <span>לפני משכורת ה-1 וחיוב ה-2</span>
+            <strong>📅 לפני ה-10 <bdi dir="ltr" class="nowrap">(מומלץ 30–31)</bdi></strong>
+            <span>משכורת וחיוב ה-10 הבאים טרם קרו</span>
           </button>
           <button id="mcTimingAfterBtn" type="button" class="mc-timing-btn" aria-pressed="false">
-            <strong>💳 אחרי ה-1 / ה-2 לחודש</strong>
-            <span>משכורת החודש הבא כבר נכנסה</span>
+            <strong>💳 אחרי ה-10 לחודש הבא</strong>
+            <span>המשכורת הבאה וחיוב ה-10 כבר ירדו</span>
           </button>
         </div>
 
@@ -701,9 +701,9 @@
             <span class="mc-field-hint">ניתן להקליד גם חישוב (למשל 14800+200)</span>
           </div>
           <div class="mc-field">
-            <label for="mcPendingCcInput" class="loan-field-label">חיוב אשראי שטרם ירד (₪)</label>
+            <label for="mcPendingCcInput" class="loan-field-label">אשראי פתוח ל-10 הבא (₪)</label>
             <input id="mcPendingCcInput" type="text" inputmode="decimal" class="input num" placeholder="0" value="0" />
-            <span id="mcPendingCcHint" class="mc-field-hint">חיוב האשראי הקרוב שיירד ב-2 לחודש</span>
+            <span id="mcPendingCcHint" class="mc-field-hint">רק עסקאות באשראי שבוצעו עד סוף החודש (10–31)</span>
           </div>
         </div>
 
@@ -711,9 +711,19 @@
           <div class="mc-check-row">
             <label class="mc-check-label">
               <input id="mcNextSalaryCheck" type="checkbox" />
-              <span id="mcNextSalaryLabel">משכורת החודש הבא כבר נכנסה בעו״ש (−)</span>
+              <span id="mcNextSalaryLabel">משכורת החודש הבא (ב-10) כבר נכנסה בעו״ש (−)</span>
             </label>
             <input id="mcNextSalaryAmount" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="₪" disabled aria-label="סכום משכורת החודש הבא" />
+          </div>
+          <div class="mc-check-row">
+            <label class="mc-check-label">
+              <input id="mcNextMonthSpendCheck" type="checkbox" />
+              <span id="mcNextMonthSpendLabel">הוצאות החודש הבא שכבר ירדו (אשראי 1–9 / דביט) (+)</span>
+            </label>
+            <input id="mcNextMonthSpendAmount" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="למשל 800+200" disabled aria-label="הוצאות החודש הבא שכבר ירדו" />
+          </div>
+          <div id="mcAfterCycleTip" class="mc-cycle-tip hidden">
+            💡 חיוב האשראי ב-10 כולל גם עסקאות מ-1–9 של החודש הבא — סמן למעלה והזן אותן (+ דביט של החודש הבא) כדי שלא ייספרו כהוצאות החודש שנסגר.
           </div>
           <div class="mc-check-row">
             <label class="mc-check-label">
@@ -722,6 +732,14 @@
             </label>
             <input id="mcNextInvestAmount" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="₪" disabled aria-label="סכום השקעת החודש הבא" />
           </div>
+        </div>
+
+        <div id="mcClearedCc10Row" class="mc-cc10-box">
+          <div class="mc-cc10-head">
+            <label for="mcClearedCc10Input" class="mc-cc10-label" id="mcClearedCc10Label">💳 חיוב האשראי שירד ב-10 החודש (אופציונלי)</label>
+            <input id="mcClearedCc10Input" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="אופציונלי" aria-label="חיוב האשראי שירד ב-10 החודש לצורך פירוק אשראי ודביט" />
+          </div>
+          <span id="mcClearedCc10Hint" class="mc-field-hint">לפירוק מדויק של אשראי (1–31) מול דביט/ביט בלבד — לא משנה את היתרה או סך ההוצאות</span>
         </div>
       </div>
 
@@ -841,10 +859,10 @@
   <script src="firebase-config.js" defer></script>
   <script src="charts.js" defer></script>
   <script src="js/core.js" defer></script>
-  <script src="js/gemini.js?v=23" defer></script>
+  <script src="js/gemini.js?v=24" defer></script>
   <script src="js/sync.js" defer></script>
   <script src="js/insights.js?v=23" defer></script>
-  <script src="js/month-close.js" defer></script>
+  <script src="js/month-close.js?v=24" defer></script>
   <script src="js/loans.js" defer></script>
   <script src="js/general-notes.js" defer></script>
   <script src="js/simulator.js?v=23" defer></script>

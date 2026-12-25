@@ -332,15 +332,31 @@
     }
 
     // 4. Credit Card vs Invisible Debit/Bit Leakage (from Month Close)
+    // For 10th-of-month (10→9) closes, only count months with exact 1–31 CC/debit split (avoid mistaking days 1–9 CC for debit).
     var debitLeakage = null;
     var ccMonths = [];
     rows.forEach(function (orig, idx) {
-      if (orig && orig.bankCloseMeta && Number(orig.bankCloseMeta.actualTotalExpenses) > 0 && Number(orig.bankCloseMeta.pendingCc) >= 0) {
-        var tot = Number(orig.bankCloseMeta.actualTotalExpenses);
-        var cc = Math.max(0, Number(orig.bankCloseMeta.pendingCc) || 0);
-        if (cc > 0) {
-          ccMonths.push({ month: orig.month || ('חודש ' + (idx + 1)), cc: cc, debit: Math.max(0, tot - cc), total: tot });
-        }
+      var meta = orig && orig.bankCloseMeta;
+      if (!meta || !(Number(meta.actualTotalExpenses) > 0)) return;
+      var tot = Number(meta.actualTotalExpenses);
+      if (typeof meta.exactMonthCc === 'number' && typeof meta.exactMonthDebit === 'number' && meta.exactMonthCc >= 0 && meta.exactMonthDebit >= 0) {
+        ccMonths.push({
+          month: orig.month || ('חודש ' + (idx + 1)),
+          cc: Math.round(meta.exactMonthCc),
+          debit: Math.round(meta.exactMonthDebit),
+          total: tot,
+          exact: true
+        });
+      } else if (!meta.billingCycleDay && Number(meta.pendingCc) > 0) {
+        // Legacy pre-10th-cycle close where pendingCc covered the full calendar month
+        var cc = Math.max(0, Number(meta.pendingCc) || 0);
+        ccMonths.push({
+          month: orig.month || ('חודש ' + (idx + 1)),
+          cc: cc,
+          debit: Math.max(0, tot - cc),
+          total: tot,
+          exact: false
+        });
       }
     });
     if (ccMonths.length > 0) {
@@ -432,6 +448,13 @@
       currentHebrewMonth: currentHebrewMonth,
       currentMonthIdx: curIdx,
       currency: 'ILS (₪)',
+      billingCycle: {
+        rowBoundary: 'calendar_month_1_to_31',
+        salaryDayOfMonth: 10,
+        creditCardChargeDayOfMonth: 10,
+        creditCardStatementWindow: '10th_prev_month_to_9th_current_month',
+        note: 'Each table row represents calendar month 1-31. Salary arrives on the 10th for that same month. Credit card charges on the 10th cover purchases from 10th to 9th.'
+      },
       summary: {
         startBalance: Number(m.v2StartBalance) || 0,
         safetyCushion: cushion,

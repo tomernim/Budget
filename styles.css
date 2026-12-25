@@ -4088,6 +4088,42 @@ button.gap-pill:hover {
 
 .mc-check-amt { width: 120px; min-height: 36px; padding: 6px 10px; font-size: 0.86rem; text-align: right; background: var(--md-surface-card); }
 
+.mc-cycle-tip {
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--md-secondary-container) 72%, var(--md-surface-card));
+  color: var(--md-on-secondary-container);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.mc-cc10-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--md-surface-container);
+  border: 1.5px dashed var(--md-outline-variant);
+}
+
+.mc-cc10-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mc-cc10-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--md-on-surface);
+  flex: 1;
+  min-width: 170px;
+}
+
 .mc-preview-card {
   padding: 16px 18px;
   border-radius: 22px;
