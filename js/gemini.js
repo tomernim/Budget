@@ -38,10 +38,15 @@
 
   function syncGeminiLocalFromPayload(payload) {
     if (!payload || !payload.aiSettings || typeof payload.aiSettings !== 'object') return;
-    var k = typeof payload.aiSettings.apiKey === 'string' ? payload.aiSettings.apiKey.trim() : '';
-    var m = typeof payload.aiSettings.model === 'string' ? payload.aiSettings.model.trim() : '';
-    if (k) A.safeLocSet(C.GEMINI_KEY_STORAGE, k);
-    if (m) A.safeLocSet(C.GEMINI_MODEL_STORAGE, m);
+    if (typeof payload.aiSettings.apiKey === 'string') {
+      var k = payload.aiSettings.apiKey.trim();
+      if (k) A.safeLocSet(C.GEMINI_KEY_STORAGE, k);
+      else A.safeLocDel(C.GEMINI_KEY_STORAGE);
+    }
+    if (typeof payload.aiSettings.model === 'string') {
+      var m = payload.aiSettings.model.trim();
+      if (m) A.safeLocSet(C.GEMINI_MODEL_STORAGE, m);
+    }
   }
 
   function saveGeminiSettings(apiKey, model) {
@@ -98,10 +103,14 @@
       cloudBtn.click();
     } else {
       var modal = document.getElementById('cloudModal');
-      if (modal) modal.classList.remove('hidden');
+      var keyInp = document.getElementById('geminiApiKeyInput');
+      if (A.openModalA11y) A.openModalA11y(modal, keyInp);
+      else if (modal) modal.classList.remove('hidden');
       renderGeminiSettingsInModal();
     }
     setTimeout(function () {
+      var modalEl = document.getElementById('cloudModal');
+      if (modalEl && modalEl.classList.contains('hidden')) return;
       var sec = document.getElementById('geminiSettingsSection');
       var inp = document.getElementById('geminiApiKeyInput');
       if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -189,11 +198,21 @@
         endBalance: r.endBalance
       };
       if (Object.keys(notesObj).length) item.notes = notesObj;
-      if (orig.bankCloseMeta && typeof orig.bankCloseMeta.ongoingDelta === 'number') {
-        item.vsPlannedDelta = orig.bankCloseMeta.ongoingDelta;
-      }
-      if (orig.bankCloseMeta && typeof orig.bankCloseMeta.pendingCc === 'number' && orig.bankCloseMeta.pendingCc > 0) {
-        item.creditCard = orig.bankCloseMeta.pendingCc;
+      if (orig.bankCloseMeta) {
+        var bm = orig.bankCloseMeta;
+        if (typeof bm.ongoingDelta === 'number' && bm.applyMode !== 'manual') {
+          item.vsPlannedDelta = bm.ongoingDelta;
+        }
+        if (typeof bm.exactMonthCc === 'number' && bm.exactMonthCc >= 0) {
+          item.creditCard = Math.round(bm.exactMonthCc);
+          if (typeof bm.exactMonthDebit === 'number' && bm.exactMonthDebit >= 0) {
+            item.debit = Math.round(bm.exactMonthDebit);
+          }
+        } else if (!bm.billingCycleDay && typeof bm.pendingCc === 'number' && bm.pendingCc > 0) {
+          item.creditCard = Math.round(bm.pendingCc);
+        } else if (typeof bm.pendingCc === 'number' && bm.pendingCc > 0) {
+          item.pendingCcDays10to31 = Math.round(bm.pendingCc);
+        }
       }
       if (bd) {
         var catCompact = {};
@@ -265,7 +284,9 @@
     var futureUnclosedCount = 0;
     series.rows.forEach(function (r) {
       var orig = rows[r.origIdx] || {};
-      if (orig.bankCloseMeta && typeof orig.bankCloseMeta.ongoingDelta === 'number' && typeof orig.bankCloseMeta.plannedOngoing === 'number') {
+      if (orig.bankCloseMeta && orig.bankCloseMeta.applyMode !== 'manual' &&
+          typeof orig.bankCloseMeta.ongoingDelta === 'number' &&
+          typeof orig.bankCloseMeta.plannedOngoing === 'number') {
         closedWithDelta.push({
           month: r.month,
           planned: orig.bankCloseMeta.plannedOngoing,
@@ -312,17 +333,35 @@
       futureValueOfIdleIn5Years: Math.round(permanentlyIdleCash * Math.pow(1.07, 5))
     };
 
-    // 3. Ongoing Trend / Lifestyle Creep Velocity
+    // 3. Ongoing Trend / Lifestyle Creep Velocity (only compare homogeneous rows: closed actuals OR planned rows)
     var ongoingVelocity = null;
-    if (series.rows.length >= 4) {
-      var half = Math.floor(series.rows.length / 2);
+    var closedActualRowsForVel = series.rows.filter(function (r) {
+      var orig = rows[r.origIdx] || {};
+      return !!(orig.bankCloseMeta && orig.bankCloseMeta.applyMode !== 'manual');
+    });
+    var plannedRowsForVel = series.rows.filter(function (r) {
+      var orig = rows[r.origIdx] || {};
+      return !orig.bankCloseMeta;
+    });
+    var velSourceRows = null;
+    var velBasis = '';
+    if (closedActualRowsForVel.length >= 4) {
+      velSourceRows = closedActualRowsForVel;
+      velBasis = 'closed_actuals';
+    } else if (plannedRowsForVel.length >= 4) {
+      velSourceRows = plannedRowsForVel;
+      velBasis = 'planned';
+    }
+    if (velSourceRows && velSourceRows.length >= 4) {
+      var half = Math.floor(velSourceRows.length / 2);
       var firstHalfSum = 0, secondHalfSum = 0;
-      for (var h1 = 0; h1 < half; h1++) firstHalfSum += series.rows[h1].ongoing;
-      for (var h2 = series.rows.length - half; h2 < series.rows.length; h2++) secondHalfSum += series.rows[h2].ongoing;
+      for (var h1 = 0; h1 < half; h1++) firstHalfSum += velSourceRows[h1].ongoing;
+      for (var h2 = velSourceRows.length - half; h2 < velSourceRows.length; h2++) secondHalfSum += velSourceRows[h2].ongoing;
       var firstAvg = Math.round(firstHalfSum / half);
       var secondAvg = Math.round(secondHalfSum / half);
       var slopeDelta = secondAvg - firstAvg;
       ongoingVelocity = {
+        basis: velBasis,
         earlyMonthsAvgOngoing: firstAvg,
         laterMonthsAvgOngoing: secondAvg,
         monthlyChangeShekels: slopeDelta,
@@ -496,7 +535,8 @@
       s: ctx.summary,
       m: ctx.months,
       l: ctx.openLoans,
-      g: ctx.generalNotes
+      g: ctx.generalNotes,
+      dl: ctx.deepAnalytics.debitLeakage
     });
 
     return {
@@ -632,17 +672,60 @@
     return errMsg ? ('שגיאת Gemini: ' + errMsg) : ('שגיאה בקריאה ל-Gemini (HTTP ' + status + ')');
   }
 
-  function executeGeminiRequest(apiKey, model, payload) {
+  function executeGeminiRequest(apiKey, model, payload, reqOpts) {
+    reqOpts = reqOpts || {};
+    var timeoutMs = Number(reqOpts.timeoutMs) > 0 ? Number(reqOpts.timeoutMs) : 45000;
+    var extSignal = reqOpts.signal || null;
+
+    if (extSignal && extSignal.aborted) {
+      var preAbort = new Error('הבקשה בוטלה');
+      preAbort.code = 'ABORTED';
+      preAbort.aborted = true;
+      return Promise.reject(preAbort);
+    }
+
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-    return fetch(url, {
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timedOut = false;
+    var userAborted = false;
+    var timer = null;
+    var onExtAbort = null;
+
+    if (ctrl) {
+      timer = setTimeout(function () {
+        timedOut = true;
+        try { ctrl.abort(); } catch (e) {}
+      }, timeoutMs);
+      if (extSignal && typeof extSignal.addEventListener === 'function') {
+        onExtAbort = function () {
+          userAborted = true;
+          try { ctrl.abort(); } catch (e) {}
+        };
+        extSignal.addEventListener('abort', onExtAbort, { once: true });
+      }
+    }
+
+    function cleanup() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (extSignal && onExtAbort && typeof extSignal.removeEventListener === 'function') {
+        try { extSignal.removeEventListener('abort', onExtAbort); } catch (e) {}
+        onExtAbort = null;
+      }
+    }
+
+    var fetchOpts = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': apiKey
       },
       body: JSON.stringify(payload)
-    }).then(function (res) {
+    };
+    if (ctrl) fetchOpts.signal = ctrl.signal;
+
+    return fetch(url, fetchOpts).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (body) {
+        cleanup();
         if (!res.ok) {
           var apiErr = (body && body.error && body.error.message) ? body.error.message : '';
           var err = new Error(mapGeminiHttpError(res.status, apiErr));
@@ -653,6 +736,19 @@
         return body;
       });
     }, function () {
+      cleanup();
+      if (userAborted || (extSignal && extSignal.aborted)) {
+        var abErr = new Error('הבקשה בוטלה');
+        abErr.code = 'ABORTED';
+        abErr.aborted = true;
+        throw abErr;
+      }
+      if (timedOut) {
+        var toErr = new Error('הקריאה ל-Gemini ארכה זמן רב מדי (פג תוקף) — נסה שוב');
+        toErr.code = 'TIMEOUT';
+        toErr.status = 408;
+        throw toErr;
+      }
       var netErr = new Error('אין חיבור לרשת — בדוק את האינטרנט ונסה שוב');
       netErr.status = 0;
       throw netErr;
@@ -693,13 +789,19 @@
       reqBody.systemInstruction = { parts: [{ text: String(opts.systemPrompt) }] };
     }
 
+    var netOpts = {
+      signal: opts.signal || null,
+      timeoutMs: opts.timeoutMs || 45000
+    };
+
     function runWithModel(modelName, bodyToSend, allowStripThinking, allowJsonRetry) {
-      return executeGeminiRequest(apiKey, modelName, bodyToSend).then(function (respJson) {
+      return executeGeminiRequest(apiKey, modelName, bodyToSend, netOpts).then(function (respJson) {
         return {
           data: extractJsonFromGeminiResponse(respJson),
           modelUsed: modelName
         };
       }).catch(function (err) {
+        if (err && (err.aborted || err.code === 'ABORTED')) throw err;
         var raw = String((err && err.rawMessage) || '').toLowerCase();
         // If model rejected thinkingConfig / thinkingLevel with 400, retry cleanly without thinkingConfig
         if (allowStripThinking && err && err.status === 400 && bodyToSend.generationConfig.thinkingConfig &&
@@ -728,6 +830,7 @@
     }
 
     return runWithModel(primaryModel, reqBody, true, true).catch(function (err) {
+      if (err && (err.aborted || err.code === 'ABORTED')) throw err;
       // Automatic fallback to Flash-Lite if primary model is unavailable / rate-limited
       var canFallback = !opts.disableFallback && primaryModel !== FALLBACK_MODEL &&
         err && (err.status === 404 || err.status === 429 || err.status === 503);
@@ -743,6 +846,8 @@
     return callGeminiJson({
       apiKeyOverride: apiKey,
       modelOverride: model || DEFAULT_MODEL,
+      disableFallback: true,
+      timeoutMs: 20000,
       thinkingLevel: 'minimal',
       maxOutputTokens: 1024,
       systemPrompt: 'Return strictly valid JSON.',

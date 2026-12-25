@@ -5,25 +5,15 @@
   var S = A.state;
 
   // ==================== LOANS MANAGER (PER-SIDE SMART LOCKING) ====================
-  function getLoanCtx(scope) {
+  function getLoanCtx() {
     A.ensurePayloadIntegrity(S.appPayload);
-    if (scope === 'main') {
-      return {
-        scope: 'main',
-        prefix: 'main',
-        rows: S.appPayload.mainData.v2Rows,
-        loans: S.appPayload.mainData.v2Loans,
-        isCollapsed: function () { return !!S.appPayload.mainData.v2LoansCollapsed; },
-        setCollapsed: function (val) { S.appPayload.mainData.v2LoansCollapsed = !!val; }
-      };
-    }
     return {
-      scope: 'simulator',
-      prefix: 'sim',
-      rows: S.appPayload.simulatorData.rows,
-      loans: S.appPayload.simulatorData.loans,
-      isCollapsed: function () { return !!S.appPayload.simulatorData.loansCollapsed; },
-      setCollapsed: function (val) { S.appPayload.simulatorData.loansCollapsed = !!val; }
+      scope: 'main',
+      prefix: 'main',
+      rows: S.appPayload.mainData.v2Rows,
+      loans: S.appPayload.mainData.v2Loans,
+      isCollapsed: function () { return !!S.appPayload.mainData.v2LoansCollapsed; },
+      setCollapsed: function (val) { S.appPayload.mainData.v2LoansCollapsed = !!val; }
     };
   }
 
@@ -55,13 +45,19 @@
     }).join('');
   }
 
-  function updateLoanFormDirectionLabels(scope) {
-    var ctx = getLoanCtx(scope);
-    var p = ctx.prefix;
-    var dirEl = document.getElementById(p + 'LoanNewDirection');
-    var giveLbl = document.getElementById(p + 'LoanNewGiveLabel');
-    var retLbl = document.getElementById(p + 'LoanNewReturnLabel');
-    var giveSel = document.getElementById(p + 'LoanNewGiveMonth');
+  function findRowIdxById(rows, id) {
+    if (!id) return -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i] && rows[i].id === id) return i;
+    }
+    return -1;
+  }
+
+  function updateLoanFormDirectionLabels() {
+    var dirEl = document.getElementById('mainLoanNewDirection');
+    var giveLbl = document.getElementById('mainLoanNewGiveLabel');
+    var retLbl = document.getElementById('mainLoanNewReturnLabel');
+    var giveSel = document.getElementById('mainLoanNewGiveMonth');
     var isBorrowed = dirEl && dirEl.value === 'borrowed';
     if (giveLbl) {
       giveLbl.textContent = isBorrowed ? 'חודש קבלת ההלוואה (מתווסף)' : 'חודש מתן ההלוואה (מנוכה)';
@@ -74,25 +70,26 @@
     }
   }
 
-  function renderLoansSection(scope) {
-    var ctx = getLoanCtx(scope);
-    var p = ctx.prefix;
-    var body = document.getElementById(p + 'LoansBody');
-    var toggleBtn = document.getElementById(p === 'main' ? 'toggleMainLoansBtn' : 'toggleSimLoansBtn');
-    var summaryEl = document.getElementById(p + 'LoansSummary');
-    var listEl = document.getElementById(p + 'LoansList');
-    var dirSel = document.getElementById(p + 'LoanNewDirection');
-    var giveSel = document.getElementById(p + 'LoanNewGiveMonth');
-    var retSel = document.getElementById(p + 'LoanNewReturnMonth');
+  function renderLoansSection() {
+    var ctx = getLoanCtx();
+    var body = document.getElementById('mainLoansBody');
+    var toggleBtn = document.getElementById('toggleMainLoansBtn');
+    var summaryEl = document.getElementById('mainLoansSummary');
+    var listEl = document.getElementById('mainLoansList');
+    var dirSel = document.getElementById('mainLoanNewDirection');
+    var giveSel = document.getElementById('mainLoanNewGiveMonth');
+    var retSel = document.getElementById('mainLoanNewReturnMonth');
     if (!body || !toggleBtn || !summaryEl || !listEl || !giveSel || !retSel) return;
 
     var collapsed = ctx.isCollapsed();
     body.classList.toggle('hidden', collapsed);
     toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
+    toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
 
     var openLent = 0, openBorrowed = 0, openCount = 0, repaidCount = 0;
     ctx.loans.forEach(function (it) {
       var amt = Math.max(0, Number(it.amount) || 0);
+      if (amt <= 0) return;
       if (it.repaid) {
         repaidCount++;
       } else {
@@ -111,7 +108,7 @@
       }
       if (openCount === 0 && repaidCount > 0) {
         pills.push('<span class="note-tag" style="color:var(--net-pos);">✓ הכל הוחזר (' + repaidCount + ')</span>');
-      } else {
+      } else if (openCount > 0 || repaidCount > 0) {
         var cntText = openCount + ' פתוחות' + (repaidCount > 0 ? ' · ' + repaidCount + ' הוחזרו' : '');
         pills.push('<span class="note-tag">' + cntText + '</span>');
       }
@@ -138,7 +135,7 @@
       curRet = unlockedRows.length ? unlockedRows[Math.min(1, unlockedRows.length - 1)].id : '';
     }
     retSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curRet, false, '', false);
-    updateLoanFormDirectionLabels(scope);
+    updateLoanFormDirectionLabels();
 
     if (!ctx.loans.length) {
       listEl.innerHTML = '<div class="gn-empty">אין עדיין הלוואות. ניתן להוסיף הלוואה שנתת או הלוואה שלקחת, לפרוס החזר למספר תשלומים ולסמן כשהוחזרה.</div>';
@@ -188,7 +185,7 @@
             '<option value="lent"' + (!isBorrowed ? ' selected' : '') + '>📤 נתתי</option>' +
             '<option value="borrowed"' + (isBorrowed ? ' selected' : '') + '>📥 לקחתי</option>' +
           '</select>' +
-          '<input class="input num loan-item-amount" type="text" inputmode="decimal" data-loan-math="1" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + A.esc(loan.amount) + '" placeholder="סכום ₪" title="' + A.esc(amtTitle) + '"' + (anyLocked ? ' disabled' : '') + '/>' +
+          '<input class="input num loan-item-amount" dir="ltr" type="text" inputmode="decimal" data-loan-math="1" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + A.esc(loan.amount) + '" placeholder="סכום ₪" title="' + A.esc(amtTitle) + '"' + (anyLocked ? ' disabled' : '') + '/>' +
           '<input class="input loan-item-note" type="text" data-loan-idx="' + idx + '" data-loan-field="note" value="' + A.esc(loan.note || '') + '" placeholder="תיאור (למי / ממי / על מה)"' + (allLocked ? ' disabled' : '') + '/>' +
           '<button type="button" class="btn btn-outlined loan-repaid-btn' + (isRepaid ? ' is-repaid' : '') + '" data-loan-toggle-repaid="' + idx + '" aria-pressed="' + (isRepaid ? 'true' : 'false') + '" title="' + (isRepaid ? 'לחץ להחזרה לסטטוס פתוח' : 'סמן כהלוואה שהוחזרה (שומר על היסטוריית התזרים בטבלה)') + '">' + repaidText + '</button>' +
           (anyLocked
@@ -220,15 +217,14 @@
     }).join('');
   }
 
-  function addLoanFromForm(scope) {
-    var ctx = getLoanCtx(scope);
-    var p = ctx.prefix;
-    var dirEl = document.getElementById(p + 'LoanNewDirection');
-    var amtEl = document.getElementById(p + 'LoanNewAmount');
-    var noteEl = document.getElementById(p + 'LoanNewNote');
-    var giveEl = document.getElementById(p + 'LoanNewGiveMonth');
-    var retEl = document.getElementById(p + 'LoanNewReturnMonth');
-    var instEl = document.getElementById(p + 'LoanNewInstallments');
+  function addLoanFromForm() {
+    var ctx = getLoanCtx();
+    var dirEl = document.getElementById('mainLoanNewDirection');
+    var amtEl = document.getElementById('mainLoanNewAmount');
+    var noteEl = document.getElementById('mainLoanNewNote');
+    var giveEl = document.getElementById('mainLoanNewGiveMonth');
+    var retEl = document.getElementById('mainLoanNewReturnMonth');
+    var instEl = document.getElementById('mainLoanNewInstallments');
 
     var direction = (dirEl && dirEl.value === 'borrowed') ? 'borrowed' : 'lent';
     var parsedAmt = A.parseMathAmount(amtEl.value);
@@ -239,10 +235,14 @@
 
     if (amount <= 0) {
       amtEl.focus();
-      A.showToast('נא להזין סכום הלוואה תקין');
+      A.showToast('נא להזין סכום הלוואה תקין (גדול מ-0)');
       return;
     }
-    if (!returnMonthId) { retEl.focus(); return; }
+    if (!returnMonthId) {
+      retEl.focus();
+      A.showToast('אין חודש פתוח להחזר — בטל נעילה של חודש או הוסף חודש חדש בטבלה');
+      return;
+    }
 
     var rowMap = {};
     ctx.rows.forEach(function (r) { rowMap[r.id] = r; });
@@ -250,6 +250,14 @@
       A.showToast('החודש שנבחר נעול — בטל נעילה או בחר חודש אחר');
       return;
     }
+    var gIdx = findRowIdxById(ctx.rows, giveMonthId);
+    var rIdx = findRowIdxById(ctx.rows, returnMonthId);
+    if (gIdx >= 0 && rIdx >= 0 && rIdx < gIdx) {
+      retEl.focus();
+      A.showToast('חודש ההחזר לא יכול להיות לפני חודש המתן/קבלה');
+      return;
+    }
+
     var candidate = { amount: amount, returnMonthId: returnMonthId, installments: installments };
     var candSched = A.getLoanInstallmentSchedule(candidate, ctx.rows);
     if ((rowMap[returnMonthId] && rowMap[returnMonthId].locked) || candSched.parts.some(function (pt) { return pt.locked; })) {
@@ -257,7 +265,7 @@
       return;
     }
 
-    A.pushUndo(scope, direction === 'borrowed' ? 'הוספת הלוואה שנלקחה' : 'הוספת הלוואה');
+    A.pushUndo('main', direction === 'borrowed' ? 'הוספת הלוואה שנלקחה' : 'הוספת הלוואה');
     ctx.loans.push({
       id: 'loan-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       direction: direction,
@@ -271,63 +279,53 @@
     amtEl.value = '';
     noteEl.value = '';
     if (instEl) instEl.value = '1';
-    if (scope === 'main') {
-      A.onMainDataChanged();
-      if (A.renderMain) A.renderMain();
-    } else {
-      S.appPayload.simulatorData.isCustomized = true;
-      if (A.renderSimulator) A.renderSimulator();
-    }
+    A.onMainDataChanged();
+    if (A.renderMain) A.renderMain();
     if (A.persistState) A.persistState();
     var msg = direction === 'borrowed' ? 'הלוואה שנלקחה נוספה ✓' : 'הלוואה נוספה ✓';
     if (installments > 1) msg += ' (' + installments + ' תשלומים)';
     A.showToast(msg);
   }
 
-  function setupLoanScopeHandlers(scope) {
-    var ctx = getLoanCtx(scope);
-    var p = ctx.prefix;
-    var toggleBtnId = p === 'main' ? 'toggleMainLoansBtn' : 'toggleSimLoansBtn';
-    var addBtnId = p + 'LoanAddBtn';
-    var dirEl = document.getElementById(p + 'LoanNewDirection');
-    var amtEl = document.getElementById(p + 'LoanNewAmount');
-    var noteEl = document.getElementById(p + 'LoanNewNote');
-    var giveEl = document.getElementById(p + 'LoanNewGiveMonth');
-    var retEl = document.getElementById(p + 'LoanNewReturnMonth');
-    var listEl = document.getElementById(p + 'LoansList');
+  function setupLoanScopeHandlers() {
+    var toggleBtn = document.getElementById('toggleMainLoansBtn');
+    var addBtn = document.getElementById('mainLoanAddBtn');
+    var dirEl = document.getElementById('mainLoanNewDirection');
+    var amtEl = document.getElementById('mainLoanNewAmount');
+    var noteEl = document.getElementById('mainLoanNewNote');
+    var giveEl = document.getElementById('mainLoanNewGiveMonth');
+    var retEl = document.getElementById('mainLoanNewReturnMonth');
+    var listEl = document.getElementById('mainLoansList');
+    if (!toggleBtn || !addBtn || !listEl) return;
 
-    document.getElementById(toggleBtnId).addEventListener('click', function () {
-      var c = getLoanCtx(scope);
+    toggleBtn.addEventListener('click', function () {
+      var c = getLoanCtx();
       c.setCollapsed(!c.isCollapsed());
-      renderLoansSection(scope);
+      renderLoansSection();
       if (A.persistState) A.persistState();
     });
 
     if (dirEl) {
       dirEl.addEventListener('change', function () {
-        updateLoanFormDirectionLabels(scope);
+        updateLoanFormDirectionLabels();
       });
     }
 
     giveEl.addEventListener('change', function () {
       if (!giveEl.value) return;
-      if (retEl.value === giveEl.value) {
-        var c = getLoanCtx(scope);
-        var gIdx = -1;
-        for (var i = 0; i < c.rows.length; i++) {
-          if (c.rows[i].id === giveEl.value) { gIdx = i; break; }
-        }
-        if (gIdx >= 0) {
-          for (var j = gIdx + 1; j < c.rows.length; j++) {
-            if (!c.rows[j].locked) { retEl.value = c.rows[j].id; break; }
-          }
+      var c = getLoanCtx();
+      var gIdx = findRowIdxById(c.rows, giveEl.value);
+      var rIdx = findRowIdxById(c.rows, retEl.value);
+      if (gIdx >= 0 && (rIdx < 0 || rIdx <= gIdx)) {
+        for (var j = gIdx + 1; j < c.rows.length; j++) {
+          if (!c.rows[j].locked) { retEl.value = c.rows[j].id; break; }
         }
       }
     });
 
-    document.getElementById(addBtnId).addEventListener('click', function () { addLoanFromForm(scope); });
-    amtEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(scope); } });
-    noteEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(scope); } });
+    addBtn.addEventListener('click', function () { addLoanFromForm(); });
+    amtEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(); } });
+    noteEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLoanFromForm(); } });
 
     listEl.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.loanMath === '1') {
@@ -339,7 +337,7 @@
     listEl.addEventListener('change', function (e) {
       var el = e.target;
       if (!el || el.dataset.loanField == null) return;
-      var c = getLoanCtx(scope);
+      var c = getLoanCtx();
       var idx = Number(el.dataset.loanIdx);
       var field = el.dataset.loanField;
       var loan = c.loans[idx];
@@ -350,35 +348,53 @@
       var curSched = A.getLoanInstallmentSchedule(loan, c.rows);
       var giveLocked = !!(loan.giveMonthId && rowMap[loan.giveMonthId] && rowMap[loan.giveMonthId].locked);
       var retLocked = curSched.parts.some(function (pt) { return pt.locked; }) || !!(loan.returnMonthId && rowMap[loan.returnMonthId] && rowMap[loan.returnMonthId].locked);
+      var anyLocked = giveLocked || retLocked;
+      var allLocked = (loan.giveMonthId ? giveLocked : true) && (loan.returnMonthId ? retLocked : true) && anyLocked;
 
-      if ((field === 'amount' || field === 'direction') && (giveLocked || retLocked)) { renderLoansSection(scope); return; }
-      if (field === 'giveMonthId' && (giveLocked || (el.value && rowMap[el.value] && rowMap[el.value].locked))) { renderLoansSection(scope); return; }
+      if ((field === 'amount' || field === 'direction') && anyLocked) { renderLoansSection(); return; }
+      if (field === 'giveMonthId') {
+        if (giveLocked || (el.value && rowMap[el.value] && rowMap[el.value].locked)) { renderLoansSection(); return; }
+        var newGIdx = findRowIdxById(c.rows, el.value);
+        var curRIdx = findRowIdxById(c.rows, loan.returnMonthId);
+        if (newGIdx >= 0 && curRIdx >= 0 && curRIdx < newGIdx) {
+          renderLoansSection();
+          A.showToast('חודש המתן/קבלה לא יכול להיות אחרי חודש ההחזר');
+          return;
+        }
+      }
       if (field === 'returnMonthId' || field === 'installments') {
-        if (retLocked) { renderLoansSection(scope); return; }
+        if (retLocked) { renderLoansSection(); return; }
         var nextRetId = field === 'returnMonthId' ? (el.value || '') : loan.returnMonthId;
         var nextInst = field === 'installments' ? Math.min(24, Math.max(1, Math.round(Number(el.value) || 1))) : (loan.installments || 1);
+        var curGIdx = findRowIdxById(c.rows, loan.giveMonthId);
+        var newRIdx = findRowIdxById(c.rows, nextRetId);
+        if (curGIdx >= 0 && newRIdx >= 0 && newRIdx < curGIdx) {
+          renderLoansSection();
+          A.showToast('חודש ההחזר לא יכול להיות לפני חודש המתן/קבלה');
+          return;
+        }
         var nextSched = A.getLoanInstallmentSchedule({ amount: loan.amount, returnMonthId: nextRetId, installments: nextInst }, c.rows);
         if ((nextRetId && rowMap[nextRetId] && rowMap[nextRetId].locked) || nextSched.parts.some(function (pt) { return pt.locked; })) {
-          renderLoansSection(scope);
+          renderLoansSection();
           A.showToast('אחד החודשים בפריסת התשלומים נעול');
           return;
         }
       }
-      if (field === 'note' && giveLocked && retLocked) { renderLoansSection(scope); return; }
+      if (field === 'note' && allLocked) { renderLoansSection(); return; }
 
       var calcToast = null;
       if (field === 'amount') {
         var parsed = A.parseMathAmount(el.value);
-        if (!parsed || parsed.value < 0) {
-          renderLoansSection(scope);
-          A.showToast('סכום הלוואה לא תקין');
+        if (!parsed || parsed.value <= 0) {
+          renderLoansSection();
+          A.showToast('סכום הלוואה חייב להיות גדול מ-0');
           return;
         }
-        A.pushUndo(scope, 'עריכת הלוואה');
+        A.pushUndo('main', 'עריכת הלוואה');
         loan.amount = parsed.value;
         if (parsed.wasExpression) calcToast = 'חושב: ' + A.fmt(parsed.value);
       } else {
-        A.pushUndo(scope, 'עריכת הלוואה');
+        A.pushUndo('main', 'עריכת הלוואה');
         if (field === 'direction') loan.direction = el.value === 'borrowed' ? 'borrowed' : 'lent';
         else if (field === 'note') loan.note = el.value;
         else if (field === 'giveMonthId') loan.giveMonthId = el.value || '';
@@ -386,13 +402,8 @@
         else if (field === 'installments') loan.installments = Math.min(24, Math.max(1, Math.round(Number(el.value) || 1)));
       }
 
-      if (scope === 'main') {
-        A.onMainDataChanged();
-        if (A.renderMain) A.renderMain();
-      } else {
-        S.appPayload.simulatorData.isCustomized = true;
-        if (A.renderSimulator) A.renderSimulator();
-      }
+      A.onMainDataChanged();
+      if (A.renderMain) A.renderMain();
       if (A.persistState) A.persistState();
       if (calcToast) A.showToast(calcToast);
     });
@@ -400,22 +411,24 @@
     listEl.addEventListener('click', function (e) {
       var repaidBtn = e.target.closest ? e.target.closest('[data-loan-toggle-repaid]') : null;
       if (repaidBtn) {
-        var cRep = getLoanCtx(scope);
+        var cRep = getLoanCtx();
         var rIdx = Number(repaidBtn.dataset.loanToggleRepaid);
         var rLoan = cRep.loans[rIdx];
         if (!rLoan) return;
-        A.pushUndo(scope, rLoan.repaid ? 'החזרת הלוואה לסטטוס פתוח' : 'סימון הלוואה כהוחזרה');
+        A.pushUndo('main', rLoan.repaid ? 'החזרת הלוואה לסטטוס פתוח' : 'סימון הלוואה כהוחזרה');
         rLoan.repaid = !rLoan.repaid;
-        renderLoansSection(scope);
+        A.onMainDataChanged();
+        if (A.renderMain) A.renderMain();
+        else renderLoansSection();
         if (A.persistState) A.persistState();
         var doneLbl = rLoan.direction === 'borrowed' ? 'סומן כשולם ✓' : 'סומן כהוחזר ✓';
-        A.showToast(rLoan.repaid ? doneLbl : 'הוחזר לסטטוס פתוח');
+        A.showToast(rLoan.repaid ? doneLbl : 'הוחזר לסטטוס פתוח', '↶ בטל', A.performUndo);
         return;
       }
 
       var btn = e.target.closest ? e.target.closest('[data-loan-del]') : null;
       if (!btn) return;
-      var c = getLoanCtx(scope);
+      var c = getLoanCtx();
       var idx = Number(btn.dataset.loanDel);
       var loan = c.loans[idx];
       if (!loan) return;
@@ -427,15 +440,10 @@
           sched.parts.some(function (pt) { return pt.locked; })) {
         return;
       }
-      A.pushUndo(scope, 'מחיקת הלוואה');
+      A.pushUndo('main', 'מחיקת הלוואה');
       c.loans.splice(idx, 1);
-      if (scope === 'main') {
-        A.onMainDataChanged();
-        if (A.renderMain) A.renderMain();
-      } else {
-        S.appPayload.simulatorData.isCustomized = true;
-        if (A.renderSimulator) A.renderSimulator();
-      }
+      A.onMainDataChanged();
+      if (A.renderMain) A.renderMain();
       if (A.persistState) A.persistState();
       A.showToast('ההלוואה נמחקה', '↶ בטל', A.performUndo);
     });

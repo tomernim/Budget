@@ -12,13 +12,45 @@
     error: '',
     promptText: '',
     followupDraft: '',
+    lastFailedFollowup: '',
     currentPlan: null,
     selectedOptionIdx: 0,
     modelUsed: '',
     isLocalFallback: false,
     thread: [],      // [{ role: 'user' | 'model', text: '...' }]
-    apiContents: []  // Gemini REST multi-turn contents array
+    apiContents: [], // Gemini REST multi-turn contents array
+    abortCtrl: null,
+    reqSeq: 0
   };
+
+  function getEffectiveRowCatAmount(row, valueField) {
+    if (!row) return 0;
+    var cat = A.getCategoryByValueField ? A.getCategoryByValueField(valueField) : null;
+    if (cat) {
+      var items = A.getRowSubItems(row, cat.itemsField);
+      if (items.length > 0) return A.sumSubItems(items);
+    }
+    return Math.round(Number(row[valueField]) || 0);
+  }
+
+  function findRowIndexById(rows, rowId) {
+    if (!rowId || !Array.isArray(rows)) return -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i] && rows[i].id === rowId) return i;
+    }
+    return -1;
+  }
+
+  function findHebrewMonthInText(text, months) {
+    var src = String(text || '');
+    for (var i = 0; i < months.length; i++) {
+      var mName = months[i];
+      if (!mName) continue;
+      var re = new RegExp('(?:^|[\\s,.;:\\-״"\'()\\/])(?:[בלמוהכש])?' + mName + '(?=$|[\\s,.;:\\-״"\'()\\/\\d])');
+      if (re.test(src)) return mName;
+    }
+    return '';
+  }
 
   var QUICK_EXAMPLES = [
     {
@@ -178,10 +210,13 @@
     }
     if (!isFinite(baselineMinFromTarget)) baselineMinFromTarget = baselineAtTarget;
 
-    var exactGapNeeded = Math.max(0, Math.round(goalAmount - Math.max(0, baselineMinFromTarget - safetyCushion)));
+    // Include any existing shortfall below safetyCushion so saving exactGapNeeded lands on >= safetyCushion
+    var exactGapNeeded = Math.max(0, Math.round(goalAmount - (baselineMinFromTarget - safetyCushion)));
 
     // Saving window: ALL months from current month through target month (locked months ARE included in Simulator!)
     var savingMonthsCount = Math.max(1, targetIdx - startPlanIdx + 1);
+    var targetRowObj = extendedBaseRows[targetIdx] || null;
+    var targetRowId = (targetRowObj && !targetRowObj._virtual && targetRowObj.id) ? targetRowObj.id : '';
 
     var rawOptions = Array.isArray(rawPlan.options) ? rawPlan.options : [];
     var verifiedOptions = rawOptions.map(function (opt, optIdx) {
@@ -203,9 +238,9 @@
         if (!row) return;
         touchedMap[rIdx] = true;
 
-        var origIncome = Math.round(Number(row.income) || 0);
-        var origOngoing = Math.round(Number(row.ongoing) || 0);
-        var origSpecial = Math.round(Number(row.special) || 0);
+        var origIncome = getEffectiveRowCatAmount(row, 'income');
+        var origOngoing = getEffectiveRowCatAmount(row, 'ongoing');
+        var origSpecial = getEffectiveRowCatAmount(row, 'special');
         var origInvest = Math.round(Number(row.invest) || 0);
         var origInvestPct = A.getRowInvestPct(row);
 
@@ -221,9 +256,16 @@
           : origInvestPct;
         var nextInvest = Math.round(nextIncome * (nextInvestPct / 100));
 
-        row.income = nextIncome;
-        row.ongoing = nextOngoing;
-        row.special = nextSpecial;
+        // Update sub-item arrays safely when present so computeSeries never ignores simulator adjustments
+        if (nextIncome !== origIncome) {
+          A.applyCategoryTargetToRow(row, 'income', nextIncome, 'התאמת הכנסה (סימולטור)', 'sim_adjust');
+        }
+        if (nextOngoing !== origOngoing) {
+          A.applyCategoryTargetToRow(row, 'ongoing', nextOngoing, 'התאמת שוטפות (סימולטור)', 'sim_adjust');
+        }
+        if (nextSpecial !== origSpecial) {
+          A.applyCategoryTargetToRow(row, 'special', nextSpecial, 'התאמת מיוחדות (סימולטור)', 'sim_adjust');
+        }
         row.investPct = nextInvestPct;
         row.invest = nextInvest;
 
@@ -242,6 +284,7 @@
           totalIncomeDiff += realIncDelta;
           appliedAdjustments.push({
             rowIdx: rIdx,
+            rowId: (!row._virtual && row.id) ? row.id : '',
             isVirtual: !!row._virtual,
             wasLocked: !!row.locked,
             month: row.month || adj.month || ('חודש ' + (rIdx + 1)),
@@ -263,11 +306,22 @@
 
       var simNoGoalSeries = A.computeSeries(m.v2StartBalance, simRows, novAdj, m.v2Loans);
 
-      // Apply the goal expense itself in targetIdx to verify post-goal balance curve
+      // Apply the goal expense itself in targetIdx to verify post-goal balance curve (preserving existing specialItems!)
       var simWithGoalRows = A.clone(simRows);
       if (simWithGoalRows[targetIdx] && goalAmount > 0) {
-        simWithGoalRows[targetIdx].special = Math.round((Number(simWithGoalRows[targetIdx].special) || 0) + goalAmount);
-        delete simWithGoalRows[targetIdx].manualEndBalance;
+        var tGoalRow = simWithGoalRows[targetIdx];
+        var existingSpecItems = A.getRowSubItems(tGoalRow, 'specialItems');
+        if (existingSpecItems.length > 0) {
+          tGoalRow.specialItems.push({
+            id: 'it-sim-goal',
+            label: rawPlan.goalTitle || 'יעד חיסכון',
+            amount: goalAmount
+          });
+          tGoalRow.special = A.sumSubItems(tGoalRow.specialItems);
+        } else {
+          tGoalRow.special = Math.round((Number(tGoalRow.special) || 0) + goalAmount);
+        }
+        delete tGoalRow.manualEndBalance;
       }
       var simWithGoalSeries = A.computeSeries(m.v2StartBalance, simWithGoalRows, novAdj, m.v2Loans);
 
@@ -285,7 +339,7 @@
       var monthsTouched = Math.max(1, appliedAdjustments.length);
       var avgMonthlyFreed = appliedAdjustments.length ? Math.round(totalFreed / monthsTouched) : 0;
       var coversGoal = minAfterGoal >= safetyCushion && withGoalAtTarget >= 0;
-      var remainingShortfall = Math.max(0, Math.round(safetyCushion - minAfterGoal));
+      var remainingShortfall = Math.max(0, Math.round(Math.max(0, safetyCushion) - minAfterGoal));
 
       return {
         id: opt.id || ('opt-' + optIdx),
@@ -320,6 +374,7 @@
       goalTitle: rawPlan.goalTitle || 'יעד חיסכון',
       goalAmount: goalAmount,
       targetMonthIdx: targetIdx,
+      targetRowId: targetRowId,
       targetMonthLabel: (extendedBaseRows[targetIdx] && extendedBaseRows[targetIdx].month) || rawPlan.targetMonthLabel || 'חודש היעד',
       targetInTable: targetIdx < baseRows.length,
       extraMonthsBeyondTable: extraMonths,
@@ -343,7 +398,7 @@
     var rows = m.v2Rows || [];
     var curIdx = ctxPack.curIdx >= 0 ? ctxPack.curIdx : 0;
 
-    // 1. Parse target amount (e.g. "20,000", "20000", "20 אלף", "20K")
+    // 1. Parse target amount (e.g. "20,000", "20000", "20 אלף", "20K"), ignoring bare 4-digit years (2020-2039)
     var amount = 0;
     var kMatch = txt.match(/(\d+(?:[.,]\d+)?)\s*(?:אלף|k|K)/);
     if (kMatch) {
@@ -351,24 +406,23 @@
     } else {
       var nums = txt.match(/\d[\d,]{2,}/g);
       if (nums && nums.length) {
-        var parsedNums = nums.map(function (s) { return Number(s.replace(/,/g, '')); }).filter(function (n) { return isFinite(n) && n >= 100; });
+        var parsedNums = nums.filter(function (s) {
+          var n = Number(s.replace(/,/g, ''));
+          if (!isFinite(n) || n < 100) return false;
+          if (s.indexOf(',') < 0 && n >= 2020 && n <= 2039) return false;
+          return true;
+        }).map(function (s) { return Number(s.replace(/,/g, '')); });
         if (parsedNums.length) amount = Math.max.apply(null, parsedNums);
       }
     }
     if (amount <= 0) amount = 10000;
 
-    // 2. Parse target month name or "בעוד X חודשים" / "תוך X חודשים" / "שנה"
+    // 2. Parse target month name (word-bounded so "מאיפה" != "מאי") or "בעוד X חודשים" / "חצי שנה" / "שנה"
     var targetIdx = -1;
     var extraMonths = 0;
     var targetLabel = '';
     var heMonths = C.HEBREW_MONTHS || [];
-    var foundMonthName = '';
-    for (var mi = 0; mi < heMonths.length; mi++) {
-      if (txt.indexOf(heMonths[mi]) >= 0) {
-        foundMonthName = heMonths[mi];
-        break;
-      }
-    }
+    var foundMonthName = findHebrewMonthInText(txt, heMonths);
 
     if (foundMonthName) {
       targetLabel = foundMonthName;
@@ -408,7 +462,9 @@
       }
     } else {
       var inMonthsMatch = txt.match(/(?:בעוד|תוך)\s*(\d+)\s*חודש/);
-      var monthsAhead = inMonthsMatch ? Math.max(1, Number(inMonthsMatch[1])) : (txt.indexOf('שנה') >= 0 ? 12 : (txt.indexOf('חצי שנה') >= 0 ? 6 : 4));
+      var monthsAhead = inMonthsMatch
+        ? Math.max(1, Number(inMonthsMatch[1]))
+        : (txt.indexOf('חצי שנה') >= 0 ? 6 : (txt.indexOf('שנה') >= 0 ? 12 : 4));
       var desired = curIdx + monthsAhead;
       if (desired < rows.length) {
         targetIdx = desired;
@@ -434,7 +490,7 @@
       if (extSeries.rows[k].endBalance < minFromTarget) minFromTarget = extSeries.rows[k].endBalance;
     }
     if (!isFinite(minFromTarget)) minFromTarget = extSeries.endBalance;
-    var gap = Math.max(0, Math.round(amount - Math.max(0, minFromTarget - cushion)));
+    var gap = Math.max(0, Math.round(amount - (minFromTarget - cushion)));
 
     // Include ALL months from curIdx through safeTarget (including locked rows!)
     var planIndices = [];
@@ -455,15 +511,29 @@
         var poolSum = pool.reduce(function (acc, c) { return acc + c.avgMonthlyShekels; }, 0);
         if (poolSum > 0) {
           var remain = monthlyCutAmt;
-          return pool.slice(0, 3).map(function (c, i) {
-            var share = i === Math.min(pool.length, 3) - 1 ? remain : Math.min(remain, Math.round((c.avgMonthlyShekels / poolSum) * monthlyCutAmt));
+          var picked = pool.slice(0, 3);
+          var outCuts = [];
+          picked.forEach(function (c, i) {
+            if (remain <= 0) return;
+            var maxRealisticCut = Math.max(1, Math.round(c.avgMonthlyShekels * 0.8));
+            var rawShare = i === picked.length - 1 ? remain : Math.round((c.avgMonthlyShekels / poolSum) * monthlyCutAmt);
+            var share = Math.min(remain, maxRealisticCut, Math.max(0, rawShare));
+            if (share <= 0) return;
             remain = Math.max(0, remain - share);
-            return {
+            outCuts.push({
               label: c.label,
               monthlyCut: share,
               note: 'צמצום מ-' + A.fmt(c.avgMonthlyShekels) + ' ל-' + A.fmt(Math.max(0, c.avgMonthlyShekels - share)) + ' בחודש'
-            };
-          }).filter(function (x) { return x.monthlyCut > 0; });
+            });
+          });
+          if (remain > 0) {
+            outCuts.push({
+              label: 'הוצאות שוטפות נוספות',
+              monthlyCut: remain,
+              note: 'השלמת החיסכון משאר סעיפי ההוצאות השוטפות'
+            });
+          }
+          if (outCuts.length) return outCuts;
         }
       }
       return [{ label: 'הוצאות שוטפות', monthlyCut: monthlyCutAmt, note: 'הפחתה חודשית מתונה בהוצאות השוטפות לאורך ' + nMonths + ' חודשים' }];
@@ -486,13 +556,14 @@
       // Option 1: Balanced
       var balAdj = planIndices.map(function (rIdx) {
         var r = extRows[rIdx];
-        var inc = Math.max(0, Number(r.income) || 0);
+        var inc = Math.max(0, getEffectiveRowCatAmount(r, 'income'));
+        var curOng = Math.max(0, getEffectiveRowCatAmount(r, 'ongoing'));
         var curPct = A.getRowInvestPct(r);
         var invShare = Math.round(perMonthGap * 0.45);
         var dropPct = inc > 0 ? Math.min(curPct, Math.ceil((invShare / inc) * 100)) : 0;
         var nextPct = Math.max(0, curPct - dropPct);
         var actualInvSaved = inc > 0 ? Math.round(inc * ((curPct - nextPct) / 100)) : 0;
-        var ongCut = Math.min(Math.round(Number(r.ongoing) || 0), Math.max(0, perMonthGap - actualInvSaved));
+        var ongCut = Math.min(curOng, Math.max(0, perMonthGap - actualInvSaved));
         return {
           rowIdx: rIdx,
           month: r.month,
@@ -519,7 +590,8 @@
       // Option 2: Expenses Only
       var expAdj = planIndices.map(function (rIdx) {
         var r = extRows[rIdx];
-        var ongCut = Math.min(Math.round(Number(r.ongoing) || 0), perMonthGap);
+        var curOng = Math.max(0, getEffectiveRowCatAmount(r, 'ongoing'));
+        var ongCut = Math.min(curOng, perMonthGap);
         return {
           rowIdx: rIdx,
           month: r.month,
@@ -546,12 +618,16 @@
       // Option 3: Protect Lifestyle
       var flexAdj = planIndices.map(function (rIdx) {
         var r = extRows[rIdx];
-        var inc = Math.max(0, Number(r.income) || 0);
+        var inc = Math.max(0, getEffectiveRowCatAmount(r, 'income'));
+        var curOng = Math.max(0, getEffectiveRowCatAmount(r, 'ongoing'));
         var curPct = A.getRowInvestPct(r);
         var dropPct = inc > 0 ? Math.min(curPct, Math.ceil((perMonthGap / inc) * 100)) : 0;
         var nextPct = Math.max(0, curPct - dropPct);
         var actualInvSaved = inc > 0 ? Math.round(inc * ((curPct - nextPct) / 100)) : 0;
-        var remOngCut = Math.min(Math.round(Number(r.ongoing) || 0), Math.max(0, perMonthGap - actualInvSaved));
+        var remOngCut = Math.min(curOng, Math.max(0, perMonthGap - actualInvSaved));
+        var parts = [];
+        if (nextPct !== curPct) parts.push('השקעה זמנית ' + curPct + '% ← ' + nextPct + '%');
+        if (remOngCut > 0) parts.push('קיצוץ ' + A.fmt(remOngCut) + ' בשוטפות');
         return {
           rowIdx: rIdx,
           month: r.month,
@@ -559,7 +635,7 @@
           specialDelta: 0,
           incomeDelta: 0,
           newInvestPct: nextPct !== curPct ? nextPct : -1,
-          reason: 'השקעה זמנית ' + curPct + '% ← ' + nextPct + '%' + (remOngCut > 0 ? (' + קיצוץ ' + A.fmt(remOngCut) + ' בשוטפות') : '')
+          reason: parts.join(' + ') || 'ללא שינוי בחודש זה'
         };
       });
       var avgFlexOng = Math.round(flexAdj.reduce(function (a, x) { return a + Math.abs(x.ongoingDelta); }, 0) / nMonths);
@@ -627,7 +703,30 @@
     });
   }
 
+  function cancelGoalSimulation() {
+    simState.reqSeq++;
+    if (simState.abortCtrl) {
+      try { simState.abortCtrl.abort(); } catch (e) {}
+      simState.abortCtrl = null;
+    }
+    var wasFollowup = simState.followupLoading;
+    if (simState.loading || simState.followupLoading) {
+      simState.loading = false;
+      simState.followupLoading = false;
+      simState.error = '';
+      if (wasFollowup && simState.thread.length && simState.thread[simState.thread.length - 1].role === 'user') {
+        var popped = simState.thread.pop();
+        if (popped && popped.text && !simState.followupDraft) {
+          simState.followupDraft = popped.text;
+        }
+      }
+      renderSimulator();
+      A.showToast('בקשת הסימולטור בוטלה');
+    }
+  }
+
   function runGoalSimulation(useLocalOnly) {
+    if (simState.loading || simState.followupLoading) return;
     var inp = document.getElementById('aiSimPromptInput');
     var promptText = inp ? inp.value.trim() : simState.promptText.trim();
     if (!promptText) {
@@ -638,6 +737,7 @@
 
     simState.promptText = promptText;
     simState.error = '';
+    simState.lastFailedFollowup = '';
     simState.thread = [{ role: 'user', text: promptText }];
     simState.apiContents = [];
 
@@ -655,6 +755,8 @@
       return;
     }
 
+    var mySeq = ++simState.reqSeq;
+    simState.abortCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     simState.loading = true;
     simState.isLocalFallback = false;
     renderSimulator();
@@ -667,8 +769,11 @@
       contents: firstContents,
       responseSchema: GOAL_PLAN_SCHEMA,
       thinkingLevel: 'low',
-      maxOutputTokens: 16384
+      maxOutputTokens: 16384,
+      signal: simState.abortCtrl ? simState.abortCtrl.signal : null
     }).then(function (res) {
+      if (mySeq !== simState.reqSeq) return;
+      simState.abortCtrl = null;
       var raw = res.data || {};
       raw.prompt = promptText;
       var verified = verifyAndEnrichPlan(raw);
@@ -686,13 +791,21 @@
       saveGoalToHistory(verified);
       renderSimulator();
     }).catch(function (err) {
+      if (mySeq !== simState.reqSeq) return;
+      simState.abortCtrl = null;
       simState.loading = false;
+      if (err && (err.aborted || err.code === 'ABORTED')) {
+        simState.error = '';
+        renderSimulator();
+        return;
+      }
       simState.error = (err && err.message) ? err.message : 'שגיאה בלתי צפויה בקריאה ל-Gemini';
       renderSimulator();
     });
   }
 
   function runGoalFollowup(explicitText) {
+    if (simState.loading || simState.followupLoading) return;
     var inp = document.getElementById('aiSimFollowupInput');
     var followupText = (explicitText != null ? String(explicitText) : (inp ? inp.value : simState.followupDraft)).trim();
     if (!followupText) {
@@ -715,28 +828,28 @@
 
     if (inp) inp.value = '';
     simState.followupDraft = '';
+    simState.lastFailedFollowup = '';
     simState.error = '';
+    var mySeq = ++simState.reqSeq;
+    simState.abortCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     simState.followupLoading = true;
     simState.thread.push({ role: 'user', text: followupText });
     renderSimulator();
 
-    // Ensure apiContents starts with full live budget context (even if initial plan was local)
+    // Always inject the latest live budget JSON into turn 1 so edits made in Main reflect immediately
     var ctxPack = A.buildBudgetAiContext();
+    var freshFirstTurnText = 'בקשת המשתמש הראשונית:\n"' + (simState.currentPlan.prompt || simState.promptText) + '"\n\nנתוני התקציב העדכניים ביותר (JSON):\n' + JSON.stringify(ctxPack.context);
     var baseContents = simState.apiContents.slice();
     if (!baseContents.length) {
       baseContents = [
-        {
-          role: 'user',
-          parts: [{ text: 'בקשת המשתמש הראשונית:\n"' + (simState.currentPlan.prompt || simState.promptText) + '"\n\nנתוני התקציב הנוכחיים (JSON):\n' + JSON.stringify(ctxPack.context) }]
-        },
-        {
-          role: 'model',
-          parts: [{ text: buildCompactPlanEcho(simState.currentPlan) }]
-        }
+        { role: 'user', parts: [{ text: freshFirstTurnText }] },
+        { role: 'model', parts: [{ text: buildCompactPlanEcho(simState.currentPlan) }] }
       ];
+    } else {
+      baseContents[0] = { role: 'user', parts: [{ text: freshFirstTurnText }] };
     }
 
-    // Keep context window compact (first turn with budget JSON + latest 6 turns)
+    // Keep context window compact (first turn with fresh budget JSON + latest 6 turns)
     if (baseContents.length > 8) {
       baseContents = baseContents.slice(0, 2).concat(baseContents.slice(-6));
     }
@@ -754,8 +867,11 @@
       contents: nextContents,
       responseSchema: GOAL_PLAN_SCHEMA,
       thinkingLevel: 'low',
-      maxOutputTokens: 16384
+      maxOutputTokens: 16384,
+      signal: simState.abortCtrl ? simState.abortCtrl.signal : null
     }).then(function (res) {
+      if (mySeq !== simState.reqSeq) return;
+      simState.abortCtrl = null;
       var raw = res.data || {};
       raw.prompt = simState.currentPlan ? simState.currentPlan.prompt : simState.promptText;
       var verified = verifyAndEnrichPlan(raw);
@@ -765,22 +881,41 @@
       simState.isLocalFallback = false;
       simState.followupLoading = false;
       simState.error = '';
+      simState.lastFailedFollowup = '';
       simState.thread.push({ role: 'model', text: verified.coachReply || verified.feasibilityHeadline });
       simState.apiContents = nextContents.concat([{ role: 'model', parts: [{ text: buildCompactPlanEcho(verified) }] }]);
       renderSimulator();
       A.showToast('ההצעות עודכנו לפי התגובה שלך ✓');
     }).catch(function (err) {
+      if (mySeq !== simState.reqSeq) return;
+      simState.abortCtrl = null;
       simState.followupLoading = false;
-      // Remove the failed user bubble or show inline error so user can retry cleanly
+      // Pop the failed user bubble and restore draft so the user can retry or edit cleanly
+      if (simState.thread.length && simState.thread[simState.thread.length - 1].role === 'user') {
+        simState.thread.pop();
+      }
+      simState.followupDraft = followupText;
+      if (err && (err.aborted || err.code === 'ABORTED')) {
+        simState.error = '';
+        renderSimulator();
+        return;
+      }
+      simState.lastFailedFollowup = followupText;
       simState.error = (err && err.message) ? err.message : 'שגיאה בעדכון ההצעות מול Gemini';
       renderSimulator();
     });
   }
 
   function resetGoalConversation() {
+    simState.reqSeq++;
+    if (simState.abortCtrl) {
+      try { simState.abortCtrl.abort(); } catch (e) {}
+      simState.abortCtrl = null;
+    }
     simState.loading = false;
     simState.followupLoading = false;
     simState.error = '';
+    simState.lastFailedFollowup = '';
     simState.currentPlan = null;
     simState.selectedOptionIdx = 0;
     simState.thread = [];
@@ -815,43 +950,70 @@
   }
 
   // ==================== APPLY OPTION TO MAIN BUDGET ====================
+  function resolveLiveRow(rows, rowId, fallbackIdx) {
+    if (rowId) {
+      var byIdIdx = findRowIndexById(rows, rowId);
+      if (byIdIdx >= 0) return { idx: byIdIdx, row: rows[byIdIdx] };
+      return { idx: -1, row: null };
+    }
+    if (typeof fallbackIdx === 'number' && rows[fallbackIdx]) {
+      return { idx: fallbackIdx, row: rows[fallbackIdx] };
+    }
+    return { idx: -1, row: null };
+  }
+
   function applyOptionToMainBudget(optIdx) {
+    if (S.isBootSyncPending) {
+      A.showToast('ממתין להשלמת הסנכרון מ-Firebase...');
+      return;
+    }
     var plan = simState.currentPlan;
     if (!plan || !plan.options || !plan.options[optIdx]) return;
     var opt = plan.options[optIdx];
     var m = A.ensureMainSettings(S.appPayload.mainData);
     var rows = m.v2Rows || [];
 
-    var realAdjs = (opt.adjustments || []).filter(function (a) {
-      return !a.isVirtual && rows[a.rowIdx];
+    var resolvedAdjs = [];
+    (opt.adjustments || []).forEach(function (a) {
+      if (a.isVirtual) return;
+      var found = resolveLiveRow(rows, a.rowId, a.rowIdx);
+      if (found.row) resolvedAdjs.push({ adj: a, liveRow: found.row, liveIdx: found.idx });
     });
-    var lockedTouchedCount = realAdjs.filter(function (a) { return !!(rows[a.rowIdx] && rows[a.rowIdx].locked); }).length;
-    var canAddGoalExpense = plan.targetInTable && plan.goalAmount > 0 && !!rows[plan.targetMonthIdx];
-    if (canAddGoalExpense && rows[plan.targetMonthIdx].locked && !realAdjs.some(function (a) { return a.rowIdx === plan.targetMonthIdx; })) {
-      lockedTouchedCount++;
+
+    var lockedTouchedMap = {};
+    resolvedAdjs.forEach(function (item) {
+      if (item.liveRow.locked) lockedTouchedMap[item.liveRow.id || item.liveIdx] = true;
+    });
+
+    var targetResolved = plan.targetInTable ? resolveLiveRow(rows, plan.targetRowId, plan.targetMonthIdx) : { idx: -1, row: null };
+    var canAddGoalExpense = !!(plan.targetInTable && plan.goalAmount > 0 && targetResolved.row);
+    if (canAddGoalExpense && targetResolved.row.locked) {
+      lockedTouchedMap[targetResolved.row.id || targetResolved.idx] = true;
     }
+    var lockedTouchedCount = Object.keys(lockedTouchedMap).length;
 
     var lines = [];
-    if (realAdjs.length) {
-      lines.push('יעודכנו ' + realAdjs.length + ' חודשים בטבלה הראשית:');
-      realAdjs.slice(0, 6).forEach(function (a) {
+    if (resolvedAdjs.length) {
+      lines.push('יעודכנו ' + resolvedAdjs.length + ' חודשים בטבלה הראשית:');
+      resolvedAdjs.slice(0, 6).forEach(function (item) {
+        var a = item.adj;
         var changes = [];
         if (a.nextOngoing !== a.origOngoing) changes.push('שוטפות ' + A.fmt(a.origOngoing) + ' ← ' + A.fmt(a.nextOngoing));
         if (a.nextInvestPct !== a.origInvestPct) changes.push('השקעה ' + a.origInvestPct + '% ← ' + a.nextInvestPct + '%');
         if (a.nextSpecial !== a.origSpecial) changes.push('מיוחדות ' + A.fmt(a.origSpecial) + ' ← ' + A.fmt(a.nextSpecial));
         if (a.nextIncome !== a.origIncome) changes.push('הכנסות ' + A.fmt(a.origIncome) + ' ← ' + A.fmt(a.nextIncome));
-        var lockTag = (rows[a.rowIdx] && rows[a.rowIdx].locked) ? ' 🔒' : '';
-        if (changes.length) lines.push('• ' + a.month + lockTag + ': ' + changes.join(' · '));
+        var lockTag = item.liveRow.locked ? ' 🔒' : '';
+        if (changes.length) lines.push('• ' + (item.liveRow.month || a.month) + lockTag + ': ' + changes.join(' · '));
       });
-      if (realAdjs.length > 6) lines.push('• ועוד ' + (realAdjs.length - 6) + ' חודשים...');
+      if (resolvedAdjs.length > 6) lines.push('• ועוד ' + (resolvedAdjs.length - 6) + ' חודשים...');
     }
     if (canAddGoalExpense) {
-      lines.push('• יתווסף פריט "' + plan.goalTitle + '" (' + A.fmt(plan.goalAmount) + ') להוצאות מיוחדות ב' + (rows[plan.targetMonthIdx].month || plan.targetMonthLabel) + '.');
+      lines.push('• יתווסף פריט "' + plan.goalTitle + '" (' + A.fmt(plan.goalAmount) + ') להוצאות מיוחדות ב' + (targetResolved.row.month || plan.targetMonthLabel) + '.');
     }
     if (lockedTouchedCount > 0) {
       lines.push('ℹ️ כולל ' + lockedTouchedCount + (lockedTouchedCount === 1 ? ' חודש נעול שיעודכן ויישאר נעול.' : ' חודשים נעולים שיעודכנו ויישארו נעולים.'));
     }
-    if (!realAdjs.length && !canAddGoalExpense) {
+    if (!resolvedAdjs.length && !canAddGoalExpense) {
       A.showToast('החודשים בתוכנית הם מעבר לסוף הטבלה הנוכחית — הוסף חודשים בטבלה כדי להחיל');
       return;
     }
@@ -866,33 +1028,51 @@
       bodyHtml,
       '✓ החל על התקציב הראשי',
       function () {
+        var liveM = A.ensureMainSettings(S.appPayload.mainData);
+        var liveRows = liveM.v2Rows || [];
         A.pushUndo('main', 'החלת תוכנית חיסכון: ' + plan.goalTitle);
-        realAdjs.forEach(function (a) {
-          var r = rows[a.rowIdx];
+        resolvedAdjs.forEach(function (item) {
+          var a = item.adj;
+          var found = resolveLiveRow(liveRows, a.rowId, a.rowIdx);
+          var r = found.row;
           if (!r) return;
-          r.income = a.nextIncome;
-          r.ongoing = a.nextOngoing;
-          r.special = a.nextSpecial;
+          if (a.nextIncome !== a.origIncome) {
+            A.applyCategoryTargetToRow(r, 'income', a.nextIncome, 'התאמת הכנסה (סימולטור)');
+          }
+          if (a.nextOngoing !== a.origOngoing) {
+            A.applyCategoryTargetToRow(r, 'ongoing', a.nextOngoing, 'התאמת שוטפות (סימולטור)');
+          }
+          if (a.nextSpecial !== a.origSpecial) {
+            A.applyCategoryTargetToRow(r, 'special', a.nextSpecial, 'התאמת מיוחדות (סימולטור)');
+          }
+          var effInc = getEffectiveRowCatAmount(r, 'income');
           r.investPct = a.nextInvestPct;
-          r.invest = Math.round(r.income * (r.investPct / 100));
+          r.invest = Math.round(effInc * (r.investPct / 100));
+          delete r.manualEndBalance;
         });
         if (canAddGoalExpense) {
-          var tRow = rows[plan.targetMonthIdx];
-          if (!Array.isArray(tRow.specialItems)) tRow.specialItems = [];
-          var prevVal = Math.round(Number(tRow.special) || 0);
-          if (tRow.specialItems.length === 0 && prevVal > 0) {
+          var tFound = resolveLiveRow(liveRows, plan.targetRowId, plan.targetMonthIdx);
+          var tRow = tFound.row;
+          if (tRow) {
+            if (!Array.isArray(tRow.specialItems)) tRow.specialItems = [];
+            var prevVal = Math.round(Number(tRow.special) || 0);
+            if (tRow.specialItems.length === 0 && prevVal > 0) {
+              var promotedComment = (tRow.specialComment && tRow.specialComment.trim().length <= 40) ? tRow.specialComment.trim() : '';
+              tRow.specialItems.push({
+                id: 'it-' + Date.now() + '-prev',
+                label: promotedComment || 'מיוחדות קיימות',
+                amount: prevVal
+              });
+              if (promotedComment) tRow.specialComment = '';
+            }
             tRow.specialItems.push({
-              id: 'it-' + Date.now() + '-prev',
-              label: (tRow.specialComment && tRow.specialComment.trim().length <= 40) ? tRow.specialComment.trim() : 'מיוחדות קיימות',
-              amount: prevVal
+              id: 'it-' + Date.now() + '-goal',
+              label: plan.goalTitle,
+              amount: plan.goalAmount
             });
+            tRow.special = A.sumSubItems(tRow.specialItems);
+            delete tRow.manualEndBalance;
           }
-          tRow.specialItems.push({
-            id: 'it-' + Date.now() + '-goal',
-            label: plan.goalTitle,
-            amount: plan.goalAmount
-          });
-          tRow.special = A.sumSubItems(tRow.specialItems);
         }
         A.onMainDataChanged();
         if (A.persistState) A.persistState();
@@ -936,7 +1116,12 @@
     '</div>';
 
     var errBanner = (simState.error && simState.currentPlan)
-      ? '<div class="ai-error-card" style="padding:12px 14px;">⚠️ ' + A.esc(simState.error) + '</div>'
+      ? '<div class="ai-error-card" style="padding:12px 14px;">' +
+          '<div>⚠️ ' + A.esc(simState.error) + '</div>' +
+          (simState.lastFailedFollowup
+            ? '<button type="button" class="btn btn-outlined insight-action-btn" data-ai-followup-retry="1">↻ נסה שוב</button>'
+            : '') +
+        '</div>'
       : '';
 
     return '<div id="aiSimFollowupSection" class="card ai-followup-card stack">' +
@@ -945,7 +1130,10 @@
           '<h3 style="margin:0;font-size:1.02rem;">💬 המשך שיחה והתאמת ההצעות</h3>' +
           '<div class="muted" style="font-size:0.8rem;">כתוב כל תגובה או אילוץ — למשל חודש שאסור לקצץ בו, הכנסה נוספת בדרך, או שינוי סכום/תאריך</div>' +
         '</div>' +
-        '<button id="aiSimResetBtn" type="button" class="btn btn-outlined" data-ai-sim-reset="1">🔄 יעד חדש</button>' +
+        '<div class="row" style="gap:6px;">' +
+          (simState.followupLoading ? '<button type="button" class="btn btn-outlined" data-ai-sim-cancel="1">✕ ביטול</button>' : '') +
+          '<button id="aiSimResetBtn" type="button" class="btn btn-outlined" data-ai-sim-reset="1">🔄 יעד חדש</button>' +
+        '</div>' +
       '</div>' +
       threadHtml +
       errBanner +
@@ -969,10 +1157,11 @@
       outEl.innerHTML =
         '<div class="ai-loading-card">' +
           '<div class="ai-spinner" aria-hidden="true"></div>' +
-          '<div class="stack" style="gap:4px;">' +
+          '<div class="stack" style="gap:4px;flex:1;">' +
             '<strong>Gemini AI מנתח את התקציב שלך ובונה מסלולי חיסכון...</strong>' +
             '<span class="muted" style="font-size:13px;">בודק את כל החודשים עד היעד (כולל נעולים), קטגוריות סגירת חודש וכרית ביטחון</span>' +
           '</div>' +
+          '<button type="button" class="btn btn-outlined" data-ai-sim-cancel="1">ביטול</button>' +
         '</div>';
       return;
     }
@@ -1042,7 +1231,7 @@
             '<strong class="num">' + plan.savingMonthsCount + ' חודשים</strong>' +
           '</div>' +
           '<div class="ai-goal-metric is-highlight">' +
-            '<span class="mc-stat-label">פער מדויק לחיסכון (מעל כרית)</span>' +
+            '<span class="mc-stat-label">' + (plan.safetyCushion > 0 ? 'פער מדויק לחיסכון (מעל כרית)' : 'פער מדויק לחיסכון') + '</span>' +
             '<strong class="num" style="color:' + (plan.exactGapNeeded > 0 ? 'var(--primary)' : 'var(--net-pos)') + ';">' + (plan.exactGapNeeded > 0 ? A.fmt(plan.exactGapNeeded) : '0 ₪ (מכוסה!)') + '</strong>' +
           '</div>' +
         '</div>' +
@@ -1109,8 +1298,8 @@
         : '';
 
       var coverageNote = v.coversGoal
-        ? '<span class="kpi-chip num" style="color:var(--net-pos);">✓ עומד ביעד ובכרית הביטחון</span>'
-        : '<span class="kpi-chip num" style="color:var(--warning);">⚠️ חסרים עוד ' + A.fmt(v.remainingShortfall) + ' לשמירה מלאה על הכרית</span>';
+        ? '<span class="kpi-chip num" style="color:var(--net-pos);">' + (plan.safetyCushion > 0 ? '✓ עומד ביעד ובכרית הביטחון' : '✓ עומד ביעד ושומר על יתרה חיובית') + '</span>'
+        : '<span class="kpi-chip num" style="color:var(--warning);">⚠️ חסרים עוד ' + A.fmt(v.remainingShortfall) + (plan.safetyCushion > 0 ? ' לשמירה מלאה על הכרית' : ' לשמירה על יתרה חיובית') + '</span>';
 
       return '<article class="ai-option-card' + (isSel ? ' is-selected' : '') + '" data-ai-opt-card="' + idx + '">' +
         '<div class="ai-opt-head">' +
@@ -1149,15 +1338,22 @@
       '<div class="ai-options-grid' + (simState.followupLoading ? ' is-updating' : '') + '">' + optionsHtml + '</div>' +
       renderFollowupCardHtml();
 
-    // Render comparison chart for selected option
+    // Render comparison chart for selected option, or hide when no options exist
     var activeOpt = plan.options[selIdx];
-    if (chartCard && activeOpt && activeOpt.verified && window.BudgetCharts && window.BudgetCharts.renderSimCompareChart) {
-      chartCard.classList.remove('hidden');
-      var chartTitle = document.getElementById('aiSimChartSubtitle');
-      if (chartTitle) {
-        chartTitle.textContent = 'מציג את "' + activeOpt.title + '" (כולל הוצאת ' + A.fmt(plan.goalAmount) + ' ב' + plan.targetMonthLabel + ') מול המסלול הנוכחי שלך';
+    if (chartCard) {
+      if (activeOpt && activeOpt.verified && window.BudgetCharts && window.BudgetCharts.renderSimCompareChart) {
+        chartCard.classList.remove('hidden');
+        var chartTitle = document.getElementById('aiSimChartSubtitle');
+        if (chartTitle) {
+          chartTitle.textContent = 'מציג את "' + activeOpt.title + '" (כולל הוצאת ' + A.fmt(plan.goalAmount) + ' ב' + plan.targetMonthLabel + ') מול המסלול הנוכחי שלך';
+        }
+        window.BudgetCharts.renderSimCompareChart(activeOpt.verified.baselineRows, activeOpt.verified.simWithGoalRows, {
+          safetyCushion: plan.safetyCushion,
+          targetIdx: plan.targetMonthIdx
+        });
+      } else {
+        chartCard.classList.add('hidden');
       }
-      window.BudgetCharts.renderSimCompareChart(activeOpt.verified.baselineRows, activeOpt.verified.simWithGoalRows);
     }
   }
 
@@ -1267,6 +1463,12 @@
     });
 
     panel.addEventListener('click', function (e) {
+      var cancelBtn = e.target.closest ? e.target.closest('[data-ai-sim-cancel]') : null;
+      if (cancelBtn) {
+        cancelGoalSimulation();
+        return;
+      }
+
       var openKeyBtn = e.target.closest ? e.target.closest('[data-open-gemini-settings]') : null;
       if (openKeyBtn) {
         if (A.openGeminiSettingsModal) A.openGeminiSettingsModal();
@@ -1299,6 +1501,13 @@
           simState.promptText = hItem.prompt;
           runGoalSimulation(false);
         }
+        return;
+      }
+
+      var followupRetry = e.target.closest ? e.target.closest('[data-ai-followup-retry]') : null;
+      if (followupRetry) {
+        if (simState.lastFailedFollowup) runGoalFollowup(simState.lastFailedFollowup);
+        else runGoalFollowup();
         return;
       }
 
@@ -1364,4 +1573,7 @@
 
   A.renderSimulator = renderSimulator;
   A.setupSimulatorHandlers = setupSimulatorHandlers;
+  A.cancelGoalSimulation = cancelGoalSimulation;
+  A.verifyAndEnrichPlan = verifyAndEnrichPlan;
+  A.parsePromptLocally = parsePromptLocally;
 })();

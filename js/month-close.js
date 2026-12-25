@@ -61,16 +61,20 @@
     var afterTip = document.getElementById('mcAfterCycleTip');
     var nextSpendChk = document.getElementById('mcNextMonthSpendCheck');
     if (afterTip) {
-      var showTip = mode === 'after' && !(nextSpendChk && nextSpendChk.checked);
+      var isPre10NextMonth = mode === 'end' && curIdx >= 0 && rowIdx === curIdx - 1 && dayOfMonth < BILLING_CYCLE_DAY;
+      var showTip = (mode === 'after' || isPre10NextMonth) && !(nextSpendChk && nextSpendChk.checked);
       afterTip.classList.toggle('hidden', !showTip);
-      afterTip.textContent = '💡 חיוב האשראי ב-10 כולל גם עסקאות מ-1–9 של ' + nextMonthName + ' — סמן למעלה והזן אותן (+ דביט של ' + nextMonthName + ') כדי שלא ייספרו כהוצאות ' + monthName + '.';
+      afterTip.textContent = mode === 'after'
+        ? ('💡 חיוב האשראי ב-10 כולל גם עסקאות מ-1–9 של ' + nextMonthName + ' — סמן למעלה והזן אותן (+ דביט של ' + nextMonthName + ') כדי שלא ייספרו כהוצאות ' + monthName + '.')
+        : ('💡 אם כבר ירדו הוצאות דביט/ביט של ' + nextMonthName + ' מהעו״ש (מ-1 לחודש), אפשר לסמן למעלה ולהחזיר אותן ליתרת ' + monthName + '.');
     }
 
     var cc10Row = document.getElementById('mcClearedCc10Row');
     var cc10Lbl = document.getElementById('mcClearedCc10Label');
     var cc10Hint = document.getElementById('mcClearedCc10Hint');
-    var prevPending = (prevRow && prevRow.bankCloseMeta && Number(prevRow.bankCloseMeta.pendingCc) > 0)
-      ? Math.round(Number(prevRow.bankCloseMeta.pendingCc))
+    var prevMeta = prevRow && prevRow.bankCloseMeta;
+    var prevPending = (prevMeta && prevMeta.timing !== 'after' && typeof prevMeta.pendingCc === 'number' && prevMeta.pendingCc >= 0)
+      ? Math.round(prevMeta.pendingCc)
       : null;
     if (cc10Row) {
       cc10Row.classList.toggle('hidden', mode === 'after');
@@ -79,7 +83,7 @@
       cc10Lbl.textContent = '💳 חיוב האשראי שירד ב-10 ל' + monthName + ' (אופציונלי)';
     }
     if (cc10Hint) {
-      if (prevPending) {
+      if (prevPending !== null) {
         var prevName = (prevRow && prevRow.month) ? prevRow.month : 'החודש הקודם';
         cc10Hint.textContent = 'לא משנה את היתרה · יופחתו אוטומטית ' + A.fmt(prevPending) + ' (אשראי פתוח מ' + prevName + ') לחישוב מדויק של אשראי 1–31 מול דביט/ביט';
       } else {
@@ -148,7 +152,7 @@
           '<span class="mc-cat-name"><span class="mc-cat-dot" style="background:' + cat.color + ';"></span>' + cat.icon + ' ' + A.esc(cat.label) + '</span>' +
         '</div>' +
         '<div class="mc-cat-input-wrap">' +
-          '<input type="text" inputmode="decimal" class="input num mc-cat-input" data-mc-cat-input="' + cat.key + '" placeholder="0" aria-label="אחוז הוצאה עבור ' + A.esc(cat.label) + '" title="הזן אחוז (ניתן גם חישוב כמו 12+8)" />' +
+          '<input type="text" dir="ltr" inputmode="decimal" class="input num mc-cat-input" data-mc-cat-input="' + cat.key + '" placeholder="0" aria-label="אחוז הוצאה עבור ' + A.esc(cat.label) + '" title="הזן אחוז (ניתן גם עשרוני או חישוב כמו 12.5+7.5)" />' +
           '<span class="mc-cat-pct-sign">%</span>' +
         '</div>' +
         '<div class="mc-cat-nis num" data-mc-cat-nis="' + cat.key + '">' + A.esc(cat.hint) + '</div>' +
@@ -161,7 +165,7 @@
   function parseCategoryPctValue(raw) {
     var str = String(raw == null ? '' : raw).replace(/%/g, '').trim();
     if (!str) return 0;
-    var parsed = A.parseMathAmount ? A.parseMathAmount(str) : null;
+    var parsed = A.parseMathAmount ? A.parseMathAmount(str, { decimals: 1, commaAsDecimal: true }) : null;
     if (parsed && isFinite(parsed.value)) return A.roundPct1(Math.max(0, parsed.value));
     var num = Number(str.replace(/,/g, '.'));
     return isFinite(num) ? A.roundPct1(Math.max(0, num)) : 0;
@@ -456,9 +460,11 @@
         if (ccInp) ccInp.value = '0';
         if (spendChk) spendChk.checked = false;
         if (spendAmt) { spendAmt.value = ''; spendAmt.disabled = true; }
+        if (invChk) invChk.checked = false;
+        if (invAmt) invAmt.disabled = true;
         if (cc10Inp) cc10Inp.value = '';
         setMonthCloseTiming(getSmartTimingForRow(rows, rowIdx), false);
-        S.monthCloseState.investPending = true;
+        S.monthCloseState.investPending = comp.income > 0;
         S.monthCloseState.investPct = comp.investPct;
       } else {
         if (salAmt && salChk) salAmt.disabled = !salChk.checked;
@@ -489,6 +495,10 @@
   }
 
   function openMonthCloseModal(requestedRowIdx) {
+    if (S.isBootSyncPending) {
+      A.showToast('ממתין להשלמת הסנכרון מ-Firebase...');
+      return;
+    }
     var m = A.ensureMainSettings(S.appPayload.mainData);
     var rows = m.v2Rows || [];
     var unlockedIndices = [];
@@ -519,16 +529,28 @@
     populateMonthCloseForRow(targetIdx, false);
 
     var modal = document.getElementById('monthCloseModal');
-    if (modal) modal.classList.remove('hidden');
     var bankInp = document.getElementById('mcBankBalanceInput');
+    if (A.openModalA11y) {
+      A.openModalA11y(modal, bankInp);
+    } else if (modal) {
+      modal.classList.remove('hidden');
+    }
     if (bankInp) {
-      setTimeout(function () { bankInp.focus(); bankInp.select(); }, 30);
+      setTimeout(function () {
+        if (modal && modal.classList.contains('hidden')) return;
+        bankInp.focus();
+        bankInp.select();
+      }, 30);
     }
   }
 
   function closeMonthCloseModal() {
     var modal = document.getElementById('monthCloseModal');
-    if (modal) modal.classList.add('hidden');
+    if (A.closeModalA11y) {
+      A.closeModalA11y(modal);
+    } else if (modal) {
+      modal.classList.add('hidden');
+    }
   }
 
   function computeMonthCloseData() {
@@ -616,8 +638,9 @@
     // CC(1–9) = clearedCc10 (charged on 10th of this month) − prevMonth.pendingCc (10–31 of prev month)
     // Total CC(1–31) = CC(1–9) + pendingCc (10–31 of this month)
     var prevRow = idx > 0 ? rows[idx - 1] : null;
-    var prevPendingCc = (prevRow && prevRow.bankCloseMeta && Number(prevRow.bankCloseMeta.pendingCc) > 0)
-      ? Math.round(Number(prevRow.bankCloseMeta.pendingCc))
+    var prevMeta = prevRow && prevRow.bankCloseMeta;
+    var prevPendingCc = (prevMeta && prevMeta.timing !== 'after' && typeof prevMeta.pendingCc === 'number' && prevMeta.pendingCc >= 0)
+      ? Math.round(prevMeta.pendingCc)
       : null;
     var hasExactCcSplit = false;
     var ccDays1to9 = null;
@@ -625,17 +648,19 @@
     var exactMonthDebit = null;
     var clearedCc10Warn = '';
     if (S.monthCloseState.timing !== 'after' && clearedCc10 > 0) {
-      if (prevPendingCc != null && prevPendingCc > 0) {
+      if (prevPendingCc !== null) {
         if (clearedCc10 < prevPendingCc) {
           clearedCc10Warn = 'חיוב ה-10 שהוזן (' + A.fmt(clearedCc10) + ') נמוך מהאשראי הפתוח שנשמר בחודש הקודם (' + A.fmt(prevPendingCc) + ').';
         } else {
           ccDays1to9 = Math.round(clearedCc10 - prevPendingCc);
           exactMonthCc = Math.round(ccDays1to9 + pendingCc);
-          if (exactMonthCc <= actualTotalExpenses) {
-            exactMonthDebit = Math.round(actualTotalExpenses - exactMonthCc);
-            hasExactCcSplit = true;
-          } else if (hasBankInput && actualTotalExpenses >= 0) {
-            clearedCc10Warn = 'סך האשראי המחושב (' + A.fmt(exactMonthCc) + ') גבוה מסך ההוצאות בפועל (' + A.fmt(actualTotalExpenses) + ') — בדוק את סכומי האשראי.';
+          if (hasBankInput && actualTotalExpenses >= 0) {
+            if (exactMonthCc <= actualTotalExpenses) {
+              exactMonthDebit = Math.round(actualTotalExpenses - exactMonthCc);
+              hasExactCcSplit = true;
+            } else {
+              clearedCc10Warn = 'סך האשראי המחושב (' + A.fmt(exactMonthCc) + ') גבוה מסך ההוצאות בפועל (' + A.fmt(actualTotalExpenses) + ') — בדוק את סכומי האשראי.';
+            }
           }
         }
       } else {
@@ -643,7 +668,7 @@
       }
     }
 
-    var bankOutflowsThisMonth = (pendingCc > 0 && actualTotalExpenses >= pendingCc) ? (actualTotalExpenses - pendingCc) : null;
+    var bankOutflowsThisMonth = (hasBankInput && pendingCc > 0 && actualTotalExpenses >= pendingCc) ? (actualTotalExpenses - pendingCc) : null;
     var nextRow = rows[idx + 1] || null;
 
     return {
@@ -880,11 +905,12 @@
         var invSuffix = d.investPending ? (' ויעדכן השקעה ל-' + d.chosenInvestPct + '% (' + A.fmt(d.chosenInvest) + ')') : '';
         var existingOngoingItems = A.getRowSubItems(d.row, 'ongoingItems');
         if (existingOngoingItems.length > 0) {
-          var subSum = A.sumSubItems(existingOngoingItems);
+          var nonTagItems = existingOngoingItems.filter(function (it) { return !(it && it.systemTag === 'month_close_reconcile'); });
+          var subSum = A.sumSubItems(nonTagItems);
           if (d.actualOngoing > subSum) {
-            ongoingDesc.textContent = 'יוסיף פריט "דביט ושוטפות (סגירת חודש)" בסך ' + A.fmt(d.actualOngoing - subSum) + ' לסך כולל של ' + A.fmt(d.actualOngoing) + invSuffix;
+            ongoingDesc.textContent = 'יעדכן פריט "דביט ושוטפות (סגירת חודש)" ל-' + A.fmt(d.actualOngoing - subSum) + ' לסך כולל של ' + A.fmt(d.actualOngoing) + invSuffix;
           } else {
-            ongoingDesc.textContent = 'יעדכן את השוטפות ל-' + A.fmt(d.actualOngoing) + invSuffix + ' ללא פערים';
+            ongoingDesc.textContent = 'יתאים יחסית את ' + nonTagItems.length + ' פריטי השוטפות לסך ' + A.fmt(d.actualOngoing) + invSuffix + ' ללא איבוד שמות';
           }
         } else {
           ongoingDesc.textContent = 'יעדכן "הוצאות שוטפות" ל-' + A.fmt(d.actualOngoing) + invSuffix + ' וישאיר יתרה סופית של ' + A.fmt(d.finalEndBalance);
@@ -974,7 +1000,7 @@
       nextMonthSpendAmount: d.nextMonthSpendAmount,
       nextInvestIncluded: d.nextInvestIncluded,
       nextInvestAmount: d.nextInvestAmount,
-      clearedCc10: d.clearedCc10,
+      clearedCc10: S.monthCloseState.timing === 'after' ? 0 : d.clearedCc10,
       prevPendingCcUsed: d.hasExactCcSplit ? d.prevPendingCc : null,
       exactMonthCc: d.hasExactCcSplit ? d.exactMonthCc : null,
       exactMonthDebit: d.hasExactCcSplit ? d.exactMonthDebit : null,
@@ -1000,20 +1026,7 @@
     }
 
     if (useOngoing) {
-      var existingItems = A.getRowSubItems(row, 'ongoingItems');
-      if (existingItems.length > 0) {
-        var subSum = A.sumSubItems(existingItems);
-        if (d.actualOngoing > subSum) {
-          row.ongoingItems.push({
-            id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
-            label: 'דביט ושוטפות (סגירת חודש)',
-            amount: d.actualOngoing - subSum
-          });
-        } else if (d.actualOngoing < subSum) {
-          row.ongoingItems = [];
-        }
-      }
-      row.ongoing = d.actualOngoing;
+      A.applyCategoryTargetToRow(row, 'ongoing', d.actualOngoing, 'דביט ושוטפות (סגירת חודש)', 'month_close_reconcile');
       delete row.manualEndBalance;
     } else {
       row.manualEndBalance = d.finalEndBalance;
@@ -1022,7 +1035,8 @@
     if (shouldLock) row.locked = true;
 
     A.onMainDataChanged();
-    if (A.renderMain) A.renderMain();
+    if (A.renderAll) A.renderAll();
+    else if (A.renderMain) A.renderMain();
     if (A.persistState) A.persistState();
     closeMonthCloseModal();
 

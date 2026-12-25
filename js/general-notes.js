@@ -67,9 +67,8 @@
       return;
     }
 
-    var isSim = S.activeTab === 'simulator';
-    var curBal = isSim ? S.lastSimEndBalance : S.lastMainEndBalance;
-    var tabLbl = isSim ? 'בסימולטור' : 'בחשבון העדכני';
+    var curBal = S.lastMainEndBalance;
+    var tabLbl = 'בחשבון העדכני';
     var projBal = Math.round(curBal + wi.netImpact);
     var projColor = projBal < 0 ? 'var(--error)' : 'var(--net-pos)';
 
@@ -80,7 +79,7 @@
           '<div class="gn-whatif-title">🔮 תצוגת "מה אם" — אם ' + (wi.includedCount === wi.pricedCount ? 'כל הפריטים האפשריים' : (wi.includedCount + ' מתוך ' + wi.pricedCount + ' פריטים')) + ' יקרו</div>' +
           '<div class="gn-whatif-sub">תצוגה מקדימה בלבד (לא משנה את הטבלה) · ניתן לסמן או לבטל סימון ליד כל פריט למטה כדי לבדוק צירופים שונים</div>' +
         '</div>' +
-        '<button type="button" class="btn btn-outlined" style="padding:4px 10px;min-height:0;font-size:11px;" data-gn-whatif-close="1">כבה תצוגה ✕</button>' +
+        '<button type="button" class="btn btn-outlined gn-mini-btn" data-gn-whatif-close="1">כבה תצוגה ✕</button>' +
       '</div>' +
       '<div class="gn-whatif-grid">' +
         '<div class="gn-whatif-stat"><span>יתרה נוכחית (' + tabLbl + ')</span><strong class="num"><bdi dir="ltr">' + A.fmt(curBal) + '</bdi></strong></div>' +
@@ -156,7 +155,7 @@
           label: newSubLabel,
           amount: amt
         });
-        A.syncRowCategoryFromSubItems(row, cat, 'main', rowIdx);
+        A.syncRowCategoryFromSubItems(row, cat);
       } else if (cat.valueField !== 'ongoing') {
         var existingComment = String(row[cat.field] || '').trim();
         var existingLabel = existingComment && existingComment.length <= 42
@@ -169,7 +168,7 @@
           { id: 'it-' + Date.now() + '-a-' + Math.random().toString(36).slice(2, 5), label: existingLabel, amount: existingVal },
           { id: 'it-' + Date.now() + '-b-' + Math.random().toString(36).slice(2, 5), label: newSubLabel, amount: amt }
         ];
-        A.syncRowCategoryFromSubItems(row, cat, 'main', rowIdx);
+        A.syncRowCategoryFromSubItems(row, cat);
       } else {
         row.ongoing = existingVal + amt;
         var chunk = newSubLabel + ' ' + amt.toLocaleString('he-IL') + '₪';
@@ -204,6 +203,7 @@
 
     body.classList.toggle('hidden', !!gn.collapsed);
     toggleBtn.textContent = gn.collapsed ? 'הצג ▾' : 'הסתר ▴';
+    toggleBtn.setAttribute('aria-expanded', gn.collapsed ? 'false' : 'true');
     if (document.activeElement !== freeEl) {
       freeEl.value = gn.freeText || '';
     }
@@ -241,7 +241,7 @@
         if (!unlockedRows.length) {
           schedulePanelHtml = '<div class="gn-schedule-panel">' +
             '<span class="gn-schedule-label">כל החודשים ב' + tabLabel + ' נעולים — בטל נעילה של חודש בטבלה כדי לשבץ.</span>' +
-            '<div class="gn-schedule-actions"><button type="button" class="btn btn-outlined" style="padding:5px 10px;min-height:0;font-size:12px;" data-gn-sched-cancel="1">סגור</button></div>' +
+            '<div class="gn-schedule-actions"><button type="button" class="btn btn-outlined gn-mini-btn" data-gn-sched-cancel="1">סגור</button></div>' +
           '</div>';
         } else {
           var monthOpts = unlockedRows.map(function (r) {
@@ -257,8 +257,8 @@
               '<option value="ongoing"' + (defaultCat === 'ongoing' ? ' selected' : '') + '>הוצאות שוטפות</option>' +
             '</select>' +
             '<div class="gn-schedule-actions">' +
-              '<button type="button" class="btn btn-primary" style="padding:6px 12px;min-height:0;font-size:12px;" data-gn-sched-confirm="' + idx + '">✓ שבץ</button>' +
-              '<button type="button" class="btn btn-outlined" style="padding:6px 10px;min-height:0;font-size:12px;" data-gn-sched-cancel="1">ביטול</button>' +
+              '<button type="button" class="btn btn-primary gn-mini-btn" data-gn-sched-confirm="' + idx + '">✓ שבץ</button>' +
+              '<button type="button" class="btn btn-outlined gn-mini-btn" data-gn-sched-cancel="1">ביטול</button>' +
             '</div>' +
           '</div>';
         }
@@ -274,9 +274,9 @@
             '<option value="expense"' + (kind === 'expense' ? ' selected' : '') + '>הוצאה אפשרית</option>' +
           '</select>' +
           '<input class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + A.esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..."/>' +
-          '<input class="input num gn-item-amount" type="text" inputmode="decimal" data-gn-math="1" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + A.esc(amt) + '" placeholder="₪ / חישוב" title="ניתן להקליד גם חישוב (למשל 650+630)"/>' +
+          '<input class="input num gn-item-amount" dir="ltr" type="text" inputmode="decimal" data-gn-math="1" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + A.esc(amt) + '" placeholder="₪ / חישוב" title="ניתן להקליד גם חישוב (למשל 650+630)"/>' +
           '<button type="button" class="btn btn-outlined gn-schedule-btn' + (isSchedOpen ? ' is-open' : '') + '" data-gn-schedule-toggle="' + A.esc(it.id) + '" title="שבץ פריט זה לחודש בטבלה">' + (isSchedOpen ? 'סגור ▴' : 'שבץ בחודש ⬅') + '</button>' +
-          '<button type="button" class="btn gn-item-del" style="padding:6px 10px;" data-gn-del="' + idx + '" aria-label="מחק הערה">✕</button>' +
+          '<button type="button" class="btn gn-item-del" data-gn-del="' + idx + '" aria-label="מחק הערה">✕</button>' +
         '</div>' +
         schedulePanelHtml +
       '</div>';
@@ -328,7 +328,7 @@
         parsedAmt = res.value;
         if (res.wasExpression) calcToast = 'חושב ונוסף: ' + A.fmt(res.value);
       }
-      A.pushUndo(S.activeTab, 'הוספת הערה כללית');
+      A.pushUndo('main', 'הוספת הערה כללית');
       S.appPayload.generalNotes.items.push({
         id: 'gn-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
         kind: kindEl.value || 'note',
@@ -378,38 +378,41 @@
       var item = S.appPayload.generalNotes.items[idx];
       if (!item) return;
 
+      var wasPriced = (item.kind === 'income' || item.kind === 'expense') && (Number(item.amount) || 0) > 0;
       var calcToast = null;
       if (field === 'amount') {
         var trimmed = String(el.value).trim();
         if (trimmed === '') {
-          A.pushUndo(S.activeTab, 'עריכת הערה כללית');
+          A.pushUndo('main', 'עריכת הערה כללית');
           item.amount = '';
         } else {
           var res = A.parseMathAmount(trimmed);
           if (!res || res.value < 0) {
-            renderGeneralNotes();
+            el.value = (item.amount !== '' && item.amount != null) ? String(item.amount) : '';
             A.showToast('סכום לא תקין');
             return;
           }
-          A.pushUndo(S.activeTab, 'עריכת הערה כללית');
+          A.pushUndo('main', 'עריכת הערה כללית');
           item.amount = res.value;
           el.value = String(res.value);
           if (res.wasExpression) calcToast = 'חושב: ' + A.fmt(res.value);
         }
       } else if (field === 'kind') {
-        A.pushUndo(S.activeTab, 'עריכת הערה כללית');
+        A.pushUndo('main', 'עריכת הערה כללית');
         item.kind = el.value;
       } else if (field === 'text') {
-        A.pushUndo(S.activeTab, 'עריכת הערה כללית');
+        A.pushUndo('main', 'עריכת הערה כללית');
         item.text = el.value;
       } else {
         return;
       }
 
-      if (S.gnWhatIfEnabled && A.renderAll) {
-        A.renderAll();
-      } else if (field === 'kind') {
-        renderGeneralNotes();
+      var isPricedNow = (item.kind === 'income' || item.kind === 'expense') && (Number(item.amount) || 0) > 0;
+      // Avoid rebuilding generalNotesList DOM on text/amount blur (which swallows clicks on sibling buttons)
+      // unless kind changed or What-If checkbox presence toggled
+      if (field === 'kind' || (S.gnWhatIfEnabled && wasPriced !== isPricedNow)) {
+        if (S.gnWhatIfEnabled && A.renderAll) A.renderAll();
+        else renderGeneralNotes();
       } else {
         renderGeneralNotesSummary();
       }
@@ -450,7 +453,7 @@
       A.ensurePayloadIntegrity(S.appPayload);
       var idx = Number(btn.dataset.gnDel);
       var removed = S.appPayload.generalNotes.items[idx];
-      A.pushUndo(S.activeTab, 'מחיקת הערה כללית');
+      A.pushUndo('main', 'מחיקת הערה כללית');
       if (removed && removed.id) {
         if (S.gnOpenScheduleId === removed.id) S.gnOpenScheduleId = null;
         delete S.gnWhatIfExcluded[removed.id];
@@ -462,13 +465,38 @@
       A.showToast('הפריט נמחק', '↶ בטל', A.performUndo);
     });
 
-    document.getElementById('generalNotesFreeText').addEventListener('change', function (e) {
+    var freeTextEl = document.getElementById('generalNotesFreeText');
+    var freeTextTimer = null;
+    var freeTextUndoArmed = true;
+    function commitFreeText(val) {
       A.ensurePayloadIntegrity(S.appPayload);
-      A.pushUndo(S.activeTab, 'עריכת הערות חופשיות');
-      S.appPayload.generalNotes.freeText = e.target.value;
+      if (S.appPayload.generalNotes.freeText === val) return;
+      if (freeTextUndoArmed) {
+        A.pushUndo('main', 'עריכת הערות חופשיות');
+        freeTextUndoArmed = false;
+      }
+      S.appPayload.generalNotes.freeText = val;
       renderGeneralNotesSummary();
       if (A.persistState) A.persistState();
-    });
+    }
+    if (freeTextEl) {
+      freeTextEl.addEventListener('input', function (e) {
+        var v = e.target.value;
+        if (freeTextTimer) clearTimeout(freeTextTimer);
+        freeTextTimer = setTimeout(function () {
+          freeTextTimer = null;
+          commitFreeText(v);
+        }, 450);
+      });
+      freeTextEl.addEventListener('change', function (e) {
+        if (freeTextTimer) { clearTimeout(freeTextTimer); freeTextTimer = null; }
+        commitFreeText(e.target.value);
+        freeTextUndoArmed = true;
+      });
+      freeTextEl.addEventListener('blur', function () {
+        freeTextUndoArmed = true;
+      });
+    }
   }
 
   A.computeGeneralNotesWhatIf = computeGeneralNotesWhatIf;

@@ -1,19 +1,19 @@
-const CACHE_NAME = 'budget-app-shell-v24';
+const CACHE_NAME = 'budget-app-shell-v25';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=24',
-  './firebase-config.js',
-  './charts.js',
-  './js/core.js',
-  './js/gemini.js?v=24',
-  './js/sync.js',
-  './js/insights.js?v=23',
-  './js/month-close.js?v=24',
-  './js/loans.js',
-  './js/general-notes.js',
-  './js/simulator.js?v=23',
-  './app.js',
+  './styles.css?v=25',
+  './firebase-config.js?v=25',
+  './charts.js?v=25',
+  './js/core.js?v=25',
+  './js/gemini.js?v=25',
+  './js/sync.js?v=25',
+  './js/insights.js?v=25',
+  './js/month-close.js?v=25',
+  './js/loans.js?v=25',
+  './js/general-notes.js?v=25',
+  './js/simulator.js?v=25',
+  './app.js?v=25',
   './manifest.json',
   './icons/favicon.svg?v=2',
   './icons/icon-192.png?v=2',
@@ -22,20 +22,46 @@ const SHELL_ASSETS = [
   './icons/apple-touch-icon.png?v=2'
 ];
 
+// Pinned Firebase SDK scripts cached best-effort so Firestore IndexedDB offline persistence works offline
+const PINNED_SDK_ASSETS = [
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js',
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js'
+];
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then(async (cache) => {
+      // Force fresh network copies during install (bypass stale browser HTTP cache).
+      // Do NOT swallow core app-shell install failures so a broken install never deletes the previous working cache.
+      await Promise.all(
+        SHELL_ASSETS.map(async (url) => {
+          const req = new Request(url, { cache: 'reload' });
+          const res = await fetch(req);
+          if (!res || !res.ok) throw new Error('Failed to cache ' + url);
+          await cache.put(url, res);
+        })
+      );
+      // Best-effort precache of pinned Firebase SDKs for offline launch
+      await Promise.all(
+        PINNED_SDK_ASSETS.map(async (url) => {
+          try {
+            const res = await fetch(url, { mode: 'cors' });
+            if (res && res.ok) await cache.put(url, res);
+          } catch (_) {}
+        })
+      );
+      await self.skipWaiting();
+    })
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -43,33 +69,61 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Only cache same-origin app shell files; let Firebase / Google Auth bypass SW completely
+
+  // Cache-first with background revalidation for the 3 pinned Firebase SDK scripts
+  if (PINNED_SDK_ASSETS.includes(req.url)) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(req.url).then((cached) => {
+          const net = fetch(req).then((res) => {
+            if (res && res.ok) cache.put(req.url, res.clone()).catch(() => {});
+            return res;
+          }).catch(() => cached);
+          return cached || net;
+        })
+      )
+    );
+    return;
+  }
+
+  // Only cache same-origin app shell files; let Firebase API / Gemini API / Google Auth bypass SW completely
   if (url.origin !== self.location.origin) return;
 
+  // Network-First for HTML navigations so users always receive matching index.html + versioned JS/CSS
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        fetch(req)
+          .then((res) => {
+            if (res && res.status === 200 && res.type === 'basic') {
+              cache.put('./index.html', res.clone()).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => cache.match('./index.html'))
+      )
+    );
+    return;
+  }
+
+  // Stale-While-Revalidate for versioned static assets (NEVER return HTML fallback for JS/CSS/icons!)
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.match(req).then((exactCached) => {
-        const fallbackPromise = exactCached
-          ? Promise.resolve(exactCached)
-          : (req.mode === 'navigate' ? cache.match('./index.html') : Promise.resolve(undefined));
+      cache.match(req).then((cached) => {
+        const networkFetch = fetch(req)
+          .then((res) => {
+            if (res && res.status === 200 && res.type === 'basic') {
+              cache.put(req, res.clone()).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => cached || new Response('', { status: 504, statusText: 'Offline' }));
 
-        return fallbackPromise.then((cached) => {
-          const networkFetch = fetch(req)
-            .then((res) => {
-              if (res && res.status === 200 && res.type === 'basic') {
-                cache.put(req, res.clone()).catch(() => {});
-              }
-              return res;
-            })
-            .catch(() => cached || cache.match('./index.html'));
-
-          if (cached) {
-            // Serve instantaneously from cache; silently revalidate in background
-            event.waitUntil(networkFetch.catch(() => {}));
-            return cached;
-          }
-          return networkFetch;
-        });
+        if (cached) {
+          event.waitUntil(networkFetch.catch(() => {}));
+          return cached;
+        }
+        return networkFetch;
       })
     )
   );

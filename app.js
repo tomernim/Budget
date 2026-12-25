@@ -35,14 +35,14 @@
     }
   }
 
+  var lastMainRenderCtx = null;
+
   function spotlightRowElement(scope, origIdx) {
-    var attr = scope === 'main' ? 'data-main-row-idx' : 'data-sim-row-idx';
-    var mobileId = scope === 'main' ? '#mainMobileList' : '#simMobileList';
-    var tableId = scope === 'main' ? '#mainTableBody' : '#simTableBody';
+    var attr = 'data-main-row-idx';
     var isMobileView = window.matchMedia && window.matchMedia('(max-width: 767px)').matches;
     var sel = isMobileView
-      ? (mobileId + ' [' + attr + '="' + origIdx + '"]')
-      : (tableId + ' tr[' + attr + '="' + origIdx + '"]');
+      ? ('#mainMobileList [' + attr + '="' + origIdx + '"]')
+      : ('#mainTableBody tr[' + attr + '="' + origIdx + '"]');
     var rowEl = document.querySelector(sel) || document.querySelector('[' + attr + '="' + origIdx + '"]');
     if (!rowEl) return false;
     if (rowEl.scrollIntoView) rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -53,37 +53,33 @@
   }
 
   function jumpToRow(scope, origIdx) {
-    var isMain = scope !== 'simulator';
-    var qKey = isMain ? 'main' : 'simulator';
     var idxNum = Number(origIdx);
     if (isNaN(idxNum) || idxNum < 0) return;
+    if (S.activeTab !== 'main') switchTab('main');
 
-    if (S.searchQueries[qKey]) {
-      S.searchQueries[qKey] = '';
-      var sInp = document.getElementById(isMain ? 'mainSearchInput' : 'simSearchInput');
+    if (S.searchQueries.main) {
+      S.searchQueries.main = '';
+      var sInp = document.getElementById('mainSearchInput');
       if (sInp) sInp.value = '';
-      if (isMain) renderMain();
-      else if (A.renderSimulator) A.renderSimulator();
+      renderMain();
     }
 
-    if (!spotlightRowElement(qKey, idxNum)) {
-      S.rangeFilters[qKey] = 'all';
-      A.safeLocSet(isMain ? C.RANGE_FILTER_MAIN_KEY : C.RANGE_FILTER_SIM_KEY, 'all');
-      if (isMain) renderMain();
-      else if (A.renderSimulator) A.renderSimulator();
-      spotlightRowElement(qKey, idxNum);
+    if (!spotlightRowElement('main', idxNum)) {
+      S.rangeFilters.main = 'all';
+      A.safeLocSet(C.RANGE_FILTER_MAIN_KEY, 'all');
+      renderMain();
+      spotlightRowElement('main', idxNum);
     }
   }
 
-  function jumpToCurrentMonth(scope) {
-    var isMain = scope !== 'simulator';
-    var rows = isMain ? S.appPayload.mainData.v2Rows : S.appPayload.simulatorData.rows;
+  function jumpToCurrentMonth() {
+    var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
     var curIdx = A.findCurrentMonthIndex(rows);
     if (curIdx < 0) {
       A.showToast('החודש הנוכחי לא נמצא בטבלה');
       return;
     }
-    jumpToRow(scope, curIdx);
+    jumpToRow('main', curIdx);
   }
 
   // ==================== MAIN KPI, ALERTS & ALLOCATION ====================
@@ -254,7 +250,7 @@
     var heroInlineEditor = '';
     if (S.isEditingSafetyCushion) {
       heroInlineEditor = '<div class="start-bal-inline">' +
-        '<input id="mainSafetyCushionInput" type="number" inputmode="numeric" step="500" min="0" class="input num" value="' + cushion + '" placeholder="כרית ביטחון ₪" aria-label="כרית ביטחון בשקלים" />' +
+        '<input id="mainSafetyCushionInput" type="number" inputmode="numeric" dir="ltr" step="500" min="0" class="input num" value="' + cushion + '" placeholder="כרית ביטחון ₪" aria-label="כרית ביטחון בשקלים" />' +
         '<button type="button" class="btn btn-primary" data-save-safety-cushion title="שמור">✓ שמור</button>' +
         '<button type="button" class="btn btn-outlined" data-cancel-safety-cushion title="ביטול">✕</button>' +
       '</div>';
@@ -299,7 +295,7 @@
         '</div>' +
         '<div class="hero-main-block">' +
           '<div class="hero-eyebrow">כסף בחשבון בסוף התקופה (עו״ש נטו)</div>' +
-          '<div class="hero-amount tabular' + (viewData.endBalance < 0 ? ' is-danger' : '') + '">' + (viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance)) + '</div>' +
+          '<div class="hero-amount tabular' + (viewData.endBalance < 0 ? ' is-danger' : '') + '" data-hero-end-balance>' + (viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance)) + '</div>' +
           '<div class="hero-subline tabular">' +
             '<span>' + growthLbl + ' <strong>' + A.fmtSigned(viewData.netGrowth) + '</strong></span>' +
             '<span>הכנסות: ' + A.fmt(viewData.totalIncome) + '</span>' +
@@ -370,13 +366,19 @@
     var viewData = filterResult.series;
     var safetyCushion = Math.max(0, Number(m.v2SafetyCushion) || 0);
 
+    lastMainRenderCtx = {
+      fullData: fullData,
+      viewData: viewData,
+      currentMonthFullIdx: currentMonthFullIdx,
+      safetyCushion: safetyCushion
+    };
+
     updateMainRangeFilterBar(fullData.rows, filterResult, currentMonthFullIdx);
     renderMainSummaryVisuals(fullData, viewData, filterResult.currentMonthViewIdx, currentMonthFullIdx, safetyCushion);
     if (A.renderLoansSection) A.renderLoansSection('main');
     renderMainPropagateBar();
     renderMainTable(viewData, fullData, currentMonthFullIdx, safetyCushion);
     if (A.renderGeneralNotesWhatIfBanner) A.renderGeneralNotesWhatIfBanner();
-    A.updateSimulatorOutdatedIndicators();
   }
 
   function renderMainTable(data, fullData, currentMonthIdx, safetyCushion) {
@@ -400,12 +402,16 @@
     var totalNetCol = totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
     var totalNetWithInvest = data.totalNetWithInvest != null ? data.totalNetWithInvest : (totalNet + data.totalInvest);
     var totalNetInvCol = totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
+    var footEndCol = data.endBalance < 0 ? 'var(--error)' : 'var(--success)';
     var footLabel = data.isFiltered ? ('סה״כ בטווח (' + data.rows.length + ')') : 'סה״כ';
+    var emptyTableMsg = String(q || '').trim()
+      ? ('לא נמצאו חודשים התואמים לחיפוש "' + A.esc(q) + '"')
+      : 'אין עדיין חודשים בטבלה — לחץ על "+ חודש חדש" כדי להתחיל';
 
     if (!isMobile) {
       if (mobileList && mobileList.childNodes.length) mobileList.innerHTML = '';
       if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:24px;" class="muted">לא נמצאו חודשים התואמים לחיפוש "' + A.esc(q) + '"</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:24px;" class="muted">' + emptyTableMsg + '</td></tr>';
       } else {
         tbody.innerHTML = filtered.map(function (entry) {
           var r = entry.r;
@@ -445,7 +451,7 @@
               '<td class="locked-cell-val" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);' : '') + '">' + A.fmt(r.loanGiven) + '</td>' +
               '<td class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + A.fmtSignedPlain(r.net) + '</td>' +
               '<td class="num nowrap" data-net-invest-cell="' + idx + '" style="font-weight:700;color:' + netInvCol + '">' + A.fmtSignedPlain(netWithInv) + '</td>' +
-              '<td class="locked-cell-val" style="font-weight:700;' + lockedEndCol + '"><div>' + A.fmt(r.endBalance) + (r.isManualEndBalance ? ' <span class="muted" style="font-size:10px;">(ידני)</span>' : '') + '</div>' + endMetaHtml + '</td>' +
+              '<td class="locked-cell-val" style="font-weight:700;' + lockedEndCol + '"><div><span data-locked-end-cell="' + idx + '">' + A.fmt(r.endBalance) + '</span>' + (r.isManualEndBalance ? ' <span class="muted" style="font-size:10px;">(ידני)</span>' : '') + '</div>' + endMetaHtml + '</td>' +
               '<td>' + A.renderNotesPreviewCell('main', r, idx, isOpen) + '</td>' +
               '<td style="text-align:center;"><button type="button" class="btn row-lock-btn is-locked" data-main-lock="' + idx + '" title="חודש נעול — לחץ לביטול נעילה" aria-label="בטל נעילת חודש">🔒</button></td>' +
             '</tr>';
@@ -454,11 +460,11 @@
             rowHtml = '<tr class="' + timeCls.trim() + '" data-main-row-idx="' + idx + '">' +
               '<td><div><input class="cell-input" style="text-align:right;font-weight:600;min-width:78px;" type="text" data-idx="' + idx + '" data-field="month" value="' + A.esc(r.month) + '"/>' + monthBadge + '</div></td>' +
               '<td>' + A.renderDesktopCatCell('main', r, idx, 'income', 'incomeItems') + '</td>' +
-              '<td><div><input class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" title="' + A.esc(retTitle) + '"/>' +
+              '<td><div><input class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" title="' + A.esc(retTitle) + '"/>' +
                 (r.linkedLoanReturn > 0 ? '<span class="loan-sub-pill" style="color:var(--c-loan-in);">מהלוואות: +' + A.fmt(r.linkedLoanReturn) + '</span>' : '') +
               '</div></td>' +
               '<td><div class="invest-cell-wrap">' +
-                '<input class="cell-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '" title="ניתן להקליד גם חישוב"/>' +
+                '<input class="cell-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '" title="ניתן להקליד גם חישוב"/>' +
                 '<div class="invest-slider-row">' +
                   '<input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + A.esc(r.month) + '"/>' +
                   '<span class="muted num invest-pct-pill" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span>' +
@@ -466,12 +472,12 @@
               '</div></td>' +
               '<td>' + A.renderDesktopCatCell('main', r, idx, 'special', 'specialItems') + '</td>' +
               '<td>' + A.renderDesktopCatCell('main', r, idx, 'ongoing', 'ongoingItems', modeBtnHtml) + '</td>' +
-              '<td><div><input class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" title="' + A.esc(giveTitle) + '"/>' +
+              '<td><div><input class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" title="' + A.esc(giveTitle) + '"/>' +
                 (r.linkedLoanGiven > 0 ? '<span class="loan-sub-pill" style="color:var(--c-loan-out);">הלוואה: ' + A.fmt(r.linkedLoanGiven) + '</span>' : '') +
               '</div></td>' +
               '<td class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + A.fmtSignedPlain(r.net) + '</td>' +
               '<td class="num nowrap" data-net-invest-cell="' + idx + '" style="font-weight:700;color:' + netInvCol + '">' + A.fmtSignedPlain(netWithInv) + '</td>' +
-              '<td><div><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="font-weight:700;min-width:64px;" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + A.esc(endTitle) + '"/>' +
+              '<td><div><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="font-weight:700;min-width:64px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + A.esc(endTitle) + '"/>' +
                 (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + A.esc(A.fmt(r.calcEndBalance)) + ')">↺</button>' : '') +
               '</div>' + endMetaHtml + '</div></td>' +
               '<td>' + A.renderNotesPreviewCell('main', r, idx, isOpen) + '</td>' +
@@ -500,7 +506,7 @@
           '<td class="num nowrap" style="color:var(--c-loan-out);">' + A.fmt(data.totalLoanGiven) + '</td>' +
           '<td class="num nowrap" data-main-foot-net style="color:' + totalNetCol + '">' + A.fmtSignedPlain(totalNet) + '</td>' +
           '<td class="num nowrap" data-main-foot-net-invest style="color:' + totalNetInvCol + '">' + A.fmtSignedPlain(totalNetWithInvest) + '</td>' +
-          '<td class="num nowrap" data-main-foot-end style="color:var(--success)">' + A.fmt(data.endBalance) + '</td><td colspan="2"></td></tr>';
+          '<td class="num nowrap" data-main-foot-end style="color:' + footEndCol + '">' + A.fmt(data.endBalance) + '</td><td colspan="2"></td></tr>';
       }
       return;
     }
@@ -510,7 +516,7 @@
 
     if (mobileList) {
       if (!filtered.length) {
-        mobileList.innerHTML = '<div class="gn-empty">לא נמצאו חודשים התואמים לחיפוש "' + A.esc(q) + '"</div>';
+        mobileList.innerHTML = '<div class="gn-empty">' + emptyTableMsg + '</div>';
       } else {
         mobileList.innerHTML = filtered.map(function (entry) {
           var r = entry.r;
@@ -541,7 +547,7 @@
               '<div class="m-summary-strip">' +
                 '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-net-cell="' + idx + '" style="color:' + netCol + '">' + A.fmtSignedPlain(r.net) + '</strong></div>' +
                 '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו + השקעות</span><strong class="num" data-net-invest-cell="' + idx + '" style="color:' + netInvCol + '">' + A.fmtSignedPlain(netWithInv) + '</strong></div>' +
-                '<div class="m-summary-cell m-summary-cell-full"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><strong class="num" style="' + mLockedEndCol + '">' + A.fmt(r.endBalance) + '</strong>' + endMetaHtml + '</div>' +
+                '<div class="m-summary-cell m-summary-cell-full"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><strong class="num" data-locked-end-cell="' + idx + '" style="' + mLockedEndCol + '">' + A.fmt(r.endBalance) + '</strong>' + endMetaHtml + '</div>' +
               '</div>' +
               '<div class="m-locked-grid">' +
                 '<div class="m-locked-stat"><span>הכנסות</span><strong>' + A.fmt(r.income) + '</strong></div>' +
@@ -573,15 +579,15 @@
             '<div class="m-summary-strip">' +
               '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-net-cell="' + idx + '" style="color:' + netCol + '">' + A.fmtSignedPlain(r.net) + '</strong></div>' +
               '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו + השקעות</span><strong class="num" data-net-invest-cell="' + idx + '" style="color:' + netInvCol + '">' + A.fmtSignedPlain(netWithInv) + '</strong></div>' +
-              '<div class="m-summary-cell m-summary-cell-full"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="padding:6px 8px;font-size:15px;" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺</button>' : '') + '</div>' + endMetaHtml + '</div>' +
+              '<div class="m-summary-cell m-summary-cell-full"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="padding:6px 8px;font-size:15px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺</button>' : '') + '</div>' + endMetaHtml + '</div>' +
             '</div>' +
             '<div class="m-fields-grid">' +
               A.renderMobileCatField('main', r, idx, 'הכנסות צפויות', 'income', 'incomeItems') +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">הלוואה נכנסת</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + A.fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">הפרשה להשקעה</label><span class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + A.esc(r.month) + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">הלוואה נכנסת</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + A.fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">הפרשה להשקעה</label><span class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + A.esc(r.month) + '"/></div>' +
               A.renderMobileCatField('main', r, idx, 'הוצאות מיוחדות', 'special', 'specialItems') +
               A.renderMobileCatField('main', r, idx, 'הוצאות שוטפות', 'ongoing', 'ongoingItems') +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">הלוואה יוצאת</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + A.fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">הלוואה יוצאת</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + A.fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/></div>' +
             '</div>' +
             A.renderMobileNotesBox('main', r, idx, isOpen) +
           '</div>';
@@ -597,7 +603,7 @@
             '<div class="m-summary-cell"><span class="m-field-label">הלוואה יוצאת</span><strong class="num">' + A.fmt(data.totalLoanGiven) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-main-foot-net style="color:' + totalNetCol + '">' + A.fmtSignedPlain(totalNet) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו + השקעות</span><strong class="num" data-main-foot-net-invest style="color:' + totalNetInvCol + '">' + A.fmtSignedPlain(totalNetWithInvest) + '</strong></div>' +
-            '<div class="m-summary-cell m-totals-cell-full"><span class="m-field-label">יתרה סופית</span><strong class="num" data-main-foot-end style="color:var(--success)">' + A.fmt(data.endBalance) + '</strong></div>' +
+            '<div class="m-summary-cell m-totals-cell-full"><span class="m-field-label">יתרה סופית</span><strong class="num" data-main-foot-end style="color:' + footEndCol + '">' + A.fmt(data.endBalance) + '</strong></div>' +
           '</div>' +
         '</div>';
       }
@@ -617,20 +623,30 @@
   function switchTab(name) {
     S.activeTab = name;
     var isMain = name === 'main';
-    var pairs = [
-      ['tabMainBtn', 'tabSimBtn'],
-      ['railTabMain', 'railTabSim'],
-      ['mobileTabMain', 'mobileTabSim']
-    ];
-    pairs.forEach(function (pair) {
+    var tabMain = document.getElementById('tabMainBtn');
+    var tabSim = document.getElementById('tabSimBtn');
+    if (tabMain) {
+      tabMain.setAttribute('aria-selected', isMain ? 'true' : 'false');
+      tabMain.setAttribute('tabindex', isMain ? '0' : '-1');
+      tabMain.classList.toggle('active', isMain);
+    }
+    if (tabSim) {
+      tabSim.setAttribute('aria-selected', !isMain ? 'true' : 'false');
+      tabSim.setAttribute('tabindex', !isMain ? '0' : '-1');
+      tabSim.classList.toggle('active', !isMain);
+    }
+
+    [['railTabMain', 'railTabSim'], ['mobileTabMain', 'mobileTabSim']].forEach(function (pair) {
       var mEl = document.getElementById(pair[0]);
       var sEl = document.getElementById(pair[1]);
       if (mEl) {
-        mEl.setAttribute('aria-selected', isMain ? 'true' : 'false');
+        if (isMain) mEl.setAttribute('aria-current', 'page');
+        else mEl.removeAttribute('aria-current');
         mEl.classList.toggle('active', isMain);
       }
       if (sEl) {
-        sEl.setAttribute('aria-selected', !isMain ? 'true' : 'false');
+        if (!isMain) sEl.setAttribute('aria-current', 'page');
+        else sEl.removeAttribute('aria-current');
         sEl.classList.toggle('active', !isMain);
       }
     });
@@ -648,7 +664,17 @@
   }
 
   // ==================== MAIN TABLE EVENTS ====================
-  function updateMainInvestRowInPlace(idx, pct, activeSliderEl) {
+  var mainSliderRafId = null;
+  var pendingSliderUpdate = null;
+
+  function getEffectiveRowIncome(row) {
+    if (!row) return 0;
+    var items = A.getRowSubItems(row, 'incomeItems');
+    if (items.length > 0) return A.sumSubItems(items);
+    return Number(row.income) || 0;
+  }
+
+  function flushMainInvestRowInPlace(idx, pct, activeSliderEl) {
     var m = A.ensureMainSettings(S.appPayload.mainData);
     var novAdj = m.v2NovRoundingAdj != null ? Number(m.v2NovRoundingAdj) : 0;
     var fullData = A.computeSeries(m.v2StartBalance, m.v2Rows, novAdj, m.v2Loans);
@@ -657,7 +683,19 @@
     var viewData = filterResult.series;
     var safetyCushion = Math.max(0, Number(m.v2SafetyCushion) || 0);
 
-    renderMainSummaryVisuals(fullData, viewData, filterResult.currentMonthViewIdx, curFullIdx, safetyCushion);
+    S.lastMainEndBalance = viewData.endBalance;
+    lastMainRenderCtx = {
+      fullData: fullData,
+      viewData: viewData,
+      currentMonthFullIdx: curFullIdx,
+      safetyCushion: safetyCushion
+    };
+
+    var heroBalEl = document.querySelector('[data-hero-end-balance]');
+    if (heroBalEl) {
+      heroBalEl.textContent = viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance);
+      heroBalEl.classList.toggle('is-danger', viewData.endBalance < 0);
+    }
 
     var row = fullData.rows[idx];
     [document.getElementById('mainTableBody'), document.getElementById('mainMobileList')].forEach(function (c) {
@@ -685,6 +723,8 @@
         }
         var endInp = c.querySelector('[data-idx="' + rIdx + '"][data-field="endBalance"]');
         if (endInp) endInp.value = r.endBalance;
+        var lockedEnd = c.querySelector('[data-locked-end-cell="' + rIdx + '"]');
+        if (lockedEnd) lockedEnd.textContent = A.fmt(r.endBalance);
       });
     });
 
@@ -692,6 +732,7 @@
     var totalNetCol = totalNet >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
     var totalNetWithInvest = viewData.totalNetWithInvest != null ? viewData.totalNetWithInvest : (totalNet + viewData.totalInvest);
     var totalNetInvCol = totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
+    var footEndCol = viewData.endBalance < 0 ? 'var(--error)' : 'var(--success)';
     document.querySelectorAll('[data-main-foot-invest]').forEach(function (el) { el.textContent = A.fmt(viewData.totalInvest); });
     document.querySelectorAll('[data-main-foot-net]').forEach(function (el) {
       el.textContent = A.fmtSignedPlain(totalNet);
@@ -701,7 +742,22 @@
       el.textContent = A.fmtSignedPlain(totalNetWithInvest);
       el.style.color = totalNetInvCol;
     });
-    document.querySelectorAll('[data-main-foot-end]').forEach(function (el) { el.textContent = A.fmt(viewData.endBalance); });
+    document.querySelectorAll('[data-main-foot-end]').forEach(function (el) {
+      el.textContent = A.fmt(viewData.endBalance);
+      el.style.color = footEndCol;
+    });
+  }
+
+  function updateMainInvestRowInPlace(idx, pct, activeSliderEl) {
+    pendingSliderUpdate = { idx: idx, pct: pct, activeSliderEl: activeSliderEl };
+    if (mainSliderRafId !== null) return;
+    var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+    mainSliderRafId = raf(function () {
+      mainSliderRafId = null;
+      var job = pendingSliderUpdate;
+      pendingSliderUpdate = null;
+      if (job) flushMainInvestRowInPlace(job.idx, job.pct, job.activeSliderEl);
+    });
   }
 
   function handleMainInput(e) {
@@ -715,8 +771,21 @@
     }
     var pct = Math.min(100, Math.max(0, Number(el.value) || 0));
     row.investPct = pct;
-    row.invest = Math.round((Number(row.income) || 0) * (pct / 100));
+    row.invest = Math.round(getEffectiveRowIncome(row) * (pct / 100));
     updateMainInvestRowInPlace(idx, pct, el);
+  }
+
+  function clearOrphanSliderSnapshotSoon(e) {
+    var el = e && e.target;
+    if (!el || !el.dataset || el.dataset.mainInvestSlider == null) return;
+    if (!S.mainSliderUndoSnapshot) return;
+    setTimeout(function () {
+      if (S.mainSliderUndoSnapshot) {
+        // User dragged slider and returned to original value so 'change' never fired
+        S.mainSliderUndoSnapshot = null;
+        renderMain();
+      }
+    }, 60);
   }
 
   // ==================== PROPAGATE FORWARD (8א — החל מכאן והלאה ↴) ====================
@@ -728,11 +797,23 @@
     invest: { label: 'הפרשה להשקעה', itemsField: null }
   };
 
+  function resolvePropagateSourceIdx(spec) {
+    if (!spec) return -1;
+    var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
+    if (spec.rowId) {
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i] && rows[i].id === spec.rowId) return i;
+      }
+      return -1;
+    }
+    return (typeof spec.rowIdx === 'number' && rows[spec.rowIdx]) ? spec.rowIdx : -1;
+  }
+
   function analyzePropagateTargets(rowIdx, field) {
     var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
     var meta = PROPAGATE_FIELD_META[field];
     var res = { open: [], locked: [], subItems: [] };
-    if (!meta) return res;
+    if (!meta || rowIdx < 0) return res;
     for (var j = rowIdx + 1; j < rows.length; j++) {
       var r = rows[j];
       if (!r) continue;
@@ -780,14 +861,16 @@
     var bar = document.getElementById('mainPropagateBar');
     if (!bar) return;
     var spec = S.pendingMainPropagate;
-    if (!spec) {
+    var liveIdx = resolvePropagateSourceIdx(spec);
+    if (!spec || liveIdx < 0) {
+      S.pendingMainPropagate = null;
       bar.classList.add('hidden');
       bar.classList.remove('is-warning');
       bar.innerHTML = '';
       return;
     }
 
-    var analysis = analyzePropagateTargets(spec.rowIdx, spec.field);
+    var analysis = analyzePropagateTargets(liveIdx, spec.field);
     var openCount = analysis.open.length;
     var lockedCount = analysis.locked.length;
     var subCount = analysis.subItems.length;
@@ -895,21 +978,34 @@
     } else if (spec.field === 'special') {
       r.special = spec.value;
     } else if (spec.field === 'investPct') {
+      var effInc = getEffectiveRowIncome(r);
       r.investPct = spec.value;
-      r.invest = Math.round((Number(r.income) || 0) * (spec.value / 100));
+      r.invest = Math.round(effInc * (spec.value / 100));
     } else if (spec.field === 'invest') {
       r.invest = spec.value;
-      var inc = Number(r.income) || 0;
+      var inc = getEffectiveRowIncome(r);
       r.investPct = inc > 0 ? Math.min(100, Math.max(0, Math.round((spec.value / inc) * 100))) : 0;
     }
+    // Clear manualEndBalance override so propagated edits flow cleanly into balance without leaving phantom gaps
+    delete r.manualEndBalance;
   }
 
   function applyMainPropagateForward(specOverride, applyMode) {
+    if (S.isBootSyncPending) {
+      A.showToast('ממתין להשלמת הסנכרון מ-Firebase...');
+      return;
+    }
     var spec = specOverride || S.pendingMainPropagate;
-    if (!spec) return;
+    var liveIdx = resolvePropagateSourceIdx(spec);
+    if (!spec || liveIdx < 0) {
+      S.pendingMainPropagate = null;
+      renderMainPropagateBar();
+      A.showToast('שורת המקור כבר אינה קיימת — הפעולה בוטלה');
+      return;
+    }
     var mode = applyMode || 'open';
     var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
-    var analysis = analyzePropagateTargets(spec.rowIdx, spec.field);
+    var analysis = analyzePropagateTargets(liveIdx, spec.field);
 
     var targetItems = [];
     if (mode === 'all') {
@@ -943,7 +1039,8 @@
     var skippedLocked = mode === 'open' ? analysis.locked : [];
     if (skippedLocked.length > 0) {
       S.pendingMainPropagate = {
-        rowIdx: spec.rowIdx,
+        rowIdx: liveIdx,
+        rowId: spec.rowId || (rows[liveIdx] && rows[liveIdx].id) || '',
         monthName: spec.monthName,
         field: spec.field,
         fieldLabel: spec.fieldLabel,
@@ -1008,6 +1105,7 @@
     var valDisplay = field === 'investPct' ? (value + '%') : A.fmt(value);
     var spec = {
       rowIdx: rowIdx,
+      rowId: row.id || '',
       monthName: row.month || ('חודש ' + (rowIdx + 1)),
       field: field,
       fieldLabel: meta.label,
@@ -1065,9 +1163,9 @@
         S.mainSliderUndoSnapshot = null;
       } else {
         A.pushUndo('main', 'אחוז הפרשה להשקעה');
-        sRow.investPct = pct;
-        sRow.invest = Math.round((Number(sRow.income) || 0) * (pct / 100));
       }
+      sRow.investPct = pct;
+      sRow.invest = Math.round(getEffectiveRowIncome(sRow) * (pct / 100));
       A.onMainDataChanged();
       renderMain();
       if (A.persistState) A.persistState();
@@ -1081,48 +1179,78 @@
     var row = S.appPayload.mainData.v2Rows[idx];
     if (!row || row.locked) return;
     A.ensureMainSettings(S.appPayload.mainData);
-    A.pushUndo('main', 'עריכת ' + (row.month || 'חודש'));
 
     var mathToast = null;
+    var warnToast = null;
     var propField = null;
     var propVal = null;
+
     if (field === 'month') {
+      A.pushUndo('main', 'עריכת שם חודש');
       row.month = el.value;
     } else if (A.isCommentField(field)) {
+      A.pushUndo('main', 'עריכת הערה ב-' + (row.month || 'חודש'));
       row[field] = el.value;
       A.onMainDataChanged();
       A.refreshNotesPreviewInPlace('main', row, idx);
-      renderMain();
       if (A.persistState) A.persistState();
       return;
     } else if (field === 'endBalance') {
       var rawEnd = String(el.value).trim();
       if (rawEnd === '') {
+        A.pushUndo('main', 'איפוס יתרת סוף חודש');
         delete row.manualEndBalance;
       } else {
         var parsedEnd = A.parseMathAmount(rawEnd);
-        row.manualEndBalance = parsedEnd ? parsedEnd.value : 0;
-        if (parsedEnd && parsedEnd.wasExpression) mathToast = parsedEnd.raw + ' = ' + A.fmt(parsedEnd.value);
+        if (!parsedEnd) {
+          A.showToast('סכום או ביטוי לא תקין — הערך הקודם נשמר');
+          renderMain();
+          return;
+        }
+        A.pushUndo('main', 'עריכת יתרת ' + (row.month || 'חודש'));
+        row.manualEndBalance = parsedEnd.value;
+        if (parsedEnd.wasExpression) mathToast = parsedEnd.raw + ' = ' + A.fmt(parsedEnd.value);
       }
     } else if (field === 'loanReturn' || field === 'loanGiven') {
+      var rawLoan = String(el.value).trim();
+      var parsedLoan = rawLoan === '' ? { value: 0, wasExpression: false, raw: '0' } : A.parseMathAmount(rawLoan);
+      if (!parsedLoan) {
+        A.showToast('סכום או ביטוי לא תקין — הערך הקודם נשמר');
+        renderMain();
+        return;
+      }
       var loanMaps = A.buildLoanMaps(S.appPayload.mainData.v2Loans, S.appPayload.mainData.v2Rows);
       var linkedVal = row.id ? ((field === 'loanReturn' ? loanMaps.returnById[row.id] : loanMaps.givenById[row.id]) || 0) : 0;
-      var parsedLoan = A.parseMathAmount(el.value);
-      var loanVal = parsedLoan ? parsedLoan.value : 0;
-      row[field] = loanVal - linkedVal;
-      if (parsedLoan && parsedLoan.wasExpression) mathToast = parsedLoan.raw + ' = ' + A.fmt(loanVal);
+      var loanVal = Math.max(0, parsedLoan.value);
+      if (loanVal < linkedVal) {
+        warnToast = 'לא ניתן לרדת מתחת לסכום המקושר מההלוואות (' + A.fmt(linkedVal) + ') — ערוך במדור ההלוואות';
+      }
+      A.pushUndo('main', 'עריכת ' + (row.month || 'חודש'));
+      row[field] = Math.max(0, loanVal - linkedVal);
+      if (parsedLoan.wasExpression) mathToast = parsedLoan.raw + ' = ' + A.fmt(loanVal);
     } else {
-      var parsedNum = A.parseMathAmount(el.value);
-      var numVal = parsedNum ? parsedNum.value : 0;
+      var rawNum = String(el.value).trim();
+      var parsedNum = rawNum === '' ? { value: 0, wasExpression: false, raw: '0' } : A.parseMathAmount(rawNum);
+      if (!parsedNum) {
+        A.showToast('סכום או ביטוי לא תקין — הערך הקודם נשמר');
+        renderMain();
+        return;
+      }
+      var numVal = parsedNum.value;
+      if (numVal < 0) {
+        numVal = 0;
+        warnToast = 'לא ניתן להזין סכום שלילי בשדה זה — אופס ל-0 ₪';
+      }
+      A.pushUndo('main', 'עריכת ' + (row.month || 'חודש'));
       row[field] = numVal;
-      if (parsedNum && parsedNum.wasExpression) mathToast = parsedNum.raw + ' = ' + A.fmt(numVal);
+      if (parsedNum.wasExpression) mathToast = parsedNum.raw + ' = ' + A.fmt(numVal);
       if (field === 'income') {
         row.investPct = A.getRowInvestPct(row);
         row.invest = Math.round(numVal * (row.investPct / 100));
         propField = 'income';
         propVal = numVal;
       } else if (field === 'invest') {
-        var inc = Number(row.income) || 0;
+        var inc = getEffectiveRowIncome(row);
         row.investPct = inc > 0 ? Math.min(100, Math.max(0, Math.round((numVal / inc) * 100))) : 0;
         propField = 'invest';
         propVal = numVal;
@@ -1137,7 +1265,9 @@
     renderMain();
     A.restoreFocusedField(refocus);
     if (A.persistState) A.persistState();
-    if (propField) {
+    if (warnToast) {
+      A.showToast(warnToast);
+    } else if (propField) {
       offerMainPropagateForward(idx, propField, propVal, mathToast);
     } else if (mathToast) {
       A.showToast(mathToast);
@@ -1178,11 +1308,12 @@
       var key = toggleEl.dataset.rowKey;
       var focusSubcat = toggleEl.dataset.focusSubcat;
       var rowIdx = toggleEl.dataset.rowIdx;
+      var containerId = (toggleEl.closest && toggleEl.closest('#mainMobileList')) ? 'mainMobileList' : 'mainTableBody';
       if (focusSubcat) S.expandedNotes.main[key] = true;
       else S.expandedNotes.main[key] = !S.expandedNotes.main[key];
       renderMain();
       if (focusSubcat && rowIdx != null) {
-        var container = toggleEl.closest('#mainTableBody, #mainMobileList') || document.getElementById('mainTableBody');
+        var container = document.getElementById(containerId) || document.getElementById('mainTableBody');
         var target = container && container.querySelector('[data-subadd-label="1"][data-subadd-scope="main"][data-subadd-row="' + rowIdx + '"][data-subadd-cat="' + focusSubcat + '"]');
         if (target && typeof target.focus === 'function') target.focus();
       }
@@ -1241,12 +1372,20 @@
       var d = Number(btn.dataset.mainDel);
       var rowToDel = S.appPayload.mainData.v2Rows[d];
       if (!rowToDel || rowToDel.locked) return;
-      if (A.isRowNonEmpty(rowToDel)) {
+      var delRowId = rowToDel.id;
+      if (A.isRowNonEmpty(rowToDel, S.appPayload.mainData.v2Loans)) {
         A.openConfirmModal(
           'מחיקת חודש "' + (rowToDel.month || 'ללא שם') + '"',
-          'החודש מכיל נתונים או הערות. האם למחוק אותו? (ניתן לשחזר מיד בלחיצה על ביטול)',
+          'החודש מכיל נתונים, הערות או הלוואות מקושרות. האם למחוק אותו? (ניתן לשחזר מיד בלחיצה על ביטול)',
           'מחק חודש',
-          function () { deleteMainRowAt(d); }
+          function () {
+            var liveRows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
+            var liveIdx = -1;
+            for (var k = 0; k < liveRows.length; k++) {
+              if (liveRows[k] && liveRows[k].id === delRowId) { liveIdx = k; break; }
+            }
+            if (liveIdx >= 0) deleteMainRowAt(liveIdx);
+          }
         );
       } else {
         deleteMainRowAt(d);
@@ -1463,42 +1602,82 @@
       });
     }
 
-    // Search inputs (Main + Simulator)
-    function bindSearch(scope, inputId, clearId, statusId) {
-      var input = document.getElementById(inputId);
-      var clearBtn = document.getElementById(clearId);
-      var statusBar = document.getElementById(statusId);
+    // Debounced search for Main Table (only re-renders table, avoiding chart/insights churn)
+    (function bindMainSearch() {
+      var input = document.getElementById('mainSearchInput');
+      var clearBtn = document.getElementById('mainSearchClear');
+      var statusBar = document.getElementById('mainSearchStatus');
+      var searchTimer = null;
+      function applySearchRender() {
+        if (lastMainRenderCtx) {
+          renderMainTable(
+            lastMainRenderCtx.viewData,
+            lastMainRenderCtx.fullData,
+            lastMainRenderCtx.currentMonthFullIdx,
+            lastMainRenderCtx.safetyCushion
+          );
+        } else {
+          renderMain();
+        }
+      }
       if (input) {
         input.addEventListener('input', function (e) {
-          S.searchQueries[scope] = e.target.value;
-          if (scope === 'main') renderMain();
-          else if (A.renderSimulator) A.renderSimulator();
+          S.searchQueries.main = e.target.value;
+          if (searchTimer) clearTimeout(searchTimer);
+          searchTimer = setTimeout(function () {
+            searchTimer = null;
+            applySearchRender();
+          }, 120);
         });
       }
       if (clearBtn) {
         clearBtn.addEventListener('click', function () {
-          S.searchQueries[scope] = '';
+          if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+          S.searchQueries.main = '';
           if (input) { input.value = ''; input.focus(); }
-          if (scope === 'main') renderMain();
-          else if (A.renderSimulator) A.renderSimulator();
+          applySearchRender();
         });
       }
       if (statusBar) {
         statusBar.addEventListener('click', function (e) {
-          if (e.target && e.target.dataset && e.target.dataset.clearSearch === scope) {
-            S.searchQueries[scope] = '';
+          if (e.target && e.target.dataset && e.target.dataset.clearSearch === 'main') {
+            if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+            S.searchQueries.main = '';
             if (input) input.value = '';
-            if (scope === 'main') renderMain();
-            else if (A.renderSimulator) A.renderSimulator();
+            applySearchRender();
           }
         });
       }
+    })();
+
+    // Keyboard arrow navigation for top ARIA tablist (RTL aware)
+    var tabBarEl = document.querySelector('.tab-bar[role="tablist"]');
+    if (tabBarEl) {
+      tabBarEl.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+        var tabs = Array.prototype.slice.call(tabBarEl.querySelectorAll('[role="tab"]'));
+        var cur = tabs.indexOf(document.activeElement);
+        if (cur < 0) return;
+        e.preventDefault();
+        var nextIdx = cur;
+        if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabs.length - 1;
+        else if (e.key === 'ArrowLeft') nextIdx = (cur + 1) % tabs.length;
+        else if (e.key === 'ArrowRight') nextIdx = (cur - 1 + tabs.length) % tabs.length;
+        var nextTab = tabs[nextIdx];
+        if (nextTab) {
+          nextTab.focus();
+          switchTab(nextTab.id === 'tabSimBtn' ? 'simulator' : 'main');
+        }
+      });
     }
-    bindSearch('main', 'mainSearchInput', 'mainSearchClear', 'mainSearchStatus');
-    bindSearch('simulator', 'simSearchInput', 'simSearchClear', 'simSearchStatus');
 
     // Main Table Actions
     document.getElementById('addMainRowBtn').addEventListener('click', function () {
+      if (S.isBootSyncPending) {
+        A.showToast('ממתין להשלמת הסנכרון מ-Firebase...');
+        return;
+      }
       A.ensureMainSettings(S.appPayload.mainData);
       A.pushUndo('main', 'הוספת חודש');
       var newRow = A.buildNewRowFromPrevious(S.appPayload.mainData.v2Rows, 'r', 40);
@@ -1510,18 +1689,24 @@
     });
 
     document.getElementById('toggleAllMainNotesBtn').addEventListener('click', function () {
-      A.toggleAllNotesForScope('main', S.appPayload.mainData.v2Rows);
+      var targetRows = (lastMainRenderCtx && lastMainRenderCtx.viewData && lastMainRenderCtx.viewData.rows)
+        ? lastMainRenderCtx.viewData.rows
+        : S.appPayload.mainData.v2Rows;
+      A.toggleAllNotesForScope('main', targetRows);
       renderMain();
     });
 
-    document.getElementById('mainTableBody').addEventListener('input', handleMainInput);
-    document.getElementById('mainTableBody').addEventListener('change', handleMainChange);
-    document.getElementById('mainTableBody').addEventListener('click', handleMainClick);
-    document.getElementById('mainTableBody').addEventListener('keydown', A.handleTableKeydown);
-    document.getElementById('mainMobileList').addEventListener('input', handleMainInput);
-    document.getElementById('mainMobileList').addEventListener('change', handleMainChange);
-    document.getElementById('mainMobileList').addEventListener('click', handleMainClick);
-    document.getElementById('mainMobileList').addEventListener('keydown', A.handleTableKeydown);
+    ['mainTableBody', 'mainMobileList'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', handleMainInput);
+      el.addEventListener('change', handleMainChange);
+      el.addEventListener('click', handleMainClick);
+      el.addEventListener('keydown', A.handleTableKeydown);
+      el.addEventListener('pointerup', clearOrphanSliderSnapshotSoon);
+      el.addEventListener('keyup', clearOrphanSliderSnapshotSoon);
+      el.addEventListener('focusout', clearOrphanSliderSnapshotSoon);
+    });
 
     // Delegate module handlers
     if (A.setupGeminiHandlers) A.setupGeminiHandlers();
@@ -1552,10 +1737,11 @@
       if (typeof cb === 'function') cb();
     });
 
-    // Global Keyboard Shortcuts: Undo, Redo, Escape modals
+    // Global Keyboard Shortcuts: Undo, Redo (works on Hebrew layout too), Escape modals
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
-        if (!document.getElementById('confirmModal').classList.contains('hidden')) {
+        var confirmModalEl = document.getElementById('confirmModal');
+        if (confirmModalEl && !confirmModalEl.classList.contains('hidden')) {
           A.closeConfirmModal();
           return;
         }
@@ -1564,22 +1750,28 @@
           if (A.closeMonthCloseModal) A.closeMonthCloseModal();
           return;
         }
-        if (!document.getElementById('cloudModal').classList.contains('hidden')) {
-          document.getElementById('cloudModal').classList.add('hidden');
+        var cloudModalEl = document.getElementById('cloudModal');
+        if (cloudModalEl && !cloudModalEl.classList.contains('hidden')) {
+          if (A.closeModalA11y) A.closeModalA11y(cloudModalEl);
+          else cloudModalEl.classList.add('hidden');
           return;
         }
       }
 
+      if (A.hasOpenModal && A.hasOpenModal()) return;
+
       var tag = document.activeElement && document.activeElement.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if ((e.ctrlKey || e.metaKey) && e.key) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         if (S.isBootSyncPending) return;
-        var key = e.key.toLowerCase();
-        if (key === 'z' && !e.shiftKey) {
+        var key = e.key ? e.key.toLowerCase() : '';
+        var isZ = e.code === 'KeyZ' || key === 'z' || key === 'ז';
+        var isY = e.code === 'KeyY' || key === 'y' || key === 'ט';
+        if (isZ && !e.shiftKey) {
           e.preventDefault();
           A.performUndo();
-        } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        } else if ((isZ && e.shiftKey) || isY) {
           e.preventDefault();
           A.performRedo();
         }

@@ -67,10 +67,10 @@
 
   // ==================== SAFE STORAGE & FORMAT HELPERS ====================
   function safeSessGet(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
-  function safeSessSet(k, v) { try { window.sessionStorage.setItem(k, v); } catch (e) {} }
+  function safeSessSet(k, v) { try { window.sessionStorage.setItem(k, v); return true; } catch (e) { return false; } }
   function safeSessDel(k) { try { window.sessionStorage.removeItem(k); } catch (e) {} }
   function safeLocGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
-  function safeLocSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
+  function safeLocSet(k, v) { try { window.localStorage.setItem(k, v); return true; } catch (e) { return false; } }
   function safeLocDel(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -79,7 +79,11 @@
     return !!(window.matchMedia && window.matchMedia('(max-width: 767px)').matches);
   }
 
-  function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('he-IL') + '\u00A0₪'; }
+  function fmt(n) {
+    var val = Math.round(Number(n) || 0);
+    if (val < 0) return '\u200E-' + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\u200E';
+    return val.toLocaleString('he-IL') + '\u00A0₪';
+  }
 
   function fmtSigned(n) {
     var val = Math.round(Number(n) || 0);
@@ -88,13 +92,20 @@
 
   function fmtSignedPlain(n) {
     var val = Math.round(Number(n) || 0);
-    return (val >= 0 ? '\u200E+' : '\u200E-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪';
+    return (val >= 0 ? '\u200E+' : '\u200E-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\u200E';
   }
 
   function roundPct1(n) {
     var v = Number(n);
     if (!isFinite(v) || v <= 0) return 0;
     return Math.round(v * 10) / 10;
+  }
+
+  function roundSignedPct1(n) {
+    var v = Number(n);
+    if (!isFinite(v)) return 0;
+    var r = Math.round(v * 10) / 10;
+    return Object.is(r, -0) ? 0 : r;
   }
 
   function formatPct(n) {
@@ -111,14 +122,25 @@
   }
 
   function highlightMatch(text, query) {
-    var safeText = esc(text);
+    var raw = String(text == null ? '' : text);
     var q = String(query || '').trim();
-    if (!q) return safeText;
+    if (!q) return esc(raw);
     var escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     try {
-      return safeText.replace(new RegExp('(' + escapedQ + ')', 'gi'), '<mark class="search-highlight">$1</mark>');
+      var re = new RegExp(escapedQ, 'gi');
+      var out = '';
+      var lastIdx = 0;
+      var m;
+      while ((m = re.exec(raw)) !== null) {
+        if (!m[0].length) break;
+        out += esc(raw.slice(lastIdx, m.index));
+        out += '<mark class="search-highlight">' + esc(m[0]) + '</mark>';
+        lastIdx = m.index + m[0].length;
+      }
+      out += esc(raw.slice(lastIdx));
+      return out;
     } catch (e) {
-      return safeText;
+      return esc(raw);
     }
   }
 
@@ -132,27 +154,22 @@
   var state = {
     appPayload: null,
     activeTab: 'main',
-    undoStacks: { main: [], simulator: [] },
-    redoStacks: { main: [], simulator: [] },
-    expandedNotes: { main: {}, simulator: {} },
-    searchQueries: { main: '', simulator: '' },
+    undoStack: [],
+    redoStack: [],
+    expandedNotes: { main: {} },
+    searchQueries: { main: '' },
     rangeFilters: {
-      main: loadSavedRangeFilter(CONSTANTS.RANGE_FILTER_MAIN_KEY),
-      simulator: loadSavedRangeFilter(CONSTANTS.RANGE_FILTER_SIM_KEY)
+      main: loadSavedRangeFilter(CONSTANTS.RANGE_FILTER_MAIN_KEY)
     },
     gnWhatIfEnabled: false,
     gnWhatIfExcluded: {},
     gnOpenScheduleId: null,
     lastMainEndBalance: 0,
-    lastSimEndBalance: 0,
     mainChartMode: safeLocGet(CONSTANTS.CHART_MODE_KEY) === 'stacked' ? 'stacked' : 'grouped',
     isEditingSafetyCushion: false,
     pendingMainPropagate: null,
     insightsCatMonthFilter: 'all',
     mainSliderUndoSnapshot: null,
-    simSliderUndoSnapshot: null,
-    simParamUndoSnapshot: null,
-    renamingScenarioId: null,
 
     // Firebase Auth & Firestore state
     fbApp: null,
@@ -162,8 +179,11 @@
     firestoreUnsubscribe: null,
     cloudSaveTimer: null,
     isCloudRequestInFlight: false,
+    cloudInFlightCount: 0,
     isCloudHydrated: false,
     lastLocalSentToken: '',
+    localSentTokens: [],
+    lastLocalSentRev: 0,
     appUnlocked: false,
     isBootSyncPending: false,
     bootSyncFallbackTimer: null,
@@ -346,6 +366,121 @@
     state.toastTimer = setTimeout(hideToast, durationMs || (actionLabel ? 6000 : 3200));
   }
 
+  // ==================== ACCESSIBLE MODAL MANAGER (FOCUS TRAP + SCROLL LOCK) ====================
+  var modalFocusStack = [];
+  var FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+  function getOpenModals() {
+    var ids = ['confirmModal', 'monthCloseModal', 'cloudModal'];
+    var open = [];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && !el.classList.contains('hidden')) open.push(el);
+    }
+    return open;
+  }
+
+  function hasOpenModal() {
+    return getOpenModals().length > 0;
+  }
+
+  function getFocusableIn(container) {
+    if (!container || !container.querySelectorAll) return [];
+    return Array.prototype.slice.call(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(function (el) {
+      if (el.offsetParent === null && window.getComputedStyle) {
+        var cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      }
+      return true;
+    });
+  }
+
+  function handleModalTabTrap(e) {
+    if (e.key !== 'Tab') return;
+    var open = getOpenModals();
+    if (!open.length) return;
+    var topModal = open[0]; // priority: confirmModal > monthCloseModal > cloudModal
+    var items = getFocusableIn(topModal);
+    if (!items.length) return;
+    var first = items[0];
+    var last = items[items.length - 1];
+    var active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !topModal.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else {
+      if (active === last || !topModal.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  }
+
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('keydown', handleModalTabTrap, true);
+  }
+
+  function syncBackgroundModalInert() {
+    var anyOpen = hasOpenModal();
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('modal-open', anyOpen);
+    }
+    var shell = document.getElementById('appShell');
+    if (shell) {
+      if (anyOpen) {
+        shell.setAttribute('aria-hidden', 'true');
+        if ('inert' in shell) shell.inert = true;
+      } else {
+        shell.removeAttribute('aria-hidden');
+        if ('inert' in shell) shell.inert = false;
+      }
+    }
+  }
+
+  function openModalA11y(modalEl, initialFocusEl) {
+    if (!modalEl) return;
+    var prevActive = document.activeElement;
+    var existingIdx = -1;
+    for (var i = 0; i < modalFocusStack.length; i++) {
+      if (modalFocusStack[i].id === modalEl.id) { existingIdx = i; break; }
+    }
+    if (existingIdx < 0) {
+      modalFocusStack.push({ id: modalEl.id, opener: prevActive });
+    }
+    modalEl.classList.remove('hidden');
+    syncBackgroundModalInert();
+    setTimeout(function () {
+      if (modalEl.classList.contains('hidden')) return;
+      var target = initialFocusEl;
+      if (!target || target.disabled || target.offsetParent === null) {
+        var focusables = getFocusableIn(modalEl);
+        target = focusables.length ? focusables[0] : null;
+      }
+      if (target && typeof target.focus === 'function') {
+        target.focus();
+      }
+    }, 20);
+  }
+
+  function closeModalA11y(modalEl) {
+    if (!modalEl) return;
+    modalEl.classList.add('hidden');
+    var opener = null;
+    for (var i = modalFocusStack.length - 1; i >= 0; i--) {
+      if (modalFocusStack[i].id === modalEl.id) {
+        opener = modalFocusStack[i].opener;
+        modalFocusStack.splice(i, 1);
+        break;
+      }
+    }
+    syncBackgroundModalInert();
+    if (opener && typeof opener.focus === 'function' && document.contains && document.contains(opener)) {
+      try { opener.focus(); } catch (e) {}
+    }
+  }
+
   // ==================== CONFIRM MODAL ====================
   function openConfirmModal(title, bodyText, okLabel, onConfirm, options) {
     var opts = options || {};
@@ -353,6 +488,7 @@
     var titleEl = document.getElementById('confirmModalTitle');
     var bodyEl = document.getElementById('confirmModalBody');
     var okBtn = document.getElementById('confirmOkBtn');
+    var cancelBtn = document.getElementById('confirmCancelBtn');
     if (titleEl) titleEl.textContent = title || 'אישור פעולה';
     if (bodyEl) {
       if (opts.isHtml) bodyEl.innerHTML = bodyText || '';
@@ -364,13 +500,13 @@
       okBtn.classList.toggle('btn-danger', opts.tone !== 'primary');
     }
     state.pendingConfirmCallback = onConfirm;
-    if (modal) modal.classList.remove('hidden');
+    openModalA11y(modal, opts.tone === 'primary' ? okBtn : cancelBtn);
   }
 
   function closeConfirmModal() {
     var modal = document.getElementById('confirmModal');
-    if (modal) modal.classList.add('hidden');
     state.pendingConfirmCallback = null;
+    closeModalA11y(modal);
   }
 
   // ==================== DATA NORMALIZATION ====================
@@ -412,7 +548,9 @@
 
   function ensureMainSettings(mainData) {
     if (!mainData || typeof mainData !== 'object') return mainData;
-    (mainData.v2Rows || []).forEach(function (r, idx) {
+    if (!Array.isArray(mainData.v2Rows)) mainData.v2Rows = [];
+    mainData.v2Rows = mainData.v2Rows.filter(function (r) { return r && typeof r === 'object'; });
+    mainData.v2Rows.forEach(function (r, idx) {
       if (!r.id) r.id = 'r-' + idx + '-' + Date.now();
       r.investPct = getRowInvestPct(r);
     });
@@ -426,89 +564,6 @@
     return mainData;
   }
 
-  function getFirstUnlockedRowId(rows) {
-    if (!Array.isArray(rows) || !rows.length) return '';
-    for (var i = 0; i < rows.length; i++) {
-      if (!rows[i].locked) return rows[i].id || '';
-    }
-    return rows[0].id || '';
-  }
-
-  function getSimApplyStartIndex(simData) {
-    var rows = (simData && simData.rows) || [];
-    if (!rows.length) return 0;
-    if (simData.applyFromRowId) {
-      for (var i = 0; i < rows.length; i++) {
-        if (rows[i].id === simData.applyFromRowId) return i;
-      }
-    }
-    for (var j = 0; j < rows.length; j++) {
-      if (!rows[j].locked) return j;
-    }
-    return 0;
-  }
-
-  function createDefaultSimulatorFromMain(mainData) {
-    ensureMainSettings(mainData);
-    var rowsCopy = clone(mainData.v2Rows);
-    return {
-      startBalance: mainData.v2StartBalance,
-      investPct: 40,
-      autoSyncInvest: true,
-      annualReturn: 7,
-      horizonYears: 5,
-      postJulyInvest: 3200,
-      applyFromRowId: getFirstUnlockedRowId(rowsCopy),
-      isCustomized: false,
-      syncedFromMainAt: mainData.lastModifiedAt || new Date().toISOString(),
-      rows: rowsCopy,
-      loans: clone(mainData.v2Loans || []),
-      loansCollapsed: !!mainData.v2LoansCollapsed,
-      activeScenarioId: ''
-    };
-  }
-
-  function normalizeSimulatorState(simData, mainData) {
-    if (!simData || !Array.isArray(simData.rows)) {
-      return createDefaultSimulatorFromMain(mainData);
-    }
-    simData.rows.forEach(function (r, idx) {
-      if (!r.id) r.id = 'sim-' + idx + '-' + Date.now();
-      r.investPct = getRowInvestPct(r);
-    });
-    if (!Array.isArray(simData.loans)) {
-      simData.loans = clone((mainData && mainData.v2Loans) || []);
-    } else {
-      simData.loans = normalizeLoansList(simData.loans);
-    }
-    if (typeof simData.loansCollapsed !== 'boolean') simData.loansCollapsed = false;
-    if (!simData.applyFromRowId) simData.applyFromRowId = getFirstUnlockedRowId(simData.rows);
-    if (typeof simData.isCustomized !== 'boolean') simData.isCustomized = false;
-    if (typeof simData.activeScenarioId !== 'string') simData.activeScenarioId = '';
-    if (simData.startBalance == null || isNaN(Number(simData.startBalance))) {
-      simData.startBalance = mainData ? (Number(mainData.v2StartBalance) || 0) : 0;
-    }
-    if (simData.investPct == null || isNaN(Number(simData.investPct))) simData.investPct = 40;
-    if (typeof simData.autoSyncInvest !== 'boolean') simData.autoSyncInvest = true;
-    if (simData.annualReturn == null || isNaN(Number(simData.annualReturn))) simData.annualReturn = 7;
-    if (simData.horizonYears == null || isNaN(Number(simData.horizonYears))) simData.horizonYears = 5;
-    if (simData.postJulyInvest == null || isNaN(Number(simData.postJulyInvest))) simData.postJulyInvest = 3200;
-    return simData;
-  }
-
-  function normalizeSimulatorScenarios(list, mainData) {
-    if (!Array.isArray(list)) return [];
-    return list.filter(function (sc) {
-      return sc && typeof sc === 'object' && sc.data && Array.isArray(sc.data.rows);
-    }).map(function (sc, idx) {
-      if (!sc.id) sc.id = 'scen-' + idx + '-' + Date.now();
-      sc.name = String(sc.name || ('תרחיש ' + (idx + 1))).trim() || ('תרחיש ' + (idx + 1));
-      sc.savedAt = sc.savedAt || new Date().toISOString();
-      sc.data = normalizeSimulatorState(sc.data, mainData);
-      return sc;
-    });
-  }
-
   function createDefaultGeneralNotes() {
     return { collapsed: false, freeText: '', items: [] };
   }
@@ -519,14 +574,10 @@
       payload.mainData = clone(CONSTANTS.DEFAULT_MAIN_DATA);
     }
     ensureMainSettings(payload.mainData);
-    payload.simulatorData = normalizeSimulatorState(payload.simulatorData, payload.mainData);
-    payload.simulatorScenarios = normalizeSimulatorScenarios(payload.simulatorScenarios, payload.mainData);
 
-    // Clear dangling activeScenarioId if scenario was deleted
-    if (payload.simulatorData.activeScenarioId) {
-      var exists = payload.simulatorScenarios.some(function (sc) { return sc.id === payload.simulatorData.activeScenarioId; });
-      if (!exists) payload.simulatorData.activeScenarioId = '';
-    }
+    // Strip removed legacy v2 spreadsheet simulator blobs so Firestore & localStorage stay lean
+    if ('simulatorData' in payload) delete payload.simulatorData;
+    if ('simulatorScenarios' in payload) delete payload.simulatorScenarios;
 
     if (!payload.generalNotes || typeof payload.generalNotes !== 'object') {
       payload.generalNotes = createDefaultGeneralNotes();
@@ -555,11 +606,9 @@
     var now = new Date().toISOString();
     mainCopy.lastModifiedAt = now;
     return {
-      version: 2,
+      version: 3,
       updatedAt: now,
       mainData: mainCopy,
-      simulatorData: createDefaultSimulatorFromMain(mainCopy),
-      simulatorScenarios: [],
       generalNotes: createDefaultGeneralNotes(),
       aiSettings: { apiKey: '', model: 'gemini-helium' },
       aiGoalHistory: [],
@@ -584,59 +633,47 @@
 
   function onMainDataChanged() {
     var payload = state.appPayload;
-    var now = new Date().toISOString();
-    payload.mainData.lastModifiedAt = now;
-    if (!payload.simulatorData || !payload.simulatorData.isCustomized) {
-      payload.simulatorData = createDefaultSimulatorFromMain(payload.mainData);
+    if (payload && payload.mainData) {
+      payload.mainData.lastModifiedAt = new Date().toISOString();
     }
-    updateSimulatorOutdatedIndicators();
   }
 
-  function isSimulatorOutdated() {
-    return false;
-  }
-
-  function updateSimulatorOutdatedIndicators() {
-    var outdated = isSimulatorOutdated();
-    ['simOutdatedDot', 'railSimOutdatedDot', 'mobileSimOutdatedDot', 'simOutdatedHint'].forEach(function (id) {
-      var el = document.getElementById(id);
-      if (el) el.classList.toggle('hidden', !outdated);
-    });
-  }
-
-  // ==================== UNDO / REDO HISTORY ====================
+  // ==================== UNIFIED UNDO / REDO HISTORY ====================
   function makeHistorySnapshot(scope, label) {
     var payload = state.appPayload;
-    var snap = {
-      snapshot: scope === 'main' ? clone(payload.mainData) : clone(payload.simulatorData),
+    return {
+      snapshot: clone(payload.mainData),
       generalNotes: clone(payload.generalNotes),
       label: label || 'פעולה'
     };
-    if (scope === 'simulator') {
-      snap.simulatorScenarios = clone(payload.simulatorScenarios || []);
-    }
-    return snap;
   }
 
   function pushUndo(scope, label) {
-    var stack = state.undoStacks[scope];
-    stack.push(makeHistorySnapshot(scope, label));
-    if (stack.length > 50) stack.shift();
-    state.redoStacks[scope] = [];
+    state.undoStack.push(makeHistorySnapshot(scope, label));
+    if (state.undoStack.length > 50) state.undoStack.shift();
+    state.redoStack = [];
     updateHistoryButtons();
   }
 
   function pushPreCapturedUndo(scope, entry) {
-    var stack = state.undoStacks[scope];
-    stack.push(entry);
-    if (stack.length > 50) stack.shift();
-    state.redoStacks[scope] = [];
+    if (!entry) return;
+    state.undoStack.push(entry);
+    if (state.undoStack.length > 50) state.undoStack.shift();
+    state.redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function clearHistory() {
+    state.undoStack = [];
+    state.redoStack = [];
+    state.mainSliderUndoSnapshot = null;
+    state.pendingMainPropagate = null;
     updateHistoryButtons();
   }
 
   function updateHistoryButtons() {
-    var uStack = state.undoStacks[state.activeTab];
-    var rStack = state.redoStacks[state.activeTab];
+    var uStack = state.undoStack;
+    var rStack = state.redoStack;
     var uBtn = document.getElementById('undoBtn');
     var uBadge = document.getElementById('undoCountBadge');
     var rBtn = document.getElementById('redoBtn');
@@ -668,24 +705,16 @@
   }
 
   function performUndo() {
-    var tab = state.activeTab;
-    var uStack = state.undoStacks[tab];
-    if (!uStack.length) return;
-    var entry = uStack.pop();
-    state.redoStacks[tab].push(makeHistorySnapshot(tab, entry.label));
-    if (state.redoStacks[tab].length > 50) state.redoStacks[tab].shift();
+    if (!state.undoStack.length) return;
+    var entry = state.undoStack.pop();
+    state.redoStack.push(makeHistorySnapshot('main', entry.label));
+    if (state.redoStack.length > 50) state.redoStack.shift();
 
-    if (tab === 'main') {
-      state.appPayload.mainData = entry.snapshot;
-      state.pendingMainPropagate = null;
-      onMainDataChanged();
-    } else {
-      state.appPayload.simulatorData = entry.snapshot;
-      if (Array.isArray(entry.simulatorScenarios)) {
-        state.appPayload.simulatorScenarios = entry.simulatorScenarios;
-      }
-    }
+    state.appPayload.mainData = entry.snapshot;
     if (entry.generalNotes) state.appPayload.generalNotes = entry.generalNotes;
+    state.pendingMainPropagate = null;
+    state.mainSliderUndoSnapshot = null;
+    onMainDataChanged();
 
     updateHistoryButtons();
     if (BudgetApp.renderAll) BudgetApp.renderAll();
@@ -694,24 +723,16 @@
   }
 
   function performRedo() {
-    var tab = state.activeTab;
-    var rStack = state.redoStacks[tab];
-    if (!rStack.length) return;
-    var entry = rStack.pop();
-    state.undoStacks[tab].push(makeHistorySnapshot(tab, entry.label));
-    if (state.undoStacks[tab].length > 50) state.undoStacks[tab].shift();
+    if (!state.redoStack.length) return;
+    var entry = state.redoStack.pop();
+    state.undoStack.push(makeHistorySnapshot('main', entry.label));
+    if (state.undoStack.length > 50) state.undoStack.shift();
 
-    if (tab === 'main') {
-      state.appPayload.mainData = entry.snapshot;
-      state.pendingMainPropagate = null;
-      onMainDataChanged();
-    } else {
-      state.appPayload.simulatorData = entry.snapshot;
-      if (Array.isArray(entry.simulatorScenarios)) {
-        state.appPayload.simulatorScenarios = entry.simulatorScenarios;
-      }
-    }
+    state.appPayload.mainData = entry.snapshot;
     if (entry.generalNotes) state.appPayload.generalNotes = entry.generalNotes;
+    state.pendingMainPropagate = null;
+    state.mainSliderUndoSnapshot = null;
+    onMainDataChanged();
 
     updateHistoryButtons();
     if (BudgetApp.renderAll) BudgetApp.renderAll();
@@ -720,19 +741,25 @@
   }
 
   // ==================== INLINE MATH EVALUATOR & SUB-ITEMS ====================
-  function parseMathAmount(raw) {
+  function parseMathAmount(raw, opts) {
     var str = String(raw == null ? '' : raw).trim();
     if (!str) return null;
+    var decimals = opts && typeof opts.decimals === 'number' ? Math.max(0, Math.round(opts.decimals)) : 0;
+    var commaAsDecimal = !!(opts && opts.commaAsDecimal);
     var cleaned = str
       .replace(/₪/g, '')
-      .replace(/,/g, '')
+      .replace(/%/g, '')
       .replace(/×/g, '*')
       .replace(/÷/g, '/')
       .replace(/\s+/g, '');
+    if (commaAsDecimal) {
+      cleaned = cleaned.replace(/,/g, '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
     if (!cleaned) return null;
     if (!/^[0-9+\-*/().]+$/.test(cleaned)) {
-      var fallback = Number(cleaned);
-      return isNaN(fallback) ? null : { value: Math.round(fallback), wasExpression: false, raw: str };
+      return null;
     }
 
     var hasOperator = /[+\-*/]/.test(cleaned.slice(1));
@@ -754,7 +781,10 @@
         var op = cleaned[pos++];
         var right = parseFactor();
         if (op === '*') left *= right;
-        else left = right === 0 ? 0 : left / right;
+        else {
+          if (right === 0) return NaN;
+          left = left / right;
+        }
       }
       return left;
     }
@@ -765,20 +795,31 @@
       if (cleaned[pos] === '(') {
         pos++;
         var val = parseExpr();
-        if (cleaned[pos] === ')') pos++;
+        if (cleaned[pos] !== ')') return NaN;
+        pos++;
         return val;
       }
       var start = pos;
+      var dotCount = 0;
       while (pos < cleaned.length && ((cleaned[pos] >= '0' && cleaned[pos] <= '9') || cleaned[pos] === '.')) {
+        if (cleaned[pos] === '.') {
+          dotCount++;
+          if (dotCount > 1) return NaN;
+        }
         pos++;
       }
       if (start === pos) return NaN;
-      return parseFloat(cleaned.slice(start, pos));
+      var token = cleaned.slice(start, pos);
+      if (token === '.') return NaN;
+      return parseFloat(token);
     }
 
     var result = parseExpr();
     if (pos !== cleaned.length || !isFinite(result) || isNaN(result)) return null;
-    return { value: Math.round(result), wasExpression: hasOperator, raw: str };
+    var factor = decimals > 0 ? Math.pow(10, decimals) : 1;
+    var rounded = Math.round(result * factor) / factor;
+    if (Object.is(rounded, -0)) rounded = 0;
+    return { value: rounded, wasExpression: hasOperator, raw: str };
   }
 
   function getCategoryByValueField(valueField) {
@@ -791,6 +832,59 @@
   function getRowSubItems(row, itemsField) {
     if (!row || !Array.isArray(row[itemsField])) return [];
     return row[itemsField];
+  }
+
+  // Safely sets a category value on a row even when itemized *Items exist (since computeSeries prioritizes sumSubItems).
+  function applyCategoryTargetToRow(row, catValueField, targetValue, tagLabel, systemTag) {
+    var cat = getCategoryByValueField(catValueField);
+    var safeTarget = Math.max(0, Math.round(Number(targetValue) || 0));
+    if (!row || !cat) return;
+    var items = getRowSubItems(row, cat.itemsField);
+    if (!items.length) {
+      row[cat.valueField] = safeTarget;
+      return;
+    }
+
+    // If a previous tagged adjustment item exists, update/remove it first before computing remainder
+    if (systemTag) {
+      row[cat.itemsField] = items.filter(function (it) { return !(it && it.systemTag === systemTag); });
+      items = row[cat.itemsField];
+    }
+
+    var currentSum = 0;
+    items.forEach(function (it) { currentSum += Math.max(0, Math.round(Number(it && it.amount) || 0)); });
+    var diff = safeTarget - currentSum;
+
+    if (diff > 0) {
+      row[cat.itemsField].push({
+        id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+        label: tagLabel || 'התאמה',
+        amount: diff,
+        systemTag: systemTag || undefined
+      });
+    } else if (diff < 0) {
+      if (safeTarget === 0) {
+        row[cat.itemsField] = [];
+      } else if (currentSum > 0) {
+        // Proportionally scale itemized entries so their sum hits safeTarget without losing item names
+        var ratio = safeTarget / currentSum;
+        var scaledSum = 0;
+        var maxIdx = 0;
+        var maxVal = -1;
+        row[cat.itemsField].forEach(function (it, idx) {
+          var nextAmt = Math.max(0, Math.round((Number(it.amount) || 0) * ratio));
+          it.amount = nextAmt;
+          scaledSum += nextAmt;
+          if (nextAmt > maxVal) { maxVal = nextAmt; maxIdx = idx; }
+        });
+        var rem = safeTarget - scaledSum;
+        if (rem !== 0 && row[cat.itemsField][maxIdx]) {
+          row[cat.itemsField][maxIdx].amount = Math.max(0, row[cat.itemsField][maxIdx].amount + rem);
+        }
+        row[cat.itemsField] = row[cat.itemsField].filter(function (it) { return (Number(it.amount) || 0) > 0; });
+      }
+    }
+    row[cat.valueField] = row[cat.itemsField].length ? sumSubItems(row[cat.itemsField]) : safeTarget;
   }
 
   function sumSubItems(items) {
@@ -840,25 +934,13 @@
     return parseNoteIntoSubItems(text).length > 0;
   }
 
-  function syncRowCategoryFromSubItems(row, cat, scope, rowIdx) {
+  function syncRowCategoryFromSubItems(row, cat) {
     var items = getRowSubItems(row, cat.itemsField);
     var total = sumSubItems(items);
     row[cat.valueField] = total;
     if (cat.valueField === 'income') {
-      if (scope === 'simulator') {
-        var simData = state.appPayload.simulatorData;
-        var startIdx = getSimApplyStartIndex(simData);
-        if (simData.autoSyncInvest && rowIdx >= startIdx) {
-          row.investPct = simData.investPct;
-          row.invest = Math.round(total * (simData.investPct / 100));
-        } else {
-          row.investPct = getRowInvestPct(row);
-          row.invest = Math.round(total * (row.investPct / 100));
-        }
-      } else {
-        row.investPct = getRowInvestPct(row);
-        row.invest = Math.round(total * (row.investPct / 100));
-      }
+      row.investPct = getRowInvestPct(row);
+      row.invest = Math.round(total * (row.investPct / 100));
     }
   }
 
@@ -1051,30 +1133,12 @@
     var yr4 = raw.match(/\b(20\d{2})\b/);
     if (yr4) {
       explicitYear = Number(yr4[1]);
-    } else {
-      var yr2 = raw.match(/['׳\-/\s](\d{2})(?:\s|$)/);
+    } else if (monthIdx >= 0) {
+      // Only interpret 2-digit year when explicitly apostrophe-marked (e.g. "ינואר '26" / "מרץ ׳27")
+      var yr2 = raw.match(/['׳](\d{2})(?:\s|$)/);
       if (yr2) explicitYear = 2000 + Number(yr2[1]);
     }
     return { monthIdx: monthIdx, explicitYear: explicitYear };
-  }
-
-  function findCurrentMonthIndex(rows) {
-    if (!Array.isArray(rows) || !rows.length) return -1;
-    var now = new Date();
-    var curMonthIdx = now.getMonth();
-    var curYear = now.getFullYear();
-    var matches = [];
-    rows.forEach(function (r, idx) {
-      var meta = parseMonthMeta(r && r.month);
-      if (meta.monthIdx !== curMonthIdx) return;
-      if (meta.explicitYear !== null && meta.explicitYear !== curYear) return;
-      matches.push({ idx: idx, locked: !!r.locked });
-    });
-    if (!matches.length) return -1;
-    for (var i = 0; i < matches.length; i++) {
-      if (!matches[i].locked) return matches[i].idx;
-    }
-    return matches[matches.length - 1].idx;
   }
 
   function inferRowYears(rows, currentMonthIdx) {
@@ -1095,7 +1159,7 @@
         if (years[i] !== null) { anchorIdx = i; break; }
       }
     }
-    if (anchorIdx < 0 && list.length > 0) {
+    if (anchorIdx < 0 && currentMonthIdx !== -2 && list.length > 0) {
       // Fallback: anchor first recognizable month in current year
       for (var k = 0; k < metas.length; k++) {
         if (metas[k].monthIdx >= 0) {
@@ -1107,26 +1171,79 @@
     }
 
     if (anchorIdx >= 0) {
-      // Walk forward
+      // Walk forward, remembering last recognized month index across custom/unrecognized labels
+      var lastKnownM = metas[anchorIdx].monthIdx;
+      var lastKnownY = years[anchorIdx];
       for (var f = anchorIdx + 1; f < list.length; f++) {
-        if (years[f] !== null) continue;
-        var prevY = years[f - 1];
-        if (prevY === null) continue;
-        var prevM = metas[f - 1].monthIdx;
         var curM = metas[f].monthIdx;
-        years[f] = (prevM >= 0 && curM >= 0 && curM < prevM) ? (prevY + 1) : prevY;
+        if (years[f] !== null) {
+          lastKnownY = years[f];
+          if (curM >= 0) lastKnownM = curM;
+          continue;
+        }
+        if (lastKnownY === null) continue;
+        if (lastKnownM >= 0 && curM >= 0 && curM < lastKnownM) {
+          lastKnownY = lastKnownY + 1;
+        }
+        years[f] = lastKnownY;
+        if (curM >= 0) lastKnownM = curM;
       }
-      // Walk backward
+      // Walk backward, remembering next recognized month index across custom/unrecognized labels
+      var nextKnownM = metas[anchorIdx].monthIdx;
+      var nextKnownY = years[anchorIdx];
       for (var b = anchorIdx - 1; b >= 0; b--) {
-        if (years[b] !== null) continue;
-        var nextY = years[b + 1];
-        if (nextY === null) continue;
-        var nextM = metas[b + 1].monthIdx;
         var curMb = metas[b].monthIdx;
-        years[b] = (nextM >= 0 && curMb >= 0 && curMb > nextM) ? (nextY - 1) : nextY;
+        if (years[b] !== null) {
+          nextKnownY = years[b];
+          if (curMb >= 0) nextKnownM = curMb;
+          continue;
+        }
+        if (nextKnownY === null) continue;
+        if (nextKnownM >= 0 && curMb >= 0 && curMb > nextKnownM) {
+          nextKnownY = nextKnownY - 1;
+        }
+        years[b] = nextKnownY;
+        if (curMb >= 0) nextKnownM = curMb;
       }
     }
     return years;
+  }
+
+  function findCurrentMonthIndex(rows) {
+    if (!Array.isArray(rows) || !rows.length) return -1;
+    var now = new Date();
+    var curMonthIdx = now.getMonth();
+    var curYear = now.getFullYear();
+    // Infer years strictly from explicit-year neighbors (without anchoring to row 0)
+    var explicitInferred = inferRowYears(rows, -2);
+    var matches = [];
+    rows.forEach(function (r, idx) {
+      var meta = parseMonthMeta(r && r.month);
+      if (meta.monthIdx !== curMonthIdx) return;
+      var knownYear = meta.explicitYear !== null ? meta.explicitYear : explicitInferred[idx];
+      if (knownYear !== null && knownYear !== curYear) return;
+      matches.push({ idx: idx, locked: !!r.locked, exactYear: knownYear === curYear });
+    });
+    if (!matches.length) return -1;
+    for (var e = 0; e < matches.length; e++) {
+      if (matches[e].exactYear && !matches[e].locked) return matches[e].idx;
+    }
+    for (var e2 = 0; e2 < matches.length; e2++) {
+      if (matches[e2].exactYear) return matches[e2].idx;
+    }
+    // For multi-year tables without explicit years, avoid jumping a full year ahead when this year's current month was just locked
+    if (matches.length > 1) {
+      for (var m = 0; m < matches.length; m++) {
+        var mIdx = matches[m].idx;
+        if (!matches[m].locked) return mIdx;
+        var nextRow = rows[mIdx + 1];
+        if (nextRow && !nextRow.locked) return mIdx;
+      }
+    }
+    for (var i = 0; i < matches.length; i++) {
+      if (!matches[i].locked) return matches[i].idx;
+    }
+    return matches[matches.length - 1].idx;
   }
 
   function filterComputedSeriesByRange(fullSeries, rangeMode, currentMonthIdx) {
@@ -1175,6 +1292,14 @@
       ? allRows[firstOrigIdx - 1].endBalance
       : fullSeries.periodStartBalance;
 
+    var isContiguous = true;
+    for (var c = 1; c < selected.length; c++) {
+      if (selected[c].origIdx !== selected[c - 1].origIdx + 1) {
+        isContiguous = false;
+        break;
+      }
+    }
+
     var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
     selected.forEach(function (r) {
       totalIncome += r.income;
@@ -1188,6 +1313,7 @@
     var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
     var totalNet = totalIncome + totalLoanReturn - totalOutflows;
     var endBalance = selected.length ? selected[selected.length - 1].endBalance : periodStartBalance;
+    var netGrowth = isContiguous ? (endBalance - periodStartBalance) : totalNet;
 
     var viewCurIdx = -1;
     for (var i = 0; i < selected.length; i++) {
@@ -1202,6 +1328,7 @@
         rows: selected,
         periodStartBalance: periodStartBalance,
         isFiltered: selected.length !== allRows.length,
+        isContiguous: isContiguous,
         filterMode: mode,
         totalRowCount: allRows.length,
         totalIncome: totalIncome,
@@ -1215,7 +1342,7 @@
         totalNet: totalNet,
         totalNetWithInvest: totalNet + totalInvest,
         endBalance: endBalance,
-        netGrowth: endBalance - periodStartBalance
+        netGrowth: netGrowth
       },
       mode: mode,
       fallbackNote: fallbackNote,
@@ -1228,19 +1355,24 @@
       return CONSTANTS.HEBREW_MONTHS[new Date().getMonth()];
     }
     var lastMonth = String(rows[rows.length - 1].month || '').trim();
-    for (var i = 0; i < CONSTANTS.HEBREW_MONTHS.length; i++) {
-      var mName = CONSTANTS.HEBREW_MONTHS[i];
-      if (lastMonth.indexOf(mName) !== -1) {
-        var nextIdx = (i + 1) % 12;
-        var nextName = CONSTANTS.HEBREW_MONTHS[nextIdx];
-        var yearMatch = lastMonth.match(/(\d{2,4})/);
-        if (yearMatch) {
-          var yr = Number(yearMatch[1]);
-          if (i === 11) yr += 1;
-          return nextName + ' ' + yr;
-        }
-        return nextName;
+    var lastMeta = parseMonthMeta(lastMonth);
+    if (lastMeta.monthIdx >= 0) {
+      var nextIdx = (lastMeta.monthIdx + 1) % 12;
+      var nextName = CONSTANTS.HEBREW_MONTHS[nextIdx];
+      if (lastMeta.explicitYear !== null) {
+        var nextYr = lastMeta.monthIdx === 11 ? (lastMeta.explicitYear + 1) : lastMeta.explicitYear;
+        return nextName + ' ' + nextYr;
       }
+      // If rolling into a month name that already exists in the table, disambiguate with inferred year
+      var dupExists = rows.some(function (r) { return parseMonthMeta(r && r.month).monthIdx === nextIdx; });
+      if (dupExists) {
+        var curIdx = findCurrentMonthIndex(rows);
+        var years = inferRowYears(rows, curIdx);
+        var prevYr = years[rows.length - 1] != null ? years[rows.length - 1] : new Date().getFullYear();
+        var disambigYr = lastMeta.monthIdx === 11 ? (prevYr + 1) : prevYr;
+        return nextName + ' ' + disambigYr;
+      }
+      return nextName;
     }
     return 'חודש ' + (rows.length + 1);
   }
@@ -1248,11 +1380,16 @@
   function buildNewRowFromPrevious(rows, idPrefix, fallbackInvestPct) {
     var prev = rows && rows.length ? rows[rows.length - 1] : null;
     var presets = getOngoingPresets();
-    var income = prev ? (Number(prev.income) || 8000) : 8000;
+    var income = (prev && prev.income != null && isFinite(Number(prev.income)))
+      ? Math.max(0, Math.round(Number(prev.income)))
+      : 8000;
     var investPct = prev ? getRowInvestPct(prev) : (fallbackInvestPct != null ? fallbackInvestPct : 40);
     var invest = Math.round(income * (investPct / 100));
-    var special = prev ? (Number(prev.special) || 0) : 500;
-    var ongoing = prev ? (Number(prev.ongoing) || presets[1].amount) : presets[1].amount;
+    // Never duplicate a one-off special expense from the previous row into new or extrapolated months
+    var special = prev ? 0 : 500;
+    var ongoing = (prev && prev.ongoing != null && isFinite(Number(prev.ongoing)))
+      ? Math.max(0, Math.round(Number(prev.ongoing)))
+      : presets[1].amount;
     return {
       id: idPrefix + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
       month: suggestNextMonthName(rows),
@@ -1288,7 +1425,11 @@
     return haystack.indexOf(q) !== -1;
   }
 
-  function isRowNonEmpty(r) {
+  function isRowNonEmpty(r, loans) {
+    if (!r) return false;
+    var hasLinkedLoan = Array.isArray(loans) && loans.some(function (l) {
+      return l && (l.giveMonthId === r.id || l.returnMonthId === r.id);
+    });
     return (
       (Number(r.income) || 0) > 0 ||
       (Number(r.invest) || 0) > 0 ||
@@ -1296,6 +1437,9 @@
       (Number(r.ongoing) || 0) > 0 ||
       (Number(r.loanReturn) || 0) > 0 ||
       (Number(r.loanGiven) || 0) > 0 ||
+      r.manualEndBalance != null ||
+      !!r.bankCloseMeta ||
+      hasLinkedLoan ||
       getRowSubItems(r, 'incomeItems').length > 0 ||
       getRowSubItems(r, 'ongoingItems').length > 0 ||
       getRowSubItems(r, 'specialItems').length > 0 ||
@@ -1335,7 +1479,7 @@
   }
 
   function updateToggleAllNotesBtn(scope, rows) {
-    var btn = document.getElementById(scope === 'main' ? 'toggleAllMainNotesBtn' : 'toggleAllSimNotesBtn');
+    var btn = document.getElementById('toggleAllMainNotesBtn');
     if (!btn) return;
     btn.textContent = areAllNotesExpanded(scope, rows) ? '📝 סגור כל הפירוטים' : '📝 הצג כל הפירוטים';
   }
@@ -1521,7 +1665,7 @@
         ? '<div class="subitems-list">' + items.map(function (it, itIdx) {
             return '<div class="subitem-row">' +
               '<input class="subitem-input" type="text" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="label" value="' + esc(it.label || '') + '" placeholder="תיאור"' + disAttr + '/>' +
-              '<input class="subitem-input num" type="text" inputmode="decimal" data-math-cell="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="amount" value="' + (Number(it.amount) || 0) + '" placeholder="₪"' + disAttr + '/>' +
+              '<input class="subitem-input num" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="amount" value="' + (Number(it.amount) || 0) + '" placeholder="₪"' + disAttr + '/>' +
               (r.locked ? '' : '<button type="button" class="btn subitem-btn" data-subitem-del="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" aria-label="מחק פריט">✕</button>') +
             '</div>';
           }).join('') + '</div>'
@@ -1530,7 +1674,7 @@
       var addRowHtml = r.locked ? '' :
         '<div class="subitem-add-row">' +
           '<input class="subitem-input" type="text" data-subadd-label="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="' + esc(cat.itemPlaceholder) + '"/>' +
-          '<input class="subitem-input num" type="text" inputmode="decimal" data-math-cell="1" data-subadd-amount="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="₪ / חישוב"/>' +
+          '<input class="subitem-input num" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-subadd-amount="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="₪ / חישוב"/>' +
           '<button type="button" class="btn btn-primary subitem-btn" data-subadd-btn="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" title="הוסף שורה לחישוב אוטומטי">+</button>' +
         '</div>';
 
@@ -1595,7 +1739,7 @@
       '</div>';
     }).filter(Boolean).join('');
 
-    var tbody = document.getElementById(scope === 'main' ? 'mainTableBody' : 'simTableBody');
+    var tbody = document.getElementById('mainTableBody');
     if (tbody) {
       var toggleBtn = tbody.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
       if (toggleBtn && toggleBtn.parentElement) {
@@ -1614,7 +1758,7 @@
       }
     }
 
-    var mobile = document.getElementById(scope === 'main' ? 'mainMobileList' : 'simMobileList');
+    var mobile = document.getElementById('mainMobileList');
     if (mobile) {
       var mBtn = mobile.querySelector('button[data-toggle-notes="' + scope + '"][data-row-key="' + key.replace(/"/g, '\\"') + '"]');
       var box = mBtn && mBtn.closest ? mBtn.closest('.m-notes-box') : null;
@@ -1629,42 +1773,67 @@
   function captureFocusedField() {
     var el = document.activeElement;
     if (!el || !el.dataset) return null;
-    if (el.dataset.field == null && el.dataset.simField == null) return null;
-    var container = el.closest ? el.closest('#mainTableBody, #mainMobileList, #simTableBody, #simMobileList') : null;
+    var container = el.closest ? el.closest('#mainTableBody, #mainMobileList') : null;
     if (!container) return null;
-    return {
-      containerId: container.id,
-      idx: el.dataset.idx,
-      field: el.dataset.field,
-      simIdx: el.dataset.simIdx,
-      simField: el.dataset.simField
-    };
+    var selStart = null;
+    var selEnd = null;
+    try {
+      if (typeof el.selectionStart === 'number') selStart = el.selectionStart;
+      if (typeof el.selectionEnd === 'number') selEnd = el.selectionEnd;
+    } catch (e) {}
+    if (el.dataset.field != null) {
+      return {
+        kind: 'cell',
+        containerId: container.id,
+        idx: el.dataset.idx,
+        field: el.dataset.field,
+        selStart: selStart,
+        selEnd: selEnd
+      };
+    }
+    if (el.dataset.subitemProp != null) {
+      return {
+        kind: 'subitem',
+        containerId: container.id,
+        scope: el.dataset.subitemScope,
+        row: el.dataset.subitemRow,
+        cat: el.dataset.subitemCat,
+        itemIdx: el.dataset.subitemIdx,
+        prop: el.dataset.subitemProp,
+        selStart: selStart,
+        selEnd: selEnd
+      };
+    }
+    return null;
   }
 
   function restoreFocusedField(meta) {
     if (!meta) return;
     var container = document.getElementById(meta.containerId);
     if (!container) return;
-    var selector = meta.field != null
-      ? '[data-idx="' + meta.idx + '"][data-field="' + meta.field + '"]'
-      : '[data-sim-idx="' + meta.simIdx + '"][data-sim-field="' + meta.simField + '"]';
+    var selector = meta.kind === 'subitem'
+      ? '[data-subitem-scope="' + meta.scope + '"][data-subitem-row="' + meta.row + '"][data-subitem-cat="' + meta.cat + '"][data-subitem-idx="' + meta.itemIdx + '"][data-subitem-prop="' + meta.prop + '"]'
+      : '[data-idx="' + meta.idx + '"][data-field="' + meta.field + '"]';
     var target = container.querySelector(selector);
-    if (target && typeof target.focus === 'function') target.focus();
+    if (target && typeof target.focus === 'function') {
+      target.focus();
+      if (meta.selStart != null && typeof target.setSelectionRange === 'function') {
+        try { target.setSelectionRange(meta.selStart, meta.selEnd != null ? meta.selEnd : meta.selStart); } catch (e) {}
+      }
+    }
   }
 
   function renderDesktopCatCell(scope, r, idx, valueField, itemsField, extraRightHtml) {
     var items = getRowSubItems(r, itemsField);
-    var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
-    var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
     var key = getRowKey(r, idx);
     if (items.length > 0) {
       var title = 'מחושב אוטומטית מ-' + items.length + ' פריטים — לחץ לעריכת הפירוט';
       return '<div>' +
-        '<input class="cell-input cell-input-auto" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '" title="' + esc(title) + '"/>' +
+        '<input class="cell-input cell-input-auto" dir="ltr" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '" title="' + esc(title) + '"/>' +
         '<button type="button" class="subitems-pill-btn" data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '">∑ ' + items.length + ' פריטים</button>' +
       '</div>';
     }
-    var inp = '<input class="cell-input" type="text" inputmode="decimal" data-math-cell="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '" title="ניתן להקליד גם חישוב (למשל 1200+500)"/>';
+    var inp = '<input class="cell-input" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '" title="ניתן להקליד גם חישוב (למשל 1200+500)"/>';
     if (extraRightHtml) {
       return '<div class="row" style="flex-wrap:nowrap;">' + inp + extraRightHtml + '</div>';
     }
@@ -1673,19 +1842,17 @@
 
   function renderMobileCatField(scope, r, idx, label, valueField, itemsField) {
     var items = getRowSubItems(r, itemsField);
-    var idxAttr = scope === 'main' ? 'data-idx' : 'data-sim-idx';
-    var fieldAttr = scope === 'main' ? 'data-field' : 'data-sim-field';
     var key = getRowKey(r, idx);
     if (items.length > 0) {
       return '<div class="m-field">' +
         '<div class="between" style="gap:4px;"><label class="m-field-label">' + label + '</label>' +
           '<button type="button" class="subitems-pill-btn" style="margin-top:0;" data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '">∑ ' + items.length + ' פריטים</button>' +
         '</div>' +
-        '<input class="m-field-input m-field-input-auto" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
+        '<input class="m-field-input m-field-input-auto" dir="ltr" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
       '</div>';
     }
     return '<div class="m-field"><label class="m-field-label">' + label + '</label>' +
-      '<input class="m-field-input" type="text" inputmode="decimal" data-math-cell="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
+      '<input class="m-field-input" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
     '</div>';
   }
 
@@ -1714,10 +1881,10 @@
 
   function reconcileManualGap(scope, idx) {
     var payload = state.appPayload;
-    var rows = scope === 'main' ? payload.mainData.v2Rows : payload.simulatorData.rows;
-    var loans = scope === 'main' ? payload.mainData.v2Loans : payload.simulatorData.loans;
-    var startBal = scope === 'main' ? payload.mainData.v2StartBalance : payload.simulatorData.startBalance;
-    var novAdj = scope === 'main' && payload.mainData.v2NovRoundingAdj != null ? Number(payload.mainData.v2NovRoundingAdj) : 0;
+    var rows = payload.mainData.v2Rows;
+    var loans = payload.mainData.v2Loans;
+    var startBal = payload.mainData.v2StartBalance;
+    var novAdj = payload.mainData.v2NovRoundingAdj != null ? Number(payload.mainData.v2NovRoundingAdj) : 0;
     var row = rows[idx];
     if (!row || row.locked) return;
 
@@ -1725,6 +1892,7 @@
     var comp = series.rows[idx];
     if (!comp || !comp.isManualEndBalance || comp.manualGap === 0) return;
 
+    var targetRowId = row.id;
     var gap = comp.manualGap;
     var absGap = Math.abs(gap);
     var isNeg = gap < 0;
@@ -1735,50 +1903,64 @@
       ? ('נוסיף ' + fmt(absGap) + ' ל"הוצאות מיוחדות" (כפריט "השלמת פער") ונחזיר את היתרה לחישוב אוטומטי — יתרת סוף ' + (row.month || 'החודש') + ' תישאר בדיוק ' + fmt(comp.endBalance) + '.')
       : ('נוסיף ' + fmt(absGap) + ' ל"הכנסות צפויות" (כפריט "השלמת פער", בלי לשנות את סכום ההשקעה) ונחזיר את היתרה לחישוב אוטומטי — יתרת סוף ' + (row.month || 'החודש') + ' תישאר בדיוק ' + fmt(comp.endBalance) + '.');
 
-    openConfirmModal('השלמת פער לא מוסבר (' + (gap > 0 ? '+' : '-') + fmt(absGap) + ')', desc, 'השלם פער', function () {
-      pushUndo(scope, 'השלמת פער ב-' + (row.month || 'חודש'));
-      var existingItems = getRowSubItems(row, targetCat.itemsField);
-      var existingVal = Math.max(0, Math.round(Number(row[targetCat.valueField]) || 0));
-      var prevInvest = Number(row.invest) || 0;
+    openConfirmModal('השלמת פער לא מוסבר (' + fmtSignedPlain(gap) + ')', desc, 'השלם פער', function () {
+      // Re-lookup live row by immutable ID in case a realtime Firestore snapshot arrived while modal was open
+      var liveMain = state.appPayload && state.appPayload.mainData;
+      var liveRows = (liveMain && liveMain.v2Rows) || [];
+      var liveIdx = -1;
+      for (var li = 0; li < liveRows.length; li++) {
+        if (liveRows[li] && liveRows[li].id === targetRowId) { liveIdx = li; break; }
+      }
+      var liveRow = liveIdx >= 0 ? liveRows[liveIdx] : null;
+      if (!liveRow || liveRow.locked) return;
+
+      var liveNovAdj = liveMain.v2NovRoundingAdj != null ? Number(liveMain.v2NovRoundingAdj) : 0;
+      var liveSeries = computeSeries(liveMain.v2StartBalance, liveRows, liveNovAdj, liveMain.v2Loans);
+      var liveComp = liveSeries.rows[liveIdx];
+      if (!liveComp || !liveComp.isManualEndBalance || liveComp.manualGap === 0) return;
+      var liveGap = liveComp.manualGap;
+      var liveAbsGap = Math.abs(liveGap);
+      var liveCat = liveGap < 0 ? getCategoryByValueField('special') : getCategoryByValueField('income');
+      if (!liveCat) return;
+
+      pushUndo('main', 'השלמת פער ב-' + (liveRow.month || 'חודש'));
+      var existingItems = getRowSubItems(liveRow, liveCat.itemsField);
+      var existingVal = Math.max(0, Math.round(Number(liveRow[liveCat.valueField]) || 0));
+      var prevInvest = Number(liveRow.invest) || 0;
 
       if (existingItems.length > 0 || existingVal === 0) {
-        if (!Array.isArray(row[targetCat.itemsField])) row[targetCat.itemsField] = [];
-        row[targetCat.itemsField].push({
+        if (!Array.isArray(liveRow[liveCat.itemsField])) liveRow[liveCat.itemsField] = [];
+        liveRow[liveCat.itemsField].push({
           id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
           label: 'השלמת פער',
-          amount: absGap
+          amount: liveAbsGap
         });
       } else {
-        var existingComment = String(row[targetCat.field] || '').trim();
+        var existingComment = String(liveRow[liveCat.field] || '').trim();
         var existingLbl = existingComment && existingComment.length <= 42
           ? existingComment
-          : (targetCat.valueField === 'income' ? 'הכנסה קיימת' : 'סכום קודם');
-        if (existingComment && existingComment.length <= 42) row[targetCat.field] = '';
-        row[targetCat.itemsField] = [
+          : (liveCat.valueField === 'income' ? 'הכנסה קיימת' : 'סכום קודם');
+        if (existingComment && existingComment.length <= 42) liveRow[liveCat.field] = '';
+        liveRow[liveCat.itemsField] = [
           { id: 'it-' + Date.now() + '-a-' + Math.random().toString(36).slice(2, 5), label: existingLbl, amount: existingVal },
-          { id: 'it-' + Date.now() + '-b-' + Math.random().toString(36).slice(2, 5), label: 'השלמת פער', amount: absGap }
+          { id: 'it-' + Date.now() + '-b-' + Math.random().toString(36).slice(2, 5), label: 'השלמת פער', amount: liveAbsGap }
         ];
       }
 
-      var newTotal = sumSubItems(row[targetCat.itemsField]);
-      row[targetCat.valueField] = newTotal;
-      if (targetCat.valueField === 'income') {
-        row.invest = prevInvest;
-        row.investPct = newTotal > 0 ? Math.min(100, Math.max(0, Math.round((prevInvest / newTotal) * 100))) : 0;
+      var newTotal = sumSubItems(liveRow[liveCat.itemsField]);
+      liveRow[liveCat.valueField] = newTotal;
+      if (liveCat.valueField === 'income') {
+        liveRow.invest = prevInvest;
+        liveRow.investPct = newTotal > 0 ? Math.min(100, Math.max(0, Math.round((prevInvest / newTotal) * 100))) : 0;
       }
 
-      delete row.manualEndBalance;
-      state.expandedNotes[scope][getRowKey(row, idx)] = true;
+      delete liveRow.manualEndBalance;
+      state.expandedNotes.main[getRowKey(liveRow, liveIdx)] = true;
 
-      if (scope === 'main') {
-        onMainDataChanged();
-        if (BudgetApp.renderMain) BudgetApp.renderMain();
-      } else {
-        payload.simulatorData.isCustomized = true;
-        if (BudgetApp.renderSimulator) BudgetApp.renderSimulator();
-      }
+      onMainDataChanged();
+      if (BudgetApp.renderMain) BudgetApp.renderMain();
       if (BudgetApp.persistState) BudgetApp.persistState();
-      showToast('הפער הושלם ב-' + (row.month || 'חודש') + ' ✓', '↶ בטל', performUndo);
+      showToast('הפער הושלם ב-' + (liveRow.month || 'חודש') + ' ✓', '↶ בטל', performUndo);
     }, { tone: 'primary' });
   }
 
@@ -1791,8 +1973,8 @@
 
   function updateSearchStatusBar(scope, shownCount, totalCount) {
     var q = String(state.searchQueries[scope] || '').trim();
-    var bar = document.getElementById(scope === 'main' ? 'mainSearchStatus' : 'simSearchStatus');
-    var clr = document.getElementById(scope === 'main' ? 'mainSearchClear' : 'simSearchClear');
+    var bar = document.getElementById('mainSearchStatus');
+    var clr = document.getElementById('mainSearchClear');
     if (clr) clr.classList.toggle('hidden', !q);
     if (!bar) return;
     if (!q) {
@@ -1806,31 +1988,23 @@
   }
 
   // ==================== SHARED SUB-ITEMS INTERACTION HELPERS ====================
-  function getScopeRows(scope) {
-    return scope === 'main' ? state.appPayload.mainData.v2Rows : state.appPayload.simulatorData.rows;
+  function getScopeRows() {
+    return state.appPayload.mainData.v2Rows;
   }
 
-  function commitScopeMutation(scope) {
-    if (scope === 'main') {
-      onMainDataChanged();
-      if (BudgetApp.renderMain) BudgetApp.renderMain();
-    } else {
-      state.appPayload.simulatorData.isCustomized = true;
-      if (BudgetApp.renderSimulator) BudgetApp.renderSimulator();
-    }
+  function commitScopeMutation() {
+    onMainDataChanged();
+    if (BudgetApp.renderMain) BudgetApp.renderMain();
     if (BudgetApp.persistState) BudgetApp.persistState();
   }
 
   function openSubItemsDrawerFor(scope, rowKey, rowIdx, catValueField, sourceEl) {
-    state.expandedNotes[scope][rowKey] = true;
-    if (scope === 'main') {
-      if (BudgetApp.renderMain) BudgetApp.renderMain();
-    } else {
-      if (BudgetApp.renderSimulator) BudgetApp.renderSimulator();
-    }
-    var containerId = (sourceEl && sourceEl.closest && sourceEl.closest('#mainMobileList, #simMobileList'))
-      ? (scope === 'main' ? 'mainMobileList' : 'simMobileList')
-      : (scope === 'main' ? 'mainTableBody' : 'simTableBody');
+    // Capture container ID BEFORE renderMain() detaches sourceEl from the DOM (fixes mobile focus!)
+    var containerId = (sourceEl && sourceEl.closest && sourceEl.closest('#mainMobileList'))
+      ? 'mainMobileList'
+      : 'mainTableBody';
+    state.expandedNotes.main[rowKey] = true;
+    if (BudgetApp.renderMain) BudgetApp.renderMain();
     var container = document.getElementById(containerId);
     if (!container) return;
     var target = container.querySelector('[data-subadd-label="1"][data-subadd-scope="' + scope + '"][data-subadd-row="' + rowIdx + '"][data-subadd-cat="' + catValueField + '"]');
@@ -1848,7 +2022,13 @@
     var labelEl = addRowEl.querySelector('[data-subadd-label="1"]');
     var amtEl = addRowEl.querySelector('[data-subadd-amount="1"]');
     var label = labelEl ? labelEl.value.trim() : '';
-    var parsedAmt = amtEl ? parseMathAmount(amtEl.value) : null;
+    var rawAmt = amtEl ? amtEl.value.trim() : '';
+    var parsedAmt = rawAmt !== '' ? parseMathAmount(rawAmt) : null;
+    if (rawAmt !== '' && !parsedAmt) {
+      showToast('סכום או ביטוי לא תקין — הזן מספר או חישוב (למשל 120+80)');
+      if (amtEl) amtEl.focus();
+      return;
+    }
     var amount = parsedAmt ? Math.max(0, parsedAmt.value) : 0;
 
     if (!label && amount <= 0) {
@@ -1863,10 +2043,10 @@
       label: label || 'פריט',
       amount: amount
     });
-    syncRowCategoryFromSubItems(row, cat, scope, rowIdx);
+    syncRowCategoryFromSubItems(row, cat);
 
-    var container = addRowEl.closest('#mainTableBody, #mainMobileList, #simTableBody, #simMobileList');
-    var containerId = container ? container.id : (scope === 'main' ? 'mainTableBody' : 'simTableBody');
+    var container = addRowEl.closest('#mainTableBody, #mainMobileList');
+    var containerId = container ? container.id : 'mainTableBody';
     commitScopeMutation(scope);
 
     var afterContainer = document.getElementById(containerId);
@@ -1894,18 +2074,25 @@
     var item = items[itemIdx];
     if (!item) return true;
 
-    pushUndo(scope, 'עריכת פריט ב' + cat.label);
-    if (prop === 'label') {
-      item.label = el.value;
-    } else if (prop === 'amount') {
-      var parsed = parseMathAmount(el.value);
-      var amt = parsed ? Math.max(0, parsed.value) : 0;
+    if (prop === 'amount') {
+      var rawAmt = String(el.value || '').trim();
+      var parsed = rawAmt === '' ? { value: 0, wasExpression: false, raw: '' } : parseMathAmount(rawAmt);
+      if (!parsed) {
+        el.value = String(Number(item.amount) || 0);
+        showToast('סכום לא תקין — הערך הקודם נשמר');
+        return true;
+      }
+      pushUndo(scope, 'עריכת פריט ב' + cat.label);
+      var amt = Math.max(0, parsed.value);
       item.amount = amt;
-      if (parsed && parsed.wasExpression) {
+      if (parsed.wasExpression) {
         showToast(parsed.raw + ' = ' + fmt(amt));
       }
+    } else if (prop === 'label') {
+      pushUndo(scope, 'עריכת פריט ב' + cat.label);
+      item.label = el.value;
     }
-    syncRowCategoryFromSubItems(row, cat, scope, rowIdx);
+    syncRowCategoryFromSubItems(row, cat);
     commitScopeMutation(scope);
     return true;
   }
@@ -2021,6 +2208,9 @@
   BudgetApp.renderPalettePickerInModal = renderPalettePickerInModal;
   BudgetApp.hideToast = hideToast;
   BudgetApp.showToast = showToast;
+  BudgetApp.openModalA11y = openModalA11y;
+  BudgetApp.closeModalA11y = closeModalA11y;
+  BudgetApp.hasOpenModal = hasOpenModal;
   BudgetApp.openConfirmModal = openConfirmModal;
   BudgetApp.closeConfirmModal = closeConfirmModal;
 
@@ -2028,22 +2218,16 @@
   BudgetApp.getOngoingPresets = getOngoingPresets;
   BudgetApp.normalizeLoansList = normalizeLoansList;
   BudgetApp.ensureMainSettings = ensureMainSettings;
-  BudgetApp.getFirstUnlockedRowId = getFirstUnlockedRowId;
-  BudgetApp.getSimApplyStartIndex = getSimApplyStartIndex;
-  BudgetApp.createDefaultSimulatorFromMain = createDefaultSimulatorFromMain;
-  BudgetApp.normalizeSimulatorState = normalizeSimulatorState;
-  BudgetApp.normalizeSimulatorScenarios = normalizeSimulatorScenarios;
   BudgetApp.createDefaultGeneralNotes = createDefaultGeneralNotes;
   BudgetApp.ensurePayloadIntegrity = ensurePayloadIntegrity;
   BudgetApp.createDefaultPayload = createDefaultPayload;
   BudgetApp.loadLocalPayload = loadLocalPayload;
   BudgetApp.onMainDataChanged = onMainDataChanged;
-  BudgetApp.isSimulatorOutdated = isSimulatorOutdated;
-  BudgetApp.updateSimulatorOutdatedIndicators = updateSimulatorOutdatedIndicators;
 
   BudgetApp.makeHistorySnapshot = makeHistorySnapshot;
   BudgetApp.pushUndo = pushUndo;
   BudgetApp.pushPreCapturedUndo = pushPreCapturedUndo;
+  BudgetApp.clearHistory = clearHistory;
   BudgetApp.updateHistoryButtons = updateHistoryButtons;
   BudgetApp.performUndo = performUndo;
   BudgetApp.performRedo = performRedo;
@@ -2051,6 +2235,7 @@
   BudgetApp.parseMathAmount = parseMathAmount;
   BudgetApp.getCategoryByValueField = getCategoryByValueField;
   BudgetApp.getRowSubItems = getRowSubItems;
+  BudgetApp.applyCategoryTargetToRow = applyCategoryTargetToRow;
   BudgetApp.sumSubItems = sumSubItems;
   BudgetApp.formatSubItemsSummary = formatSubItemsSummary;
   BudgetApp.parseNoteIntoSubItems = parseNoteIntoSubItems;
@@ -2100,6 +2285,7 @@
   BudgetApp.handleSharedSubItemClick = handleSharedSubItemClick;
   BudgetApp.isMobileViewport = isMobileViewport;
   BudgetApp.roundPct1 = roundPct1;
+  BudgetApp.roundSignedPct1 = roundSignedPct1;
   BudgetApp.formatPct = formatPct;
   BudgetApp.getRowCategoryBreakdown = getRowCategoryBreakdown;
   BudgetApp.renderCategoryMiniSummaryHtml = renderCategoryMiniSummaryHtml;

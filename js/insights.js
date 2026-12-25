@@ -35,7 +35,10 @@
     loading: false,
     error: '',
     activeLens: 'hidden',
-    customFocus: ''
+    customFocus: '',
+    abortCtrl: null,
+    reqSeq: 0,
+    lensSyncedFromCache: false
   };
 
   var INSIGHTS_SCHEMA = {
@@ -88,7 +91,7 @@
   }
 
   function getCachedAiInsights() {
-    if (S.appPayload && S.appPayload.aiInsightsCache && S.appPayload.aiInsightsCache.data) {
+    if (S.appPayload && S.appPayload.aiInsightsCache && S.appPayload.aiInsightsCache.data && Array.isArray(S.appPayload.aiInsightsCache.data.cards)) {
       return S.appPayload.aiInsightsCache;
     }
     try {
@@ -120,7 +123,12 @@
       : viewRows.slice();
     if (!futureRows.length) futureRows = allRows.slice();
 
-    var actualRows = allRows.filter(function (r) { return !!(r.bankCloseMeta || r.locked); });
+    var closedActualRows = allRows.filter(function (r) {
+      return !!(r.bankCloseMeta && r.bankCloseMeta.applyMode !== 'manual' && (Number(r.ongoing) || 0) > 0);
+    });
+    var actualRows = closedActualRows.length > 0
+      ? closedActualRows
+      : allRows.filter(function (r) { return !!(r.locked && (Number(r.ongoing) || 0) > 0); });
     var avgActualOngoing = 0;
     if (actualRows.length > 0) {
       var sumAct = 0;
@@ -143,7 +151,7 @@
     var refBalanceMonth = hasCurRow ? (allRows[currentMonthIdx].month || 'החודש') : 'סוף התקופה';
     var burnOngoing = (actualRows.length > 0 && avgActualOngoing > 0) ? avgActualOngoing : avgPlannedOngoing;
     var burnSource = (actualRows.length > 0 && avgActualOngoing > 0)
-      ? ('ממוצע שוטפות בפועל מ-' + actualRows.length + ' חודשים סגורים')
+      ? ('ממוצע שוטפות בפועל מ-' + actualRows.length + (actualRows.length === 1 ? ' חודש סגור' : ' חודשים סגורים'))
       : 'ממוצע שוטפות מתוכנן';
     var fullBurn = burnOngoing + avgSpecial;
     var runwayOngoing = (burnOngoing > 0 && refBalance > 0) ? (refBalance / burnOngoing) : 0;
@@ -194,12 +202,13 @@
     var stressSuggestion = null;
     if (stressRow) {
       if (stressRow.special > 0) {
+        var specItems = Array.isArray(stressRow.specialItems) ? stressRow.specialItems : [];
         var topSpecItem = null;
-        (stressRow.specialItems || []).forEach(function (it) {
+        specItems.forEach(function (it) {
           if (!topSpecItem || (Number(it.amount) || 0) > (Number(topSpecItem.amount) || 0)) topSpecItem = it;
         });
         var specLbl = (topSpecItem && topSpecItem.label)
-          ? ('מיוחדות (' + topSpecItem.label + ' ועוד): ' + A.fmt(stressRow.special))
+          ? ('מיוחדות (' + topSpecItem.label + (specItems.length > 1 ? ' ועוד' : '') + '): ' + A.fmt(stressRow.special))
           : ('הוצאות מיוחדות: ' + A.fmt(stressRow.special));
         stressDrivers.push({ val: stressRow.special, text: specLbl });
       }
@@ -344,6 +353,20 @@
     return FOCUS_LENSES[0];
   }
 
+  function cancelGeminiInsights() {
+    aiInsightsState.reqSeq++;
+    if (aiInsightsState.abortCtrl) {
+      try { aiInsightsState.abortCtrl.abort(); } catch (e) {}
+      aiInsightsState.abortCtrl = null;
+    }
+    if (aiInsightsState.loading) {
+      aiInsightsState.loading = false;
+      aiInsightsState.error = '';
+      if (A.renderMain) A.renderMain();
+      A.showToast('בקשת התובנות בוטלה');
+    }
+  }
+
   function refreshGeminiInsights(lensOverride, customQuestionOverride) {
     if (aiInsightsState.loading) return;
     if (!A.hasGeminiApiKey || !A.hasGeminiApiKey()) {
@@ -357,9 +380,12 @@
       ? String(customQuestionOverride).trim()
       : (customInp ? customInp.value.trim() : aiInsightsState.customFocus.trim());
     aiInsightsState.customFocus = customQ;
+    aiInsightsState.lensSyncedFromCache = true;
 
     var lens = findLens(aiInsightsState.activeLens);
     var ctxPack = A.buildBudgetAiContext();
+    var mySeq = ++aiInsightsState.reqSeq;
+    aiInsightsState.abortCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     aiInsightsState.loading = true;
     aiInsightsState.error = '';
     if (A.renderMain) A.renderMain();
@@ -394,9 +420,17 @@
       userPrompt: userPrompt,
       responseSchema: INSIGHTS_SCHEMA,
       thinkingLevel: 'medium',
-      maxOutputTokens: 16384
+      maxOutputTokens: 16384,
+      signal: aiInsightsState.abortCtrl ? aiInsightsState.abortCtrl.signal : null
     }).then(function (res) {
+      if (mySeq !== aiInsightsState.reqSeq) return;
+      aiInsightsState.abortCtrl = null;
       aiInsightsState.loading = false;
+      if (!res || !res.data || !Array.isArray(res.data.cards) || res.data.cards.length === 0) {
+        aiInsightsState.error = 'התקבלה תשובה חלקית או ריקה מ-Gemini — נסה שוב';
+        if (A.renderMain) A.renderMain();
+        return;
+      }
       aiInsightsState.error = '';
       saveCachedAiInsights({
         promptVersion: INSIGHTS_PROMPT_VERSION,
@@ -410,7 +444,14 @@
       if (A.renderMain) A.renderMain();
       A.showToast('ניתוח העומק של Gemini AI עודכן ✓');
     }).catch(function (err) {
+      if (mySeq !== aiInsightsState.reqSeq) return;
+      aiInsightsState.abortCtrl = null;
       aiInsightsState.loading = false;
+      if (err && (err.aborted || err.code === 'ABORTED')) {
+        aiInsightsState.error = '';
+        if (A.renderMain) A.renderMain();
+        return;
+      }
       aiInsightsState.error = (err && err.message) ? err.message : 'שגיאה בקבלת תובנות מ-Gemini';
       if (A.renderMain) A.renderMain();
     });
@@ -420,15 +461,21 @@
   function renderAiInsightsSection(currentDataHash) {
     var hasKey = A.hasGeminiApiKey && A.hasGeminiApiKey();
     var cached = getCachedAiInsights();
+    if (!aiInsightsState.lensSyncedFromCache && cached && cached.lensId && cached.lensId !== 'custom') {
+      aiInsightsState.activeLens = cached.lensId;
+      aiInsightsState.lensSyncedFromCache = true;
+    }
     var isStaleData = !!(cached && cached.dataHash && currentDataHash && cached.dataHash !== currentDataHash);
     var isOldVersion = !!(cached && Number(cached.promptVersion || 1) < INSIGHTS_PROMPT_VERSION);
 
     var headerActionHtml = '';
     if (!hasKey) {
       headerActionHtml = '<button type="button" class="btn btn-primary insight-action-btn" data-insight-open-gemini="1">🔑 הגדר מפתח Gemini</button>';
+    } else if (aiInsightsState.loading) {
+      headerActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-cancel-gemini="1">✕ ביטול</button>';
     } else {
-      headerActionHtml = '<button type="button" class="btn ' + (cached && !isStaleData && !isOldVersion ? 'btn-outlined' : 'btn-primary') + ' insight-action-btn" data-insight-run-gemini="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>' +
-        (aiInsightsState.loading ? '✨ חוקר נתונים...' : (cached ? '↻ רענן ניתוח עומק' : '✨ הפק ניתוח עומק AI')) +
+      headerActionHtml = '<button type="button" class="btn ' + (cached && !isStaleData && !isOldVersion ? 'btn-outlined' : 'btn-primary') + ' insight-action-btn" data-insight-run-gemini="1">' +
+        (cached ? '↻ רענן ניתוח עומק' : '✨ הפק ניתוח עומק AI') +
       '</button>';
     }
 
@@ -465,10 +512,11 @@
       innerHtml =
         '<div class="ai-loading-card ai-loading-compact">' +
           '<div class="ai-spinner" aria-hidden="true"></div>' +
-          '<div class="stack" style="gap:2px;">' +
+          '<div class="stack" style="gap:2px;flex:1;">' +
             '<strong>Gemini AI מריץ ניתוח עומק על המספרים שלך...</strong>' +
             '<span class="muted" style="font-size:12px;">בודק פערי תכנון מול מציאות, מזומן רדום, דליפות דביט/ביט, קטגוריות והשלכות ל-5 שנים</span>' +
           '</div>' +
+          '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-cancel-gemini="1">ביטול</button>' +
         '</div>';
     } else if (aiInsightsState.error) {
       innerHtml =
@@ -552,9 +600,9 @@
     var collapsed = !!m.v2InsightsCollapsed;
     body.classList.toggle('hidden', collapsed);
     toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
+    toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
 
     var ins = computeCoreInsights(fullData, viewData, currentMonthIdx, safetyCushion);
-    var ctxPack = A.buildBudgetAiContext ? A.buildBudgetAiContext() : { dataHash: '' };
 
     // Header summary pills
     var headerPills = [];
@@ -562,7 +610,7 @@
       headerPills.push('<span class="note-tag num">🛡️ ' + formatMonths(ins.securityMonths.runwayOngoing) + ' חודשי ביטחון</span>');
     }
     if (ins.safeToSpend.hasData) {
-      var stCol = ins.safeToSpend.amount > 0 ? 'var(--net-pos)' : 'var(--error)';
+      var stCol = ins.safeToSpend.amount > 0 ? 'var(--net-pos)' : (ins.safeToSpend.amount === 0 ? 'var(--c-loan-out)' : 'var(--error)');
       headerPills.push('<span class="note-tag num" style="color:' + stCol + ';">🎯 פנוי להוצאה: ' + A.fmt(Math.max(0, ins.safeToSpend.amount)) + '</span>');
     }
     if (ins.categoryAnalytics.hasData && ins.categoryAnalytics.topNamed) {
@@ -573,6 +621,11 @@
       headerPills.push('<span class="note-tag" style="color:var(--primary);">✨ Gemini AI</span>');
     }
     summaryEl.innerHTML = headerPills.join('');
+
+    // Skip heavy AI context hashing and DOM rebuild while panel is collapsed
+    if (collapsed) return;
+
+    var ctxPack = A.buildBudgetAiContext ? A.buildBudgetAiContext() : { dataHash: '' };
 
     // ==================== HERO ROW (3 INSTANT MATH CARDS) ====================
     var sm = ins.securityMonths;
@@ -614,10 +667,13 @@
 
     var sts = ins.safeToSpend;
     var stsCls = sts.amount > 1000 ? 'is-good' : (sts.amount >= 0 ? 'is-warn' : 'is-bad');
-    var stsColor = sts.amount > 0 ? 'var(--net-pos)' : 'var(--error)';
+    var stsColor = sts.amount > 0 ? 'var(--net-pos)' : (sts.amount === 0 ? 'var(--c-loan-out)' : 'var(--error)');
     var stsBadge = !sts.hasData
       ? 'אין נתונים'
-      : (sts.amount > 0 ? '✓ פנוי ללא פגיעה בכרית' : '🔴 מתחת ליעד הביטחון');
+      : (sts.amount > 0 ? '✓ פנוי ללא פגיעה בכרית' : (sts.amount === 0 ? '⚖️ בדיוק על כרית הביטחון' : '🔴 מתחת ליעד הביטחון'));
+    var stsUnit = sts.amount > 0
+      ? 'פנויים לחלוטין'
+      : (sts.amount === 0 ? 'בדיוק על רצפת הכרית' : 'חסר לכרית הביטחון');
     var stsExplain = sts.cushion > 0
       ? ('כמה כסף חופשי לגמרי יש לך להוצאה או השקעה חד-פעמית בלי לרדת מתחת לכרית (' + A.fmt(sts.cushion) + ') באף חודש קדימה.')
       : 'כמה כסף חופשי לגמרי יש לך להוצאה חד-פעמית בלי להיכנס למינוס באף חודש קדימה (מומלץ להגדיר כרית ביטחון).';
@@ -641,7 +697,7 @@
         '</div>' +
         '<div class="insight-explain">' + stsExplain + '</div>' +
         '<div class="insight-big-val num" style="color:' + stsColor + ';">' + stsAmtText +
-          '<span class="insight-unit">' + (sts.amount >= 0 ? 'פנויים לחלוטין' : 'חסר לכרית הביטחון') + '</span>' +
+          '<span class="insight-unit">' + stsUnit + '</span>' +
         '</div>' +
         '<div class="kpi-sub-chips">' + stsChips.join('') + '</div>' +
       '</div>';
@@ -709,10 +765,9 @@
 
       var monthPillsHtml = '';
       if (ca.months.length >= 2) {
-        var recentMonths = ca.months.slice(-5);
         monthPillsHtml = '<div class="cat-month-pills" role="group" aria-label="בחירת חודש לפילוח קטגוריות">' +
           '<button type="button" class="cat-month-pill" data-cat-month-filter="all" aria-pressed="' + (activeFilter === 'all' ? 'true' : 'false') + '">ממוצע (' + ca.months.length + ' ח׳)</button>' +
-          recentMonths.map(function (mo) {
+          ca.months.map(function (mo) {
             var isSel = activeFilter === mo.id;
             return '<button type="button" class="cat-month-pill" data-cat-month-filter="' + A.esc(mo.id) + '" aria-pressed="' + (isSel ? 'true' : 'false') + '">' + A.esc(mo.month) + '</button>';
           }).join('') +
@@ -727,7 +782,7 @@
         var pct = selectedMonth ? (selectedMonth.bd.pcts[cat.key] || 0) : (avgInfo ? avgInfo.weightedPct : 0);
         var amt = selectedMonth ? (selectedMonth.bd.amounts[cat.key] || 0) : (avgInfo ? avgInfo.avgAmt : 0);
         var avgPct = avgInfo ? avgInfo.weightedPct : 0;
-        var diffVsAvg = selectedMonth ? A.roundPct1(pct - avgPct) : 0;
+        var diffVsAvg = selectedMonth ? A.roundSignedPct1(pct - avgPct) : 0;
         return {
           cat: cat,
           pct: pct,
@@ -752,7 +807,7 @@
         if (selectedMonth && Math.abs(x.diffVsAvg) >= 1) {
           var isHigher = x.diffVsAvg > 0;
           var dCol = isHigher ? 'var(--error)' : 'var(--net-pos)';
-          deltaTag = '<span class="cat-delta-badge num" style="color:' + dCol + ';">' + (isHigher ? '+' : '-') + A.formatPct(Math.abs(x.diffVsAvg)) + '</span>';
+          deltaTag = '<span class="cat-delta-badge num" style="color:' + dCol + ';">' + (isHigher ? '+' : '\u200E-') + A.formatPct(Math.abs(x.diffVsAvg)) + '</span>';
         }
         var rightSub = selectedMonth
           ? A.fmt(x.amt)
@@ -799,6 +854,12 @@
         '</div>';
     }
 
+    // Preserve focus/caret if user is currently typing in #aiInsightsCustomInput
+    var activeEl = document.activeElement;
+    var wasCustomFocused = !!(activeEl && activeEl.id === 'aiInsightsCustomInput');
+    var prevStart = wasCustomFocused ? activeEl.selectionStart : null;
+    var prevEnd = wasCustomFocused ? activeEl.selectionEnd : null;
+
     // ==================== GEMINI AI DEEP INSIGHTS SECTION ====================
     var aiSectionHtml = renderAiInsightsSection(ctxPack.dataHash);
 
@@ -806,6 +867,16 @@
       '<div class="insights-hero-grid">' + heroSecurityHtml + heroSafeHtml + heroStressHtml + '</div>' +
       categorySpotlightHtml +
       aiSectionHtml;
+
+    if (wasCustomFocused) {
+      var nextCustomInp = document.getElementById('aiInsightsCustomInput');
+      if (nextCustomInp && !nextCustomInp.disabled) {
+        nextCustomInp.focus();
+        if (prevStart != null && prevEnd != null && typeof nextCustomInp.setSelectionRange === 'function') {
+          try { nextCustomInp.setSelectionRange(prevStart, prevEnd); } catch (e) {}
+        }
+      }
+    }
   }
 
   // ==================== INTERACTIVE ACTIONS ====================
@@ -837,6 +908,12 @@
     });
 
     body.addEventListener('click', function (e) {
+      var cancelAi = e.target.closest ? e.target.closest('[data-insight-cancel-gemini]') : null;
+      if (cancelAi) {
+        cancelGeminiInsights();
+        return;
+      }
+
       var runAi = e.target.closest ? e.target.closest('[data-insight-run-gemini]') : null;
       if (runAi) {
         refreshGeminiInsights();
@@ -886,14 +963,21 @@
 
       var fixInv = e.target.closest ? e.target.closest('[data-insight-fix-invest]') : null;
       if (fixInv) {
+        if (S.isBootSyncPending) {
+          A.showToast('ממתין להשלמת הסנכרון מ-Firebase...');
+          return;
+        }
         var rIdx = Number(fixInv.dataset.insightFixInvest);
         var nextPct = Math.min(100, Math.max(0, Number(fixInv.dataset.insightFixPct) || 0));
         var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
         var row = rows[rIdx];
         if (!row || row.locked) return;
         A.pushUndo('main', 'התאמת אחוז השקעה ב-' + (row.month || 'חודש'));
+        var incItems = A.getRowSubItems(row, 'incomeItems');
+        var effIncome = incItems.length ? A.sumSubItems(incItems) : (Number(row.income) || 0);
         row.investPct = nextPct;
-        row.invest = Math.round((Number(row.income) || 0) * (nextPct / 100));
+        row.invest = Math.round(effIncome * (nextPct / 100));
+        delete row.manualEndBalance;
         A.onMainDataChanged();
         if (A.renderAll) A.renderAll();
         if (A.persistState) A.persistState();
@@ -905,5 +989,6 @@
   A.computeAllInsights = computeCoreInsights;
   A.renderMainInsights = renderMainInsights;
   A.refreshGeminiInsights = refreshGeminiInsights;
+  A.cancelGeminiInsights = cancelGeminiInsights;
   A.setupInsightsHandlers = setupInsightsHandlers;
 })();

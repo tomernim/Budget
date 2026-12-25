@@ -2,8 +2,10 @@
 <html lang="he" dir="rtl" data-palette="pink" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="ניהול תזרים חודשי, השקעות, הלוואות וסימולטור יעדים חכם" />
   <meta name="theme-color" id="themeColorMeta" content="#c21872" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="ניהול תקציב" />
@@ -17,9 +19,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;600;700;800;900&display=swap" />
-  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;600;700;800;900&display=swap" rel="stylesheet" /></noscript>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@700;800;900&display=swap" rel="stylesheet" />
   <script>
     (function () {
       try {
@@ -44,7 +44,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=24" />
+  <link rel="stylesheet" href="styles.css?v=25" />
 </head>
 <body>
 
@@ -88,7 +88,7 @@
         <div class="muted" style="text-align: right;">
           הדבק כאן את ה-<code>firebaseConfig</code> מפרויקט ה-Firebase שלך (או עדכן אותו בקובץ <code>firebase-config.js</code>):
         </div>
-        <textarea id="lockFirebaseConfigInput" dir="ltr" rows="5" class="note-textarea" style="text-align: left; font-family: monospace; font-size: 12px;" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'></textarea>
+        <textarea id="lockFirebaseConfigInput" dir="ltr" rows="5" class="note-textarea" style="text-align: left; font-family: monospace; font-size: 12px;" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }' aria-label="הגדרות firebaseConfig בפורמט JSON"></textarea>
         <button id="saveLockFirebaseConfigBtn" type="button" class="btn btn-primary" style="width: 100%;">שמור הגדרות Firebase</button>
       </div>
 
@@ -119,17 +119,16 @@
       </button>
 
       <nav class="rail-items" aria-label="תצוגות">
-        <button id="railTabMain" type="button" class="rail-item active" aria-selected="true">
+        <button id="railTabMain" type="button" class="rail-item active" aria-current="page">
           <span class="rail-pill">
             <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 13h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zm0 8h6c.55 0 1-.45 1-1v-4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1zm10 0h6c.55 0 1-.45 1-1v-8c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zM13 4v4c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1z"/></svg></span>
           </span>
           <span>ראשי</span>
         </button>
 
-        <button id="railTabSim" type="button" class="rail-item" aria-selected="false">
+        <button id="railTabSim" type="button" class="rail-item">
           <span class="rail-pill">
             <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg></span>
-            <span id="railSimOutdatedDot" class="rail-dot-badge hidden" title="הדף הראשי עודכן מאז הסנכרון האחרון"></span>
           </span>
           <span>סימולטור</span>
         </button>
@@ -172,7 +171,7 @@
         <div class="top-bar-title">
           <div class="top-bar-title-stack">
             <h1 id="topBarTitle">ניהול תקציב כי אני אחראי ותותח</h1>
-            <div id="headerSubtitle" class="top-bar-subtitle">סנכרון בזמן אמת ב-Firebase · הסימולטור מבודד ואינו משנה את הדף הראשי</div>
+            <div id="headerSubtitle" class="top-bar-subtitle">סנכרון בזמן אמת ב-Firebase · ניהול תקציב, השקעות וסימולטור יעדים AI</div>
           </div>
         </div>
 
@@ -225,18 +224,17 @@
         </div>
       </header>
 
-      <div class="tab-bar" role="tablist">
-        <button id="tabMainBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="true">
+      <div class="tab-bar" role="tablist" aria-label="לשוניות ראשיות">
+        <button id="tabMainBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="true" aria-controls="panel-main" tabindex="0">
           דף ראשי — החשבון העדכני
         </button>
-        <button id="tabSimBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="false">
+        <button id="tabSimBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="false" aria-controls="panel-simulator" tabindex="-1">
           <span>✨ סימולטור יעדים AI</span>
-          <span id="simOutdatedDot" class="tab-dot hidden" title="הדף הראשי עודכן מאז הסנכרון האחרון"></span>
         </button>
       </div>
 
       <!-- MAIN TAB -->
-      <section id="panel-main" class="stack">
+      <section id="panel-main" class="stack" role="tabpanel" aria-labelledby="tabMainBtn">
         <div class="range-filter-bar">
           <div class="range-filter-group">
             <div id="mainRangeFilterBar" class="segmented-mini" role="group" aria-label="סינון טווח חודשים">
@@ -290,7 +288,7 @@
           </div>
           <div class="row">
             <div id="mainInsightsSummary" class="row" style="gap: 6px;"></div>
-            <button id="toggleMainInsightsBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
+            <button id="toggleMainInsightsBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainInsightsBody">הסתר ▴</button>
           </div>
         </div>
         <div id="mainInsightsBody"></div>
@@ -304,7 +302,7 @@
           </div>
           <div class="row">
             <div id="mainLoansSummary" class="row" style="gap: 6px;"></div>
-            <button id="toggleMainLoansBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
+            <button id="toggleMainLoansBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainLoansBody">הסתר ▴</button>
           </div>
         </div>
         <div id="mainLoansBody" class="stack" style="gap: 12px;">
@@ -318,7 +316,7 @@
             </div>
             <div class="loan-field">
               <label for="mainLoanNewAmount" class="loan-field-label">סכום (₪)</label>
-              <input id="mainLoanNewAmount" type="text" inputmode="decimal" class="input num" placeholder="לדוגמה: 1500" title="ניתן להקליד גם חישוב (למשל 500*3)" />
+              <input id="mainLoanNewAmount" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="לדוגמה: 1500" title="ניתן להקליד גם חישוב (למשל 500*3)" />
             </div>
             <div class="loan-field loan-add-note">
               <label for="mainLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
@@ -399,7 +397,7 @@
     </section>
 
     <!-- AI GOAL SIMULATOR TAB -->
-    <section id="panel-simulator" class="stack hidden">
+    <section id="panel-simulator" class="stack hidden" role="tabpanel" aria-labelledby="tabSimBtn">
       <div class="hero-card ai-sim-hero">
         <div class="hero-shape-decor" aria-hidden="true">
           <svg viewBox="0 0 100 100" fill="currentColor"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>
@@ -468,7 +466,7 @@
         <div class="row">
           <div id="generalNotesSummary" class="row" style="gap: 6px;"></div>
           <button id="gnWhatIfToggleBtn" type="button" class="btn btn-outlined gn-whatif-toggle hidden" aria-pressed="false" title="הצג כמה כסף יישאר בסוף התקופה אם כל הפריטים האפשריים יקרו (תצוגה מקדימה בלבד)">🔮 מה אם הכל יקרה?</button>
-          <button id="toggleGeneralNotesBtn" type="button" class="btn btn-outlined">הסתר ▴</button>
+          <button id="toggleGeneralNotesBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="generalNotesBody">הסתר ▴</button>
         </div>
       </div>
 
@@ -481,8 +479,8 @@
             <option value="income">הכנסה אפשרית</option>
             <option value="expense">הוצאה אפשרית</option>
           </select>
-          <input id="gnNewText" type="text" class="input gn-add-text" placeholder="לדוגמה: החזר מס / בונוס / טיסה לחו״ל (עדיין לא ידוע מתי)..." />
-          <input id="gnNewAmount" type="text" inputmode="decimal" class="input num" placeholder="סכום ₪ / חישוב" title="אופציונלי — ניתן להקליד גם חישוב (למשל 650+630)" />
+          <input id="gnNewText" type="text" class="input gn-add-text" placeholder="לדוגמה: החזר מס / בונוס / טיסה לחו״ל (עדיין לא ידוע מתי)..." aria-label="תיאור הערה או פריט ללא תאריך" />
+          <input id="gnNewAmount" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="סכום ₪ / חישוב" title="אופציונלי — ניתן להקליד גם חישוב (למשל 650+630)" aria-label="סכום בשקלים" />
           <button id="gnAddBtn" type="button" class="btn btn-primary gn-add-btn">+ הוסף</button>
         </div>
 
@@ -506,17 +504,16 @@
 
     <!-- Mobile Floating Bottom Navigation Bar -->
     <nav class="mobile-nav" aria-label="ניווט מובייל">
-      <button id="mobileTabMain" type="button" class="mobile-nav-item active" aria-selected="true">
+      <button id="mobileTabMain" type="button" class="mobile-nav-item active" aria-current="page">
         <span class="mobile-nav-pill">
           <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 13h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zm0 8h6c.55 0 1-.45 1-1v-4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1zm10 0h6c.55 0 1-.45 1-1v-8c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zM13 4v4c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1z"/></svg></span>
         </span>
         <span>ראשי</span>
       </button>
 
-      <button id="mobileTabSim" type="button" class="mobile-nav-item" aria-selected="false">
+      <button id="mobileTabSim" type="button" class="mobile-nav-item">
         <span class="mobile-nav-pill">
           <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg></span>
-          <span id="mobileSimOutdatedDot" class="rail-dot-badge hidden"></span>
         </span>
         <span>סימולטור</span>
       </button>
@@ -548,7 +545,7 @@
   <div id="cloudModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
     <div class="card stack" style="width: 100%; max-width: 560px;">
       <div class="modal-header">
-        <strong id="cloudModalTitle">הגדרות, עיצוב, חשבון וגיבוי</strong>
+        <h2 id="cloudModalTitle" class="modal-title">הגדרות, עיצוב, חשבון וגיבוי</h2>
         <button id="closeCloudModalBtn" type="button" class="icon-btn icon-btn-tonal" aria-label="סגור">
           <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.3 5.71a.996.996 0 0 0-1.41 0L12 10.59 7.11 5.7A.996.996 0 1 0 5.7 7.11L10.59 12 5.7 16.89a.996.996 0 1 0 1.41 1.41L12 13.41l4.89 4.89a.996.996 0 1 0 1.41-1.41L13.41 12l4.89-4.89c.38-.38.38-1.02 0-1.4z"/></svg></span>
         </button>
@@ -612,7 +609,7 @@
           </div>
           <div class="loan-field">
             <label for="preset1Amount" class="loan-field-label">סכום מצב 1 (₪)</label>
-            <input id="preset1Amount" type="number" inputmode="numeric" step="50" min="0" class="input num" />
+            <input id="preset1Amount" type="number" inputmode="numeric" dir="ltr" step="50" min="0" class="input num" />
           </div>
           <div class="loan-field">
             <label for="preset2Label" class="loan-field-label">שם מצב 2</label>
@@ -620,7 +617,7 @@
           </div>
           <div class="loan-field">
             <label for="preset2Amount" class="loan-field-label">סכום מצב 2 (₪)</label>
-            <input id="preset2Amount" type="number" inputmode="numeric" step="50" min="0" class="input num" />
+            <input id="preset2Amount" type="number" inputmode="numeric" dir="ltr" step="50" min="0" class="input num" />
           </div>
         </div>
         <div class="row">
@@ -632,7 +629,7 @@
         <div class="modal-section-title">🛡️ כרית ביטחון והתראות יתרה</div>
         <div class="muted" style="font-size: 12px;">קבע יתרת מינימום רצויה בעו״ש — האתר יתריע אוטומטית אם חודש כלשהו יורד מתחת לסף הזה (או למינוס)</div>
         <div class="row">
-          <input id="safetyCushionSettingInput" type="number" inputmode="numeric" step="500" min="0" class="input num" style="flex: 1;" placeholder="לדוגמה: 3000 (0 = התראה במינוס בלבד)" aria-label="סכום כרית ביטחון בשקלים" />
+          <input id="safetyCushionSettingInput" type="number" inputmode="numeric" dir="ltr" step="500" min="0" class="input num" style="flex: 1;" placeholder="לדוגמה: 3000 (0 = התראה במינוס בלבד)" aria-label="סכום כרית ביטחון בשקלים" />
           <button id="saveSafetyCushionBtn" type="button" class="btn">שמור כרית</button>
         </div>
       </div>
@@ -641,18 +638,16 @@
         <div class="modal-section-title">💾 גיבוי וייבוא נתונים</div>
         <div class="row">
           <button id="downloadBackupBtn" type="button" class="btn">הורד גיבוי JSON</button>
-          <label class="btn" style="cursor: pointer;">
-            טען JSON
-            <input id="uploadJsonBackupInput" type="file" accept=".json" class="hidden" />
-          </label>
+          <button id="uploadJsonBackupBtn" type="button" class="btn">טען JSON</button>
+          <input id="uploadJsonBackupInput" type="file" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" />
         </div>
 
         <details class="legacy-import-details">
           <summary class="muted" style="cursor: pointer; font-weight: 600;">ייבוא חד-פעמי מ-Apps Script ישן (אופציונלי)</summary>
           <div class="stack" style="gap: 8px; margin-top: 8px;">
-            <input id="legacyScriptUrlInput" type="url" dir="ltr" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
+            <input id="legacyScriptUrlInput" type="url" dir="ltr" class="input" placeholder="https://script.google.com/macros/s/.../exec" aria-label="כתובת Apps Script לייבוא" />
             <div class="row">
-              <input id="legacyScriptPassInput" type="password" inputmode="numeric" class="input" style="flex: 1;" placeholder="קוד גישה ישן" />
+              <input id="legacyScriptPassInput" type="password" inputmode="numeric" class="input" style="flex: 1;" placeholder="קוד גישה ישן" aria-label="קוד גישה לייבוא" />
               <button id="importLegacyScriptBtn" type="button" class="btn btn-outlined">ייבא ל-Firebase</button>
             </div>
           </div>
@@ -666,7 +661,7 @@
     <div class="card stack mc-modal-card">
       <div class="modal-header">
         <div>
-          <strong id="monthCloseModalTitle">🏦 סגירת חודש והתאמה לבנק</strong>
+          <h2 id="monthCloseModalTitle" class="modal-title">🏦 סגירת חודש והתאמה לבנק</h2>
           <div class="muted" style="font-size: 0.76rem;">מחשב אוטומטית את היתרה הנקייה וכמה באמת הוצאת (דביט + אשראי יחד)</div>
         </div>
         <button id="closeMonthCloseModalBtn" type="button" class="icon-btn icon-btn-tonal" aria-label="סגור">
@@ -685,7 +680,7 @@
       <div class="stack" style="gap: 10px;">
         <div class="mc-timing-toggle" role="group" aria-label="מתי אתה בודק את היתרה">
           <button id="mcTimingEndBtn" type="button" class="mc-timing-btn" aria-pressed="true">
-            <strong>📅 לפני ה-10 <bdi dir="ltr" class="nowrap">(מומלץ 30–31)</bdi></strong>
+            <strong>📅 לפני ה-10 (מומלץ <bdi dir="ltr" class="nowrap">30–31</bdi>)</strong>
             <span>משכורת וחיוב ה-10 הבאים טרם קרו</span>
           </button>
           <button id="mcTimingAfterBtn" type="button" class="mc-timing-btn" aria-pressed="false">
@@ -697,12 +692,12 @@
         <div class="mc-fields-grid">
           <div class="mc-field">
             <label for="mcBankBalanceInput" class="loan-field-label">יתרה נוכחית בעו״ש (₪)</label>
-            <input id="mcBankBalanceInput" type="text" inputmode="decimal" class="input num" placeholder="לדוגמה: 14800" />
+            <input id="mcBankBalanceInput" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="לדוגמה: 14800" />
             <span class="mc-field-hint">ניתן להקליד גם חישוב (למשל 14800+200)</span>
           </div>
           <div class="mc-field">
             <label for="mcPendingCcInput" class="loan-field-label">אשראי פתוח ל-10 הבא (₪)</label>
-            <input id="mcPendingCcInput" type="text" inputmode="decimal" class="input num" placeholder="0" value="0" />
+            <input id="mcPendingCcInput" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="0" value="0" />
             <span id="mcPendingCcHint" class="mc-field-hint">רק עסקאות באשראי שבוצעו עד סוף החודש (10–31)</span>
           </div>
         </div>
@@ -713,14 +708,14 @@
               <input id="mcNextSalaryCheck" type="checkbox" />
               <span id="mcNextSalaryLabel">משכורת החודש הבא (ב-10) כבר נכנסה בעו״ש (−)</span>
             </label>
-            <input id="mcNextSalaryAmount" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="₪" disabled aria-label="סכום משכורת החודש הבא" />
+            <input id="mcNextSalaryAmount" type="text" inputmode="decimal" dir="ltr" class="input num mc-check-amt" placeholder="₪" disabled aria-label="סכום משכורת החודש הבא" />
           </div>
           <div class="mc-check-row">
             <label class="mc-check-label">
               <input id="mcNextMonthSpendCheck" type="checkbox" />
               <span id="mcNextMonthSpendLabel">הוצאות החודש הבא שכבר ירדו (אשראי 1–9 / דביט) (+)</span>
             </label>
-            <input id="mcNextMonthSpendAmount" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="למשל 800+200" disabled aria-label="הוצאות החודש הבא שכבר ירדו" />
+            <input id="mcNextMonthSpendAmount" type="text" inputmode="decimal" dir="ltr" class="input num mc-check-amt" placeholder="למשל 800+200" disabled aria-label="הוצאות החודש הבא שכבר ירדו" />
           </div>
           <div id="mcAfterCycleTip" class="mc-cycle-tip hidden">
             💡 חיוב האשראי ב-10 כולל גם עסקאות מ-1–9 של החודש הבא — סמן למעלה והזן אותן (+ דביט של החודש הבא) כדי שלא ייספרו כהוצאות החודש שנסגר.
@@ -730,14 +725,14 @@
               <input id="mcNextInvestCheck" type="checkbox" />
               <span id="mcNextInvestLabel">השקעת החודש הבא כבר ירדה מהעו״ש (+)</span>
             </label>
-            <input id="mcNextInvestAmount" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="₪" disabled aria-label="סכום השקעת החודש הבא" />
+            <input id="mcNextInvestAmount" type="text" inputmode="decimal" dir="ltr" class="input num mc-check-amt" placeholder="₪" disabled aria-label="סכום השקעת החודש הבא" />
           </div>
         </div>
 
         <div id="mcClearedCc10Row" class="mc-cc10-box">
           <div class="mc-cc10-head">
             <label for="mcClearedCc10Input" class="mc-cc10-label" id="mcClearedCc10Label">💳 חיוב האשראי שירד ב-10 החודש (אופציונלי)</label>
-            <input id="mcClearedCc10Input" type="text" inputmode="decimal" class="input num mc-check-amt" placeholder="אופציונלי" aria-label="חיוב האשראי שירד ב-10 החודש לצורך פירוק אשראי ודביט" />
+            <input id="mcClearedCc10Input" type="text" inputmode="decimal" dir="ltr" class="input num mc-check-amt" placeholder="אופציונלי" aria-label="חיוב האשראי שירד ב-10 החודש לצורך פירוק אשראי ודביט" />
           </div>
           <span id="mcClearedCc10Hint" class="mc-field-hint">לפירוק מדויק של אשראי (1–31) מול דביט/ביט בלבד — לא משנה את היתרה או סך ההוצאות</span>
         </div>
@@ -837,7 +832,7 @@
   <!-- CONFIRM DELETE MODAL -->
   <div id="confirmModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
     <div class="card stack" style="width: 100%; max-width: 390px;">
-      <strong id="confirmModalTitle" style="font-size: 16px;">אישור מחיקה</strong>
+      <h2 id="confirmModalTitle" class="modal-title" style="font-size: 16px;">אישור מחיקה</h2>
       <div id="confirmModalBody" class="muted" style="font-size: 13px;"></div>
       <div class="row" style="justify-content: flex-end;">
         <button id="confirmCancelBtn" type="button" class="btn btn-outlined">ביטול</button>
@@ -856,16 +851,16 @@
   </div>
 
   <!-- App Shell Scripts (served instantaneously from SW cache; Firebase SDKs load asynchronously in js/sync.js) -->
-  <script src="firebase-config.js" defer></script>
-  <script src="charts.js" defer></script>
-  <script src="js/core.js" defer></script>
-  <script src="js/gemini.js?v=24" defer></script>
-  <script src="js/sync.js" defer></script>
-  <script src="js/insights.js?v=23" defer></script>
-  <script src="js/month-close.js?v=24" defer></script>
-  <script src="js/loans.js" defer></script>
-  <script src="js/general-notes.js" defer></script>
-  <script src="js/simulator.js?v=23" defer></script>
-  <script src="app.js" defer></script>
+  <script src="firebase-config.js?v=25" defer></script>
+  <script src="charts.js?v=25" defer></script>
+  <script src="js/core.js?v=25" defer></script>
+  <script src="js/gemini.js?v=25" defer></script>
+  <script src="js/sync.js?v=25" defer></script>
+  <script src="js/insights.js?v=25" defer></script>
+  <script src="js/month-close.js?v=25" defer></script>
+  <script src="js/loans.js?v=25" defer></script>
+  <script src="js/general-notes.js?v=25" defer></script>
+  <script src="js/simulator.js?v=25" defer></script>
+  <script src="app.js?v=25" defer></script>
 </body>
 </html>

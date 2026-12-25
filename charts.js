@@ -5,12 +5,38 @@
   var isTooltipPinned = false;
 
   function fmt(n) {
-    return Math.round(Number(n) || 0).toLocaleString('he-IL') + '\u00A0₪';
+    var val = Math.round(Number(n) || 0);
+    if (val < 0) return '\u200E-' + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\u200E';
+    return val.toLocaleString('he-IL') + '\u00A0₪';
   }
 
   function fmtSigned(n) {
     var val = Math.round(Number(n) || 0);
     return '<bdi dir="ltr" class="num nowrap">' + (val >= 0 ? '+' : '-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪</bdi>';
+  }
+
+  function fmtAxisK(val, allowDec) {
+    var num = Number(val) || 0;
+    if (Math.abs(num) < 50) return '0';
+    var k = num / 1000;
+    var str = allowDec
+      ? k.toFixed(Math.abs(k % 1) < 0.05 ? 0 : 1).replace(/\.0$/, '')
+      : String(Math.round(k));
+    if (str === '-0' || str === '0') return '0';
+    return str + 'k';
+  }
+
+  function niceAxisBounds(minVal, maxVal, tickCount) {
+    var lo = Math.min(0, Number(minVal) || 0);
+    var hi = Math.max(5000, Number(maxVal) || 0);
+    var span = Math.max(1000, hi - lo);
+    var rawStep = span / Math.max(1, tickCount || 4);
+    var mag = Math.pow(10, Math.floor(Math.log(rawStep) / Math.LN10));
+    var norm = rawStep / mag;
+    var step = (norm <= 1 ? 1 : (norm <= 2 ? 2 : (norm <= 2.5 ? 2.5 : (norm <= 5 ? 5 : 10)))) * mag;
+    var niceHi = Math.ceil(hi / step) * step;
+    var niceLo = lo < 0 ? Math.floor(lo / step) * step : 0;
+    return { min: niceLo, max: niceHi, step: step };
   }
 
   function esc(str) {
@@ -77,6 +103,22 @@
     var svg = container.querySelector('svg');
     if (!svg) return;
 
+    if (container && container.dataset && container.dataset.scrollTipBound !== '1') {
+      container.dataset.scrollTipBound = '1';
+      container.addEventListener('scroll', hideTooltip, { passive: true });
+    }
+
+    function showForColElement(col, pin) {
+      var idx = Number(col.getAttribute('data-chart-idx'));
+      var html = tooltipHtmlByIdx[idx];
+      if (!html) return;
+      var box = col.getBoundingClientRect();
+      var x = box.left + box.width / 2;
+      var y = box.top + 30;
+      if (pin) isTooltipPinned = true;
+      showTooltip(html, x, y, col);
+    }
+
     svg.addEventListener('pointermove', function (e) {
       if (e.pointerType === 'touch' || isTooltipPinned) return;
       var col = e.target && e.target.closest ? e.target.closest('.chart-hit-col') : null;
@@ -94,6 +136,29 @@
       if (!isTooltipPinned) hideTooltip();
     });
 
+    svg.addEventListener('focusin', function (e) {
+      var col = e.target && e.target.closest ? e.target.closest('.chart-hit-col') : null;
+      if (!col) return;
+      showForColElement(col, false);
+    });
+
+    svg.addEventListener('focusout', function () {
+      if (!isTooltipPinned) hideTooltip();
+    });
+
+    svg.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      var col = e.target && e.target.closest ? e.target.closest('.chart-hit-col') : null;
+      if (!col) return;
+      e.preventDefault();
+      var tipEl = getTooltipEl();
+      if (isTooltipPinned && activeHitEl === col && tipEl && !tipEl.classList.contains('hidden')) {
+        hideTooltip();
+        return;
+      }
+      showForColElement(col, true);
+    });
+
     svg.addEventListener('click', function (e) {
       var col = e.target && e.target.closest ? e.target.closest('.chart-hit-col') : null;
       if (!col) {
@@ -104,7 +169,8 @@
       var idx = Number(col.getAttribute('data-chart-idx'));
       var html = tooltipHtmlByIdx[idx];
       if (!html) return;
-      if (isTooltipPinned && activeHitEl === col && !getTooltipEl().classList.contains('hidden')) {
+      var tipEl = getTooltipEl();
+      if (isTooltipPinned && activeHitEl === col && tipEl && !tipEl.classList.contains('hidden')) {
         hideTooltip();
         return;
       }
@@ -120,13 +186,13 @@
     });
   }
 
-  // Dismiss chart tooltip when clicking outside or scrolling
+  // Dismiss chart tooltip when clicking outside or scrolling (capture catches inner horizontal scroll containers)
   document.addEventListener('click', function (e) {
     if (!e.target || !e.target.closest || !e.target.closest('.chart-stage')) {
       hideTooltip();
     }
   });
-  window.addEventListener('scroll', hideTooltip, { passive: true });
+  window.addEventListener('scroll', hideTooltip, { passive: true, capture: true });
   window.addEventListener('resize', hideTooltip, { passive: true });
 
   function tooltipRow(label, valHtml, dotColor, valueColor) {
@@ -181,7 +247,7 @@
 
     var w = Math.max(620, rows.length * 78);
     var h = 282;
-    var pad = { t: 28, r: 20, b: 36, l: 54 };
+    var pad = { t: 28, r: 20, b: 36, l: 56 };
     var iw = w - pad.l - pad.r;
     var ih = h - pad.t - pad.b;
 
@@ -199,8 +265,9 @@
       minV = Math.min(minV, r.endBalance);
     });
 
-    maxV = Math.ceil(maxV / 4000) * 4000;
-    if (minV < 0) minV = Math.floor(minV / 4000) * 4000;
+    var bounds = niceAxisBounds(minV, maxV, 4);
+    minV = bounds.min;
+    maxV = bounds.max;
 
     var yScale = function (v) {
       return pad.t + ih - ((v - minV) / (maxV - minV || 1)) * ih;
@@ -213,7 +280,7 @@
       var val = minV + ((maxV - minV) * i) / 4;
       var y = yScale(val);
       svg += '<line x1="' + pad.l + '" y1="' + y + '" x2="' + (w - pad.r) + '" y2="' + y + '" stroke="var(--border)" stroke-dasharray="4 4"/>';
-      svg += '<text x="' + (pad.l - 10) + '" y="' + (y + 4) + '" text-anchor="end" fill="var(--muted)" font-size="11.5" font-weight="600">' + (val / 1000).toFixed(val % 1000 === 0 ? 0 : 1) + 'k</text>';
+      svg += '<text x="' + (pad.l - 10) + '" y="' + (y + 4) + '" text-anchor="end" direction="ltr" fill="var(--muted)" font-size="11.5" font-weight="600">' + fmtAxisK(val, true) + '</text>';
     }
 
     if (minV < 0) {
@@ -286,7 +353,7 @@
       }
 
       pts.push({ cx: cx, ly: yScale(r.endBalance), r: r });
-      svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" fill="' + (isCurrent ? 'var(--primary)' : 'var(--text)') + '" font-size="12" font-weight="' + (isCurrent ? '800' : '600') + '">' + esc(r.month) + (isCurrent ? ' ●' : '') + '</text>';
+      svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" direction="rtl" fill="' + (isCurrent ? 'var(--primary)' : 'var(--text)') + '" font-size="12" font-weight="' + (isCurrent ? '800' : '600') + '">' + esc(r.month) + (isCurrent ? ' ●' : '') + '</text>';
 
       var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
       var netWithInv = r.netWithInvest != null ? r.netWithInvest : (r.net + r.invest);
@@ -312,10 +379,10 @@
 
     if (safetyCushion > 0) {
       var cy = yScale(safetyCushion);
-      var lblX = Math.max(pad.l + 64, w - pad.r - 68);
+      var lblX = Math.max(pad.l + 68, w - pad.r - 72);
       var lblY = Math.max(pad.t + 11, cy - 6);
       svg += '<line x1="' + pad.l + '" y1="' + cy + '" x2="' + (w - pad.r) + '" y2="' + cy + '" stroke="var(--c-loan-out)" stroke-width="1.6" stroke-dasharray="6 4" stroke-opacity="0.85"/>';
-      svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" fill="var(--c-loan-out)" font-size="11" font-weight="700">🛡️ כרית ' + fmt(safetyCushion) + '</text>';
+      svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" direction="rtl" fill="var(--c-loan-out)" font-size="11" font-weight="700">🛡️ כרית ' + fmt(safetyCushion) + '</text>';
     }
 
     svg += '<polyline fill="none" stroke="var(--success)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" points="' +
@@ -324,84 +391,120 @@
     pts.forEach(function (p) {
       var ptStroke = p.r.endBalance < 0 ? 'var(--error)' : (safetyCushion > 0 && p.r.endBalance < safetyCushion ? 'var(--c-loan-out)' : 'var(--success)');
       svg += '<circle cx="' + p.cx + '" cy="' + p.ly + '" r="4.8" fill="var(--card)" stroke="' + ptStroke + '" stroke-width="2.6"/>';
-      svg += '<text x="' + p.cx + '" y="' + (p.ly - 11) + '" text-anchor="middle" fill="' + (p.r.endBalance < 0 ? 'var(--error)' : 'var(--text)') + '" font-size="11.5" font-weight="700">' +
-        (p.r.endBalance / 1000).toFixed(1).replace(/\.0$/, '') + 'k</text>';
+      svg += '<text x="' + p.cx + '" y="' + (p.ly - 11) + '" text-anchor="middle" direction="ltr" fill="' + (p.r.endBalance < 0 ? 'var(--error)' : 'var(--text)') + '" font-size="11.5" font-weight="700">' +
+        fmtAxisK(p.r.endBalance, true) + '</text>';
     });
 
-    // Interactive column hit targets on top
+    // Interactive keyboard-accessible column hit targets on top
     rows.forEach(function (r, idx) {
       var colX = pad.l + stepX * idx;
-      svg += '<rect class="chart-hit-col" data-chart-idx="' + idx + '" x="' + colX + '" y="' + pad.t + '" width="' + stepX + '" height="' + (h - pad.t - pad.b + 24) + '" rx="12"/>';
+      var ariaLbl = (r.month || ('חודש ' + (idx + 1))) + ': יתרה ' + fmt(r.endBalance) + ', הכנסות ' + fmt(r.income) + ', שוטפות ' + fmt(r.ongoing);
+      svg += '<rect class="chart-hit-col" tabindex="0" role="button" aria-label="' + esc(ariaLbl) + '" data-chart-idx="' + idx + '" x="' + colX + '" y="' + pad.t + '" width="' + stepX + '" height="' + (h - pad.t - pad.b + 24) + '" rx="12"/>';
     });
 
-    c.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:auto;min-width:560px;">' + svg + '</svg>';
+    c.innerHTML = '<svg direction="ltr" viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:auto;min-width:560px;direction:ltr;">' + svg + '</svg>';
     bindInteractiveColumns(c, tooltips);
   }
 
-  function renderSimCompareChart(mainRows, simRows) {
+  function renderSimCompareChart(mainRows, simRows, options) {
+    var opts = options || {};
+    var safetyCushion = Math.max(0, Number(opts.safetyCushion) || 0);
+    var targetIdx = typeof opts.targetIdx === 'number' ? opts.targetIdx : -1;
     var c = document.getElementById('simCompareChart');
     if (!c) return;
-    var count = Math.max(mainRows.length, simRows.length);
+    var mList = Array.isArray(mainRows) ? mainRows : [];
+    var sList = Array.isArray(simRows) ? simRows : [];
+    var count = Math.max(mList.length, sList.length);
     if (!count) {
       c.innerHTML = '<div class="muted">אין נתונים</div>';
       return;
     }
 
-    var cw = 480;
-    var ch = 220;
-    var pad = { t: 20, r: 18, b: 32, l: 52 };
-    var maxV = 5000;
+    var cw = Math.max(540, count * 68);
+    var ch = 236;
+    var pad = { t: 24, r: 22, b: 36, l: 56 };
+    var iw = cw - pad.l - pad.r;
+    var ih = ch - pad.t - pad.b;
+
+    var maxV = Math.max(5000, safetyCushion);
     var minV = 0;
-    mainRows.concat(simRows).forEach(function (r) {
+    mList.concat(sList).forEach(function (r) {
+      if (!r) return;
       maxV = Math.max(maxV, r.endBalance);
       minV = Math.min(minV, r.endBalance);
     });
-    maxV = Math.ceil(maxV / 2500) * 2500;
-    if (minV < 0) minV = Math.floor(minV / 2500) * 2500;
+    var bounds = niceAxisBounds(minV, maxV, 4);
+    minV = bounds.min;
+    maxV = bounds.max;
 
+    var innerLeft = pad.l + 24;
+    var innerRight = cw - pad.r - 24;
     var xScale = function (i) {
-      return pad.l + 14 + ((cw - pad.l - pad.r - 28) * i) / Math.max(1, count - 1);
+      if (count <= 1) return pad.l + iw / 2;
+      return innerLeft + ((innerRight - innerLeft) * i) / (count - 1);
     };
     var yScale = function (v) {
-      return pad.t + (ch - pad.t - pad.b) * (1 - (v - minV) / (maxV - minV || 1));
+      return pad.t + ih * (1 - (v - minV) / (maxV - minV || 1));
     };
 
     var svg = '';
-    for (var i = 0; i <= 3; i++) {
-      var v = minV + ((maxV - minV) * i) / 3;
+    for (var i = 0; i <= 4; i++) {
+      var v = minV + ((maxV - minV) * i) / 4;
       var y = yScale(v);
       svg += '<line x1="' + pad.l + '" y1="' + y + '" x2="' + (cw - pad.r) + '" y2="' + y + '" stroke="var(--border)" stroke-dasharray="3 3"/>';
-      svg += '<text x="' + (pad.l - 8) + '" y="' + (y + 4) + '" text-anchor="end" fill="var(--muted)" font-size="12">' + Math.round(v / 1000) + 'k</text>';
+      svg += '<text x="' + (pad.l - 10) + '" y="' + (y + 4) + '" text-anchor="end" direction="ltr" fill="var(--muted)" font-size="11.5" font-weight="600">' + fmtAxisK(v, true) + '</text>';
     }
 
-    if (mainRows.length) {
-      svg += '<polyline fill="none" stroke="var(--c4)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4" points="' +
-        mainRows.map(function (r, idx) { return xScale(idx) + ',' + yScale(r.endBalance); }).join(' ') + '"/>';
+    if (minV < 0) {
+      var zeroY = yScale(0);
+      svg += '<line x1="' + pad.l + '" y1="' + zeroY + '" x2="' + (cw - pad.r) + '" y2="' + zeroY + '" stroke="var(--error)" stroke-width="1.4" stroke-opacity="0.65"/>';
     }
-    if (simRows.length) {
-      svg += '<polyline fill="none" stroke="var(--primary)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' +
-        simRows.map(function (r, idx) { return xScale(idx) + ',' + yScale(r.endBalance); }).join(' ') + '"/>';
+
+    var step = count > 1 ? (innerRight - innerLeft) / (count - 1) : iw;
+
+    if (targetIdx >= 0 && targetIdx < count) {
+      var tCx = xScale(targetIdx);
+      var bandW = Math.min(54, Math.max(28, step * 0.78));
+      svg += '<rect x="' + (tCx - bandW / 2) + '" y="' + pad.t + '" width="' + bandW + '" height="' + ih + '" rx="12" fill="var(--md-primary-container)" fill-opacity="0.48"/>';
+      svg += '<text x="' + tCx + '" y="' + (pad.t - 6) + '" text-anchor="middle" direction="rtl" fill="var(--primary)" font-size="11" font-weight="700">🎯 חודש היעד</text>';
+    }
+
+    if (safetyCushion > 0) {
+      var cy = yScale(safetyCushion);
+      var lblX = Math.max(pad.l + 68, cw - pad.r - 72);
+      var lblY = Math.max(pad.t + 12, cy - 6);
+      svg += '<line x1="' + pad.l + '" y1="' + cy + '" x2="' + (cw - pad.r) + '" y2="' + cy + '" stroke="var(--c-loan-out)" stroke-width="1.5" stroke-dasharray="6 4" stroke-opacity="0.85"/>';
+      svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" direction="rtl" fill="var(--c-loan-out)" font-size="10.5" font-weight="700">🛡️ כרית ' + fmt(safetyCushion) + '</text>';
+    }
+
+    if (mList.length > 1) {
+      svg += '<polyline fill="none" stroke="var(--c4)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4" points="' +
+        mList.map(function (r, idx) { return xScale(idx) + ',' + yScale(r.endBalance); }).join(' ') + '"/>';
+    }
+    if (sList.length > 1) {
+      svg += '<polyline fill="none" stroke="var(--primary)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" points="' +
+        sList.map(function (r, idx) { return xScale(idx) + ',' + yScale(r.endBalance); }).join(' ') + '"/>';
     }
 
     var tooltips = [];
-    var step = count > 1 ? (cw - pad.l - pad.r - 28) / (count - 1) : (cw - pad.l - pad.r);
-
     for (var idx = 0; idx < count; idx++) {
-      var mRow = mainRows[idx];
-      var sRow = simRows[idx];
+      var mRow = mList[idx];
+      var sRow = sList[idx];
       var label = (sRow && sRow.month) || (mRow && mRow.month) || ('חודש ' + (idx + 1));
       var cx = xScale(idx);
+      var isTarget = idx === targetIdx;
       if (mRow) {
-        svg += '<circle cx="' + cx + '" cy="' + yScale(mRow.endBalance) + '" r="3.2" fill="var(--c4)"/>';
+        svg += '<circle cx="' + cx + '" cy="' + yScale(mRow.endBalance) + '" r="3.4" fill="var(--c4)"/>';
       }
       if (sRow) {
-        svg += '<circle cx="' + cx + '" cy="' + yScale(sRow.endBalance) + '" r="4.2" fill="var(--card)" stroke="var(--primary)" stroke-width="2.5"/>';
+        var sStroke = sRow.endBalance < 0 ? 'var(--error)' : 'var(--primary)';
+        svg += '<circle cx="' + cx + '" cy="' + yScale(sRow.endBalance) + '" r="' + (isTarget ? '5.2' : '4.4') + '" fill="var(--card)" stroke="' + sStroke + '" stroke-width="2.6"/>';
       }
-      svg += '<text x="' + cx + '" y="' + (ch - 10) + '" text-anchor="middle" fill="var(--muted)" font-size="11">' + esc(label) + '</text>';
+      svg += '<text x="' + cx + '" y="' + (ch - 10) + '" text-anchor="middle" direction="rtl" fill="' + (isTarget ? 'var(--primary)' : 'var(--muted)') + '" font-size="11.5" font-weight="' + (isTarget ? '800' : '600') + '">' + esc(label) + '</text>';
 
-      var tip = '<div class="chart-tooltip-title">' + esc(label) + '</div>';
-      if (mRow) tip += tooltipRow('דף ראשי', fmt(mRow.endBalance), 'var(--c4)');
-      if (sRow) tip += tooltipRow('סימולטור', fmt(sRow.endBalance), 'var(--primary)');
+      var tip = '<div class="chart-tooltip-title">' + esc(label) + (isTarget ? ' · 🎯 חודש היעד' : '') + '</div>';
+      if (mRow) tip += tooltipRow('תוכנית נוכחית', fmt(mRow.endBalance), 'var(--c4)');
+      if (sRow) tip += tooltipRow('מסלול החיסכון', fmt(sRow.endBalance), 'var(--primary)', sRow.endBalance < 0 ? 'var(--error)' : null);
       if (mRow && sRow) {
         var diff = sRow.endBalance - mRow.endBalance;
         tip += '<div style="border-top:1px solid var(--border);margin:5px 0;"></div>' +
@@ -409,77 +512,18 @@
       }
       tooltips.push(tip);
 
-      var hitW = Math.max(24, step);
-      svg += '<rect class="chart-hit-col" data-chart-idx="' + idx + '" x="' + (cx - hitW / 2) + '" y="' + pad.t + '" width="' + hitW + '" height="' + (ch - pad.t - pad.b + 22) + '" rx="8"/>';
+      var hitW = count > 1 ? Math.max(26, step) : Math.min(120, iw);
+      var ariaSim = label + (mRow ? (', תוכנית נוכחית ' + fmt(mRow.endBalance)) : '') + (sRow ? (', מסלול החיסכון ' + fmt(sRow.endBalance)) : '');
+      svg += '<rect class="chart-hit-col" tabindex="0" role="button" aria-label="' + esc(ariaSim) + '" data-chart-idx="' + idx + '" x="' + (cx - hitW / 2) + '" y="' + pad.t + '" width="' + hitW + '" height="' + (ih + 24) + '" rx="8"/>';
     }
 
-    c.innerHTML = '<svg viewBox="0 0 ' + cw + ' ' + ch + '" style="width:100%;height:auto;">' + svg + '</svg>';
-    bindInteractiveColumns(c, tooltips);
-  }
-
-  function renderSimPortfolioChart(points, years, finalVal) {
-    var sub = document.getElementById('simPortfolioSubtitle');
-    if (sub) sub.textContent = 'תחזית ל-' + years + ' שנים: ' + fmt(finalVal) + ' (רחף או לחץ על נקודה)';
-    var c = document.getElementById('simPortfolioChart');
-    if (!c) return;
-    if (!points || !points.length) {
-      c.innerHTML = '';
-      return;
-    }
-
-    var cw = 480;
-    var ch = 220;
-    var pad = { t: 20, r: 18, b: 32, l: 56 };
-    var maxP = 10000;
-    points.forEach(function (p) { maxP = Math.max(maxP, p.val); });
-    maxP = Math.ceil(maxP / 5000) * 5000;
-
-    var xs = pad.l + 14;
-    var xe = cw - pad.r - 10;
-    var xScale = function (i) { return xs + ((xe - xs) * i) / Math.max(1, points.length - 1); };
-    var yScale = function (v) { return pad.t + (ch - pad.t - pad.b) * (1 - v / (maxP || 1)); };
-
-    var svg = '';
-    for (var i = 0; i <= 3; i++) {
-      var v = (maxP * i) / 3;
-      var y = yScale(v);
-      svg += '<line x1="' + pad.l + '" y1="' + y + '" x2="' + (cw - pad.r) + '" y2="' + y + '" stroke="var(--border)" stroke-dasharray="3 3"/>';
-      svg += '<text x="' + (pad.l - 8) + '" y="' + (y + 4) + '" text-anchor="end" fill="var(--muted)" font-size="12">' + Math.round(v / 1000) + 'k</text>';
-    }
-
-    svg += '<polyline fill="none" stroke="var(--c2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3" points="' +
-      points.map(function (p, i) { return xScale(i) + ',' + yScale(p.prin); }).join(' ') + '"/>';
-    svg += '<polyline fill="none" stroke="var(--success)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' +
-      points.map(function (p, i) { return xScale(i) + ',' + yScale(p.val); }).join(' ') + '"/>';
-
-    var tooltips = [];
-    var step = points.length > 1 ? (xe - xs) / (points.length - 1) : (xe - xs);
-
-    points.forEach(function (p, i) {
-      var cx = xScale(i);
-      svg += '<circle cx="' + cx + '" cy="' + yScale(p.val) + '" r="4.2" fill="var(--success)"/>';
-      svg += '<text x="' + cx + '" y="' + (ch - 10) + '" text-anchor="middle" fill="var(--muted)" font-size="11">' + esc(p.lbl) + '</text>';
-
-      var profit = p.val - p.prin;
-      var tip = '<div class="chart-tooltip-title">' + esc(p.lbl) + '</div>' +
-        tooltipRow('קרן שהופקדה', fmt(p.prin), 'var(--c2)') +
-        tooltipRow('רווח ריבית דריבית', fmtSigned(profit), null, profit >= 0 ? 'var(--net-pos)' : 'var(--net-neg)') +
-        '<div style="border-top:1px solid var(--border);margin:5px 0;"></div>' +
-        tooltipRow('שווי תיק כולל', fmt(p.val), 'var(--success)');
-      tooltips.push(tip);
-
-      var hitW = Math.max(24, step);
-      svg += '<rect class="chart-hit-col" data-chart-idx="' + i + '" x="' + (cx - hitW / 2) + '" y="' + pad.t + '" width="' + hitW + '" height="' + (ch - pad.t - pad.b + 22) + '" rx="8"/>';
-    });
-
-    c.innerHTML = '<svg viewBox="0 0 ' + cw + ' ' + ch + '" style="width:100%;height:auto;">' + svg + '</svg>';
+    c.innerHTML = '<svg direction="ltr" viewBox="0 0 ' + cw + ' ' + ch + '" style="width:100%;height:auto;min-width:' + Math.min(cw, 540) + 'px;direction:ltr;">' + svg + '</svg>';
     bindInteractiveColumns(c, tooltips);
   }
 
   window.BudgetCharts = {
     renderMainChart: renderMainChart,
     renderSimCompareChart: renderSimCompareChart,
-    renderSimPortfolioChart: renderSimPortfolioChart,
     hideTooltip: hideTooltip
   };
 })();
