@@ -89,6 +89,7 @@
     if (showCompactEmpty) {
       body.classList.add('hidden');
       toggleBtn.classList.add('hidden');
+      summaryEl.classList.add('hidden');
       summaryEl.innerHTML = '';
       listEl.innerHTML = '';
       return;
@@ -97,7 +98,8 @@
     toggleBtn.classList.remove('hidden');
     var collapsed = hasLoans ? ctx.isCollapsed() : false;
     body.classList.toggle('hidden', collapsed);
-    toggleBtn.textContent = !hasLoans ? 'סגור' : (collapsed ? 'הצג ▾' : 'הסתר ▴');
+    var chevIcon = A.ICONS ? '<span class="icon icon-xs">' + (collapsed ? A.ICONS.chevronDown : A.ICONS.chevronUp) + '</span>' : '';
+    toggleBtn.innerHTML = !hasLoans ? 'סגור' : ('<span>' + (collapsed ? 'הצג' : 'הסתר') + '</span>' + chevIcon);
     toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
 
     var openLent = 0, openBorrowed = 0, openCount = 0, repaidCount = 0;
@@ -112,22 +114,23 @@
         else openLent += amt;
       }
     });
-    var pills = [];
-    if (hasLoans) {
+
+    // Header summary tags: shown ONLY when collapsed
+    summaryEl.classList.toggle('hidden', !collapsed);
+    if (collapsed) {
+      var pills = [];
       if (openLent > 0) {
         pills.push('<span class="note-tag num" style="color:var(--c-loan-in);">ממתין להחזר אליי: ' + A.fmt(openLent) + '</span>');
       }
       if (openBorrowed > 0) {
         pills.push('<span class="note-tag num" style="color:var(--c-loan-out);">נותר לי להחזיר: ' + A.fmt(openBorrowed) + '</span>');
       }
-      if (openCount === 0 && repaidCount > 0) {
-        pills.push('<span class="note-tag" style="color:var(--net-pos);">הכל הוחזר (' + repaidCount + ')</span>');
-      } else if (openCount > 0 || repaidCount > 0) {
-        if (openCount > 0) pills.push('<span class="note-tag">' + openCount + ' פתוחות</span>');
-        if (repaidCount > 0) pills.push('<span class="note-tag">' + repaidCount + ' הוחזרו</span>');
-      }
+      if (openCount > 0) pills.push('<span class="note-tag">' + openCount + ' פתוחות</span>');
+      else if (repaidCount > 0) pills.push('<span class="note-tag">' + repaidCount + ' הוחזרו</span>');
+      summaryEl.innerHTML = pills.join('');
+    } else {
+      summaryEl.innerHTML = '';
     }
-    summaryEl.innerHTML = pills.join('');
 
     var rowMap = {};
     var unlockedRows = [];
@@ -158,7 +161,7 @@
 
     var lockIconHtml = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.lock + '</span>' : '';
 
-    listEl.innerHTML = ctx.loans.map(function (loan, idx) {
+    function renderLoanCard(loan, idx) {
       var isBorrowed = loan.direction === 'borrowed';
       var isRepaid = !!loan.repaid;
       var instCount = Math.min(24, Math.max(1, Math.round(Number(loan.installments) || 1)));
@@ -184,9 +187,9 @@
         var firstM = sched.parts[0].month;
         var lastM = sched.parts[sched.parts.length - 1].month;
         var perMonthApprox = Math.round((Number(loan.amount) || 0) / instCount);
-        var rangeTxt = sched.parts.length > 1 ? (firstM + ' ← ' + lastM) : firstM;
-        metaPills.push('<span class="loan-schedule-pill num">' + instCount + ' תשלומים (~' + A.fmt(perMonthApprox) + '/ח׳)</span>');
-        metaPills.push('<span class="loan-schedule-pill">' + A.esc(rangeTxt) + '</span>');
+        var rangeTxt = sched.parts.length > 1 ? (firstM + ' עד ' + lastM) : firstM;
+        metaPills.push('<span class="muted num">' + instCount + ' תשלומים (~' + A.fmt(perMonthApprox) + '/ח׳)</span>');
+        metaPills.push('<span class="muted">' + A.esc(rangeTxt) + '</span>');
         if (sched.scheduledCount < sched.totalCount) {
           var missing = sched.totalCount - sched.scheduledCount;
           var addMoreTxt = missing === 1 ? 'הוסף עוד חודש אחד בטבלה' : ('הוסף עוד ' + missing + ' חודשים בטבלה');
@@ -207,7 +210,7 @@
           '<button type="button" class="btn btn-outlined loan-repaid-btn' + (isRepaid ? ' is-repaid' : '') + '" data-loan-toggle-repaid="' + idx + '" aria-pressed="' + (isRepaid ? 'true' : 'false') + '" title="' + (isRepaid ? 'לחץ להחזרה לסטטוס פתוח' : 'סמן כהלוואה שהוחזרה (שומר על היסטוריית התזרים בטבלה)') + '">' + repaidText + '</button>' +
           (anyLocked
             ? '<span class="note-tag loan-item-end" title="' + A.esc(giveLocked && !retLocked ? 'חודש המתן/קבלה נעול — עדיין ניתן לעדכן תיאור, חודש החזר, תשלומים וסטטוס' : 'אחד החודשים המקושרים נעול') + '">' + lockIconHtml + (allLocked ? 'נעול' : 'חלקי') + '</span>'
-            : '<button type="button" class="btn btn-outlined loan-item-end" style="padding:6px 10px;" data-loan-del="' + idx + '" aria-label="מחק הלוואה" title="מחק הלוואה">✕</button>') +
+            : '<button type="button" class="btn btn-outlined loan-del-btn loan-item-end" data-loan-del="' + idx + '" aria-label="מחק הלוואה" title="מחק הלוואה">✕</button>') +
         '</div>' +
         '<div class="loan-card-schedule">' +
           '<div class="loan-field loan-sched-give">' +
@@ -231,7 +234,28 @@
         '</div>' +
         (metaPills.length ? '<div class="loan-card-meta">' + metaPills.join('') + '</div>' : '') +
       '</div>';
-    }).join('');
+    }
+
+    var openEntries = [];
+    var repaidEntries = [];
+    ctx.loans.forEach(function (loan, idx) {
+      if (loan.repaid) repaidEntries.push({ loan: loan, idx: idx });
+      else openEntries.push({ loan: loan, idx: idx });
+    });
+
+    var outHtml = openEntries.map(function (e) { return renderLoanCard(e.loan, e.idx); }).join('');
+    if (repaidEntries.length > 0) {
+      outHtml += '<div class="list-toggle-bar">' +
+        (!openEntries.length ? '<span class="muted">אין הלוואות פתוחות</span>' : '') +
+        '<button type="button" class="btn btn-outlined" data-toggle-repaid-loans="1">' +
+          (S.showRepaidLoans ? ('הסתר הלוואות שהוחזרו (' + repaidEntries.length + ')') : ('הצג הלוואות שהוחזרו (' + repaidEntries.length + ')')) +
+        '</button>' +
+      '</div>';
+      if (S.showRepaidLoans) {
+        outHtml += repaidEntries.map(function (e) { return renderLoanCard(e.loan, e.idx); }).join('');
+      }
+    }
+    listEl.innerHTML = outHtml;
   }
 
   function addLoanFromForm() {
@@ -257,7 +281,7 @@
     }
     if (!returnMonthId) {
       retEl.focus();
-      A.showToast('אין חודש פתוח להחזר — בטל נעילה של חודש או הוסף חודש חדש בטבלה');
+      A.showToast('אין חודש פתוח להחזר — בטל נעילה של חודש או הוסף חודש בטבלה');
       return;
     }
 
@@ -327,17 +351,30 @@
       });
     }
 
-    toggleBtn.addEventListener('click', function () {
+    function toggleLoansCard() {
       var c = getLoanCtx();
       if (!c.loans.length) {
-        S.loansFormOpen = false;
+        S.loansFormOpen = !S.loansFormOpen;
         renderLoansSection();
         return;
       }
       c.setCollapsed(!c.isCollapsed());
       renderLoansSection();
       if (A.persistState) A.persistState();
+    }
+
+    toggleBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleLoansCard();
     });
+
+    var loansHeader = document.querySelector('#mainLoansCard [data-collapse-card="loans"]');
+    if (loansHeader) {
+      loansHeader.addEventListener('click', function (e) {
+        if (e.target && e.target.closest && e.target.closest('button, a, input, select')) return;
+        toggleLoansCard();
+      });
+    }
 
     if (dirEl) {
       dirEl.addEventListener('change', function () {
@@ -443,6 +480,13 @@
     });
 
     listEl.addEventListener('click', function (e) {
+      var toggleRepaid = e.target.closest ? e.target.closest('[data-toggle-repaid-loans]') : null;
+      if (toggleRepaid) {
+        S.showRepaidLoans = !S.showRepaidLoans;
+        renderLoansSection();
+        return;
+      }
+
       var repaidBtn = e.target.closest ? e.target.closest('[data-loan-toggle-repaid]') : null;
       if (repaidBtn) {
         var cRep = getLoanCtx();
