@@ -1310,6 +1310,24 @@ input[type="range"]::-moz-range-thumb {
   animation: expressiveEnter 420ms var(--md-motion-spatial) both;
 }
 
+.hero-shape-decor {
+  position: absolute;
+  top: -42px;
+  left: -38px;
+  width: 200px;
+  height: 200px;
+  color: var(--md-hero-accent);
+  opacity: 0.68;
+  pointer-events: none;
+  animation: gentleSpin 44s linear infinite;
+}
+
+.hero-shape-decor svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 .summary-hero-compact {
   padding: 18px 20px;
   gap: 12px;
@@ -1324,6 +1342,8 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .summary-hero-top {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -1429,15 +1449,32 @@ button.hero-pill:hover {
   border-radius: 0;
   background: color-mix(in srgb, var(--md-on-primary-container) 12%, transparent);
   display: flex;
-  gap: 2px;
+  gap: 0;
   overflow: hidden;
+}
+
+.tier-bar.is-empty {
+  background: color-mix(in srgb, var(--md-outline-variant) 40%, transparent);
 }
 
 .tier-segment {
   height: 100%;
   border-radius: 0;
   min-width: 4px;
-  transition: width 400ms var(--md-motion-effects);
+  transition: width 500ms var(--md-motion-spatial),
+    margin-inline-start 260ms var(--md-motion-effects),
+    opacity 220ms ease;
+}
+
+.tier-segment.has-gap {
+  margin-inline-start: 2px;
+}
+
+.tier-segment.is-zero {
+  min-width: 0;
+  margin-inline-start: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .tier-legend {
@@ -3893,6 +3930,11 @@ button.gap-pill:hover {
   to { opacity: 1; }
 }
 
+@keyframes gentleSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 section:not(.hidden) {
   animation: fadeIn 180ms ease both;
 }
@@ -3900,7 +3942,17 @@ section:not(.hidden) {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .hero-shape-decor {
+    animation: none !important;
+  }
+
+  .tier-segment {
+    transition: none !important;
   }
 }
 
@@ -4874,6 +4926,7 @@ section:not(.hidden) {
   .table-card { padding: 0; }
   .table-card-header { padding: 14px 16px; flex-direction: column; align-items: stretch; }
   .hero-card { padding: 16px 16px; border-radius: 24px; }
+  .hero-shape-decor { width: 150px; height: 150px; top: -32px; left: -32px; }
 
   /* Floating Expressive Mobile Bottom Navigation Bar (Exact TomerSalary style) */
   .mobile-nav {
