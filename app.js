@@ -216,7 +216,62 @@
     container.innerHTML = banners.join('');
   }
 
-  function renderMainSummaryVisuals(fullData, viewData, currentMonthViewIdx, currentMonthFullIdx, safetyCushion) {
+  var TIER_SEGMENT_DEFS = [
+    { key: 'invest', label: 'השקעה', color: 'var(--c2)', getVal: function (d) { return Math.max(0, d.totalInvest); } },
+    { key: 'ongoing', label: 'שוטפות', color: 'var(--c4)', getVal: function (d) { return Math.max(0, d.totalOngoing); } },
+    { key: 'special', label: 'מיוחדות', color: 'var(--c3)', getVal: function (d) { return Math.max(0, d.totalSpecial); } },
+    { key: 'loans', label: 'הלוואות', color: 'var(--c-loan-out)', getVal: function (d) { return Math.max(0, d.totalLoanGiven); } },
+    { key: 'surplus', label: 'עודף בעו״ש', color: 'var(--md-primary)', getVal: function (d) { return Math.max(0, d.netGrowth); } }
+  ];
+
+  function setHtmlIfChanged(el, html) {
+    if (!el) return;
+    if (el._lastHtml !== html) {
+      el._lastHtml = html;
+      el.innerHTML = html;
+    }
+  }
+
+  function ensureMainSummaryShell(kpisEl) {
+    if (kpisEl.querySelector('[data-main-hero-card]')) return;
+    var softBurst = A.M3_SHAPES ? A.M3_SHAPES.softBurst : '';
+    var initSegsHtml = TIER_SEGMENT_DEFS.map(function (def) {
+      return '<div class="tier-segment is-zero" data-tier-key="' + def.key + '" style="width:0%;background:' + def.color + '"></div>';
+    }).join('');
+
+    kpisEl.innerHTML =
+      '<div class="hero-card summary-hero-compact" data-main-hero-card>' +
+        '<div class="hero-shape-decor" aria-hidden="true">' + softBurst + '</div>' +
+        '<div class="summary-hero-top">' +
+          '<div class="hero-main-block">' +
+            '<h2 class="summary-hero-label">יתרה בסוף התקופה</h2>' +
+            '<div class="summary-hero-amount-row">' +
+              '<div class="hero-amount tabular" data-hero-end-balance></div>' +
+              '<div class="hero-subline tabular" data-hero-subline></div>' +
+            '</div>' +
+            '<div data-hero-inline-editor></div>' +
+          '</div>' +
+          '<div class="summary-hero-pills" data-hero-pills></div>' +
+        '</div>' +
+        '<div class="tier-bar-wrap">' +
+          '<div class="tier-bar" role="img" aria-label="התפלגות הכסף בחשבון" data-hero-tier-bar>' + initSegsHtml + '</div>' +
+          '<div class="tier-legend tabular" data-hero-tier-legend></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="highlight-card summary-highlight-compact" data-main-highlight-card>' +
+        '<div class="highlight-card-info">' +
+          '<span class="highlight-card-label">תזרים נטו + השקעות</span>' +
+          '<span class="highlight-card-value tabular" data-highlight-net-invest></span>' +
+          '<div class="highlight-card-meta" data-highlight-meta></div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function syncMainSummaryDom(fullData, viewData, safetyCushion, allowEditorSync) {
+    var kpisEl = document.getElementById('mainKpis');
+    if (!kpisEl) return;
+    ensureMainSummaryShell(kpisEl);
+
     var count = Math.max(1, viewData.rows.length);
     var invPct = viewData.totalIncome > 0 ? Math.round((viewData.totalInvest / viewData.totalIncome) * 100) : 0;
     var totalNet = viewData.totalNet != null ? viewData.totalNet : (viewData.totalIncome + viewData.totalLoanReturn - viewData.totalOutflows);
@@ -244,87 +299,99 @@
       }
     }
 
-    var heroInlineEditor = '';
-    if (S.isEditingSafetyCushion) {
-      heroInlineEditor = '<div class="start-bal-inline">' +
-        '<input id="mainSafetyCushionInput" type="number" inputmode="numeric" dir="ltr" step="500" min="0" class="input num" value="' + cushion + '" placeholder="כרית ביטחון ₪" aria-label="כרית ביטחון בשקלים" />' +
-        '<button type="button" class="btn btn-outlined" data-save-safety-cushion title="שמור">שמור</button>' +
-        '<button type="button" class="btn btn-outlined" data-cancel-safety-cushion title="ביטול">✕</button>' +
-      '</div>';
+    var heroBalEl = kpisEl.querySelector('[data-hero-end-balance]');
+    if (heroBalEl) {
+      heroBalEl.textContent = viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance);
+      heroBalEl.classList.toggle('is-danger', viewData.endBalance < 0);
     }
 
-    // Stacked Proportion Bar segments inside Compact Summary Strip
+    var sublineHtml =
+      '<span>' + growthLbl + ' <strong>' + A.fmtSigned(viewData.netGrowth) + '</strong></span>' +
+      '<span>הכנסות: ' + A.fmt(viewData.totalIncome) + '</span>' +
+      '<span>השקעות: ' + A.fmt(viewData.totalInvest) + ' (' + invPct + '%)</span>' +
+      '<span>' + monthCountChip + '</span>';
+    setHtmlIfChanged(kpisEl.querySelector('[data-hero-subline]'), sublineHtml);
+
+    var pillsHtml =
+      '<button type="button" class="hero-pill num" data-edit-safety-cushion title="לחץ להגדרת סף כרית ביטחון להתראות">' +
+        shieldIcon + '<span>' + cushionLabel + '</span>' + editIcon +
+      '</button>' +
+      whatIfPillHtml;
+    setHtmlIfChanged(kpisEl.querySelector('[data-hero-pills]'), pillsHtml);
+
+    if (allowEditorSync) {
+      var editorWrap = kpisEl.querySelector('[data-hero-inline-editor]');
+      if (editorWrap) {
+        if (S.isEditingSafetyCushion) {
+          var existingInp = document.getElementById('mainSafetyCushionInput');
+          if (!existingInp) {
+            editorWrap.innerHTML =
+              '<div class="start-bal-inline">' +
+                '<input id="mainSafetyCushionInput" type="number" inputmode="numeric" dir="ltr" step="500" min="0" class="input num" value="' + cushion + '" placeholder="כרית ביטחון ₪" aria-label="כרית ביטחון בשקלים" />' +
+                '<button type="button" class="btn btn-outlined" data-save-safety-cushion title="שמור">שמור</button>' +
+                '<button type="button" class="btn btn-outlined" data-cancel-safety-cushion title="ביטול">✕</button>' +
+              '</div>';
+            var cInp = document.getElementById('mainSafetyCushionInput');
+            if (cInp) { cInp.focus(); cInp.select(); }
+          }
+        } else if (editorWrap.innerHTML !== '') {
+          editorWrap.innerHTML = '';
+        }
+      }
+    }
+
+    // Update Stacked Proportion Bar segments in-place so CSS width transitions animate smoothly
     var barDenom = Math.max(1, viewData.totalOutflows + Math.max(0, viewData.netGrowth));
-    var tierSegs = [
-      { label: 'השקעה', val: Math.max(0, viewData.totalInvest), color: 'var(--c2)' },
-      { label: 'שוטפות', val: Math.max(0, viewData.totalOngoing), color: 'var(--c4)' },
-      { label: 'מיוחדות', val: Math.max(0, viewData.totalSpecial), color: 'var(--c3)' },
-      { label: 'הלוואות', val: Math.max(0, viewData.totalLoanGiven), color: 'var(--c-loan-out)' },
-      { label: 'עודף בעו״ש', val: Math.max(0, viewData.netGrowth), color: 'var(--md-primary)' }
-    ].filter(function (seg) { return seg.val > 0; });
+    var tierBarEl = kpisEl.querySelector('[data-hero-tier-bar]');
+    var activeCount = 0;
+    var legendParts = [];
 
-    var tierBarHtml = tierSegs.length
-      ? tierSegs.map(function (seg) {
-          var wPct = ((seg.val / barDenom) * 100).toFixed(2);
-          return '<div class="tier-segment" style="width:' + wPct + '%;background:' + seg.color + '" title="' + seg.label + ': ' + A.fmt(seg.val) + ' (' + Math.round((seg.val / barDenom) * 100) + '%)"></div>';
-        }).join('')
-      : '<div class="tier-segment" style="width:100%;background:var(--md-outline-variant);opacity:0.4"></div>';
+    TIER_SEGMENT_DEFS.forEach(function (def) {
+      var val = def.getVal(viewData);
+      var isActive = val > 0;
+      var wPct = isActive ? ((val / barDenom) * 100).toFixed(2) : '0';
+      var roundedPct = isActive ? Math.round((val / barDenom) * 100) : 0;
+      var segEl = tierBarEl ? tierBarEl.querySelector('[data-tier-key="' + def.key + '"]') : null;
+      if (segEl) {
+        segEl.style.width = wPct + '%';
+        segEl.classList.toggle('is-zero', !isActive);
+        segEl.classList.toggle('has-gap', isActive && activeCount > 0);
+        if (isActive) {
+          segEl.title = def.label + ': ' + A.fmt(val) + ' (' + roundedPct + '%)';
+        } else {
+          segEl.removeAttribute('title');
+        }
+      }
+      if (isActive) {
+        activeCount++;
+        legendParts.push(
+          '<span class="legend-item">' +
+            '<span class="legend-swatch" style="background:' + def.color + '"></span>' +
+            '<span>' + def.label + ' (' + roundedPct + '%)</span>' +
+          '</span>'
+        );
+      }
+    });
 
-    var tierLegendHtml = tierSegs.map(function (seg) {
-      var pct = Math.round((seg.val / barDenom) * 100);
-      return '<span class="legend-item">' +
-        '<span class="legend-swatch" style="background:' + seg.color + '"></span>' +
-        '<span>' + seg.label + ' (' + pct + '%)</span>' +
-      '</span>';
-    }).join('');
-
-    var heroCardHtml =
-      '<div class="hero-card summary-hero-compact">' +
-        '<div class="summary-hero-top">' +
-          '<div class="hero-main-block">' +
-            '<h2 class="summary-hero-label">יתרה בסוף התקופה</h2>' +
-            '<div class="summary-hero-amount-row">' +
-              '<div class="hero-amount tabular' + (viewData.endBalance < 0 ? ' is-danger' : '') + '" data-hero-end-balance>' + (viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance)) + '</div>' +
-              '<div class="hero-subline tabular">' +
-                '<span>' + growthLbl + ' <strong>' + A.fmtSigned(viewData.netGrowth) + '</strong></span>' +
-                '<span>הכנסות: ' + A.fmt(viewData.totalIncome) + '</span>' +
-                '<span>השקעות: ' + A.fmt(viewData.totalInvest) + ' (' + invPct + '%)</span>' +
-                '<span>' + monthCountChip + '</span>' +
-              '</div>' +
-            '</div>' +
-            heroInlineEditor +
-          '</div>' +
-          '<div class="summary-hero-pills">' +
-            '<button type="button" class="hero-pill num" data-edit-safety-cushion title="לחץ להגדרת סף כרית ביטחון להתראות">' +
-              shieldIcon + '<span>' + cushionLabel + '</span>' + editIcon +
-            '</button>' +
-            whatIfPillHtml +
-          '</div>' +
-        '</div>' +
-        '<div class="tier-bar-wrap">' +
-          '<div class="tier-bar" role="img" aria-label="התפלגות הכסף בחשבון">' + tierBarHtml + '</div>' +
-          '<div class="tier-legend tabular">' + tierLegendHtml + '</div>' +
-        '</div>' +
-      '</div>';
-
-    var sideHighlightHtml =
-      '<div class="highlight-card summary-highlight-compact">' +
-        '<div class="highlight-card-info">' +
-          '<span class="highlight-card-label">תזרים נטו + השקעות</span>' +
-          '<span class="highlight-card-value tabular" style="color:' + (totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)') + '">' + A.fmtSignedPlain(totalNetWithInvest) + '</span>' +
-          '<div class="highlight-card-meta">' +
-            '<span class="muted num">ממוצע ' + A.fmtSignedPlain(avgNetWithInvest) + ' לחודש</span>' +
-            (viewData.totalIncome > 0 ? '<span class="muted num">' + netWithInvestPct + '% מההכנסות</span>' : '') +
-          '</div>' +
-        '</div>' +
-      '</div>';
-
-    document.getElementById('mainKpis').innerHTML = heroCardHtml + sideHighlightHtml;
-
-    if (S.isEditingSafetyCushion) {
-      var cInp = document.getElementById('mainSafetyCushionInput');
-      if (cInp) { cInp.focus(); cInp.select(); }
+    if (tierBarEl) {
+      tierBarEl.classList.toggle('is-empty', activeCount === 0);
     }
+    setHtmlIfChanged(kpisEl.querySelector('[data-hero-tier-legend]'), legendParts.join(''));
+
+    var hlValEl = kpisEl.querySelector('[data-highlight-net-invest]');
+    if (hlValEl) {
+      hlValEl.textContent = A.fmtSignedPlain(totalNetWithInvest);
+      hlValEl.style.color = totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
+    }
+    var hlMetaHtml =
+      '<span class="muted num">ממוצע ' + A.fmtSignedPlain(avgNetWithInvest) + ' לחודש</span>' +
+      (viewData.totalIncome > 0 ? '<span class="muted num">' + netWithInvestPct + '% מההכנסות</span>' : '');
+    setHtmlIfChanged(kpisEl.querySelector('[data-highlight-meta]'), hlMetaHtml);
+  }
+
+  function renderMainSummaryVisuals(fullData, viewData, currentMonthViewIdx, currentMonthFullIdx, safetyCushion) {
+    var cushion = Math.max(0, Number(safetyCushion) || 0);
+    syncMainSummaryDom(fullData, viewData, cushion, true);
 
     renderMainCashflowAlerts(viewData, cushion);
     updateChartModeButtons();
@@ -726,11 +793,7 @@
       safetyCushion: safetyCushion
     };
 
-    var heroBalEl = document.querySelector('[data-hero-end-balance]');
-    if (heroBalEl) {
-      heroBalEl.textContent = viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance);
-      heroBalEl.classList.toggle('is-danger', viewData.endBalance < 0);
-    }
+    syncMainSummaryDom(fullData, viewData, safetyCushion, false);
 
     var row = fullData.rows[idx];
     [document.getElementById('mainTableBody'), document.getElementById('mainMobileList')].forEach(function (c) {
