@@ -27,12 +27,49 @@
 </head>
 <body>
 
-  <!-- LIGHTWEIGHT BOOT LOADER (shown only on first/signed-out auth check) -->
+  <!-- LAYOUT-MATCHING BOOT SKELETON (shown only while auth/initial cloud data loads) -->
   <div id="bootLoader" class="boot-loader hidden" role="status" aria-live="polite">
-    <div class="boot-loader-card">
-      <div class="boot-spinner" aria-hidden="true"></div>
-      <div class="boot-loader-title">ניהול תקציב</div>
-      <div id="bootLoaderText" class="muted">מתחבר לחשבון...</div>
+    <div class="boot-skeleton-shell">
+      <aside class="boot-skeleton-rail" aria-hidden="true">
+        <div class="skel-block skel-circle"></div>
+        <div class="skel-block skel-pill"></div>
+        <div class="skel-block skel-pill"></div>
+        <div class="skel-block skel-pill"></div>
+        <div class="skel-block skel-pill"></div>
+        <div class="skel-block skel-pill"></div>
+      </aside>
+      <div class="boot-skeleton-main">
+        <div class="boot-skeleton-topbar">
+          <div class="skel-block skel-title"></div>
+          <div class="boot-skeleton-status">
+            <span id="bootLoaderText" class="muted">טוען נתונים...</span>
+          </div>
+        </div>
+        <div class="boot-skeleton-summary">
+          <div class="skel-card skel-hero">
+            <div class="skel-block skel-line-sm"></div>
+            <div class="skel-block skel-line-lg"></div>
+            <div class="skel-block skel-bar"></div>
+          </div>
+          <div class="skel-card skel-side">
+            <div class="skel-block skel-line-sm"></div>
+            <div class="skel-block skel-line-md"></div>
+            <div class="skel-block skel-line-sm"></div>
+          </div>
+        </div>
+        <div class="skel-card skel-table">
+          <div class="skel-table-head">
+            <div class="skel-block skel-line-md"></div>
+            <div class="skel-block skel-btn"></div>
+          </div>
+          <div class="skel-row"></div>
+          <div class="skel-row"></div>
+          <div class="skel-row"></div>
+          <div class="skel-row"></div>
+          <div class="skel-row"></div>
+          <div class="skel-row"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -63,12 +100,12 @@
       </div>
 
       <div id="firebaseSetupBox" class="modal-section stack hidden">
-        <div class="modal-section-title">הגדרת Firebase חד-פעמית</div>
+        <div class="modal-section-title">הגדרת סנכרון בענן חד-פעמית</div>
         <div class="muted" style="text-align: right;">
-          הדבק כאן את ה-<code>firebaseConfig</code> מפרויקט ה-Firebase שלך (או עדכן אותו בקובץ <code>firebase-config.js</code>):
+          הדבק כאן את הגדרות החיבור לענן (או עדכן אותן בקובץ ההגדרות):
         </div>
-        <textarea id="lockFirebaseConfigInput" dir="ltr" rows="5" class="note-textarea" style="text-align: left; font-family: monospace; font-size: 12px;" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }' aria-label="הגדרות firebaseConfig בפורמט JSON"></textarea>
-        <button id="saveLockFirebaseConfigBtn" type="button" class="btn btn-primary" style="width: 100%;">שמור הגדרות Firebase</button>
+        <textarea id="lockFirebaseConfigInput" dir="ltr" rows="5" class="note-textarea" style="text-align: left; font-family: monospace; font-size: 12px;" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }' aria-label="הגדרות חיבור לענן"></textarea>
+        <button id="saveLockFirebaseConfigBtn" type="button" class="btn btn-primary" style="width: 100%;">שמור הגדרות ענן</button>
       </div>
 
       <div id="lockErrorBox" class="err-box hidden" role="alert"></div>
@@ -79,7 +116,7 @@
     </div>
   </div>
 
-  <!-- APP SHELL (M3 Expressive RTL Navigation Rail + Workspace + Mobile Dock) -->
+  <!-- APP SHELL -->
   <div id="appShell" class="app-shell hidden">
 
     <!-- Desktop RTL Navigation Rail -->
@@ -96,7 +133,7 @@
           <span class="rail-pill">
             <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 13h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zm0 8h6c.55 0 1-.45 1-1v-4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1zm10 0h6c.55 0 1-.45 1-1v-8c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zM13 4v4c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1z"/></svg></span>
           </span>
-          <span>ראשי</span>
+          <span>תקציב</span>
         </button>
 
         <button id="railTabSim" type="button" class="rail-item">
@@ -144,21 +181,15 @@
               <button id="undoBtn" type="button" class="btn" disabled title="ביטול פעולה (Ctrl+Z)" aria-label="ביטול פעולה">
                 <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></span>
                 <span class="btn-lbl">ביטול</span>
-                <span id="undoCountBadge" class="mini-count hidden">0</span>
               </button>
               <button id="redoBtn" type="button" class="btn" disabled title="בצע מחדש (Ctrl+Shift+Z)" aria-label="בצע מחדש">
                 <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg></span>
                 <span class="btn-lbl">מחדש</span>
-                <span id="redoCountBadge" class="mini-count hidden">0</span>
               </button>
             </div>
 
-            <button id="refreshCloudBtn" type="button" class="icon-btn icon-btn-tonal" title="רענן נתונים מ-Firebase" aria-label="רענן נתונים מ-Firebase">
+            <button id="refreshCloudBtn" type="button" class="icon-btn icon-btn-tonal" title="רענן נתונים מהענן" aria-label="רענן נתונים מהענן">
               <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></span>
-            </button>
-
-            <button id="exportCsvBtn" type="button" class="icon-btn icon-btn-tonal" title="ייצוא הטבלה ל-CSV" aria-label="ייצוא ל-CSV">
-              <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
             </button>
           </div>
 
@@ -195,10 +226,6 @@
             </div>
             <span id="mainRangeStatusText" class="range-status-pill hidden"></span>
           </div>
-          <button id="mainJumpCurrentBtn" type="button" class="btn btn-outlined range-jump-btn" title="קפוץ לחודש הנוכחי בטבלה">
-            <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3-8c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3z"/></svg></span>
-            <span>קפוץ לחודש הנוכחי</span>
-          </button>
         </div>
 
         <div id="mainKpis" class="summary-strip"></div>
@@ -206,12 +233,16 @@
 
         <div class="card table-card">
           <div class="between table-card-header">
-            <h2>טבלת החשבון העדכני</h2>
+            <h2>טבלת התקציב</h2>
             <div class="row table-header-actions">
               <div class="search-box">
-                <input id="mainSearchInput" type="search" class="input search-input" placeholder="חפש חודש או הערה..." aria-label="חיפוש בטבלה הראשית" />
+                <input id="mainSearchInput" type="search" class="input search-input" placeholder="חפש חודש או הערה..." aria-label="חיפוש בתקציב" />
                 <button id="mainSearchClear" type="button" class="search-clear-btn hidden" aria-label="נקה חיפוש">✕</button>
               </div>
+              <button id="mainJumpCurrentBtn" type="button" class="btn btn-outlined" title="קפוץ לחודש הנוכחי בטבלה">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3-8c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3z"/></svg></span>
+                <span>החודש הנוכחי</span>
+              </button>
               <button id="openMonthCloseBtn" type="button" class="btn btn-outlined" title="סגירת חודש והתאמה ליתרת הבנק והאשראי">
                 <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg></span>
                 <span>סגירת חודש</span>
@@ -220,7 +251,14 @@
                 <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8l6-6V5c0-1.1-.9-2-2-2zm-7 16v-4c0-.55.45-1 1-1h4l-5 5zm5-9H7V8h10v2zm-3 4H7v-2h7v2z"/></svg></span>
                 <span>הצג כל הפירוטים</span>
               </button>
-              <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
+              <button id="exportCsvBtn" type="button" class="btn btn-outlined" title="ייצוא הטבלה ל-CSV" aria-label="ייצוא ל-CSV">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
+                <span>ייצוא CSV</span>
+              </button>
+              <button id="addMainRowBtn" type="button" class="btn btn-primary">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6c0 .55-.45 1-1 1s-1-.45-1-1v-6H5c-.55 0-1-.45-1-1s.45-1 1-1h6V5c0-.55.45-1 1-1s1 .45 1 1v6h6c.55 0 1 .45 1 1s-.45 1-1 1z"/></svg></span>
+                <span>הוסף חודש</span>
+              </button>
             </div>
           </div>
           <div id="mainPropagateBar" class="propagate-bar hidden" aria-live="polite"></div>
@@ -238,7 +276,7 @@
                   <th data-loan-col="1" title="מתן הלוואה לאחרים או החזר הלוואה שלקחת (-)">הלוואה יוצאת</th>
                   <th>תזרים נטו</th>
                   <th title="תזרים נטו + הפרשה להשקעה (כל הכסף שנותר אצלך בחודש)">תזרים נטו + השקעות</th>
-                  <th>כסף בסוף חודש</th>
+                  <th>יתרה בסוף חודש</th>
                   <th>פירוט והערות</th>
                   <th>פעולות</th>
                 </tr>
@@ -248,6 +286,7 @@
             </table>
           </div>
           <div id="mainMobileList" class="mobile-list"></div>
+          <div id="mainTableMoreBar" class="table-more-bar hidden"></div>
         </div>
 
         <div class="card stack">
@@ -264,27 +303,27 @@
         </div>
 
         <div id="mainInsightsCard" class="card stack">
-          <div class="between">
+          <div class="between card-collapse-header" data-collapse-card="insights">
             <h2>תובנות חכמות מהנתונים שלך</h2>
             <div class="row">
-              <div id="mainInsightsSummary" class="row" style="gap: 6px;"></div>
-              <button id="toggleMainInsightsBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainInsightsBody">הסתר ▴</button>
+              <div id="mainInsightsSummary" class="row hidden" style="gap: 6px;"></div>
+              <button id="toggleMainInsightsBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainInsightsBody">הסתר</button>
             </div>
           </div>
           <div id="mainInsightsBody"></div>
         </div>
 
         <div id="mainLoansCard" class="card stack">
-          <div class="between">
+          <div class="between card-collapse-header" data-collapse-card="loans">
             <h2>הלוואות והחזרים</h2>
             <div class="row">
-              <div id="mainLoansSummary" class="row" style="gap: 6px;"></div>
-              <button id="toggleMainLoansBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainLoansBody">הסתר ▴</button>
+              <div id="mainLoansSummary" class="row hidden" style="gap: 6px;"></div>
+              <button id="toggleMainLoansBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainLoansBody">הסתר</button>
             </div>
           </div>
           <div id="mainLoansEmpty" class="compact-empty-state hidden">
             <span class="muted">עקוב אחר הלוואות שנתת או לקחת עם פריסה לתשלומים ועדכון אוטומטי בטבלה.</span>
-            <button id="mainLoansShowFormBtn" type="button" class="btn btn-outlined">+ הוסף הלוואה</button>
+            <button id="mainLoansShowFormBtn" type="button" class="btn btn-outlined">הוסף הלוואה</button>
           </div>
           <div id="mainLoansBody" class="stack" style="gap: 12px;">
             <div class="loan-add-row">
@@ -327,7 +366,7 @@
                   <option value="24">24 תשלומים</option>
                 </select>
               </div>
-              <button id="mainLoanAddBtn" type="button" class="btn btn-outlined loan-add-btn">+ הוסף הלוואה</button>
+              <button id="mainLoanAddBtn" type="button" class="btn btn-outlined loan-add-btn">הוסף הלוואה</button>
             </div>
             <div id="mainLoansList" class="loan-list"></div>
           </div>
@@ -335,18 +374,18 @@
 
         <!-- GENERAL NOTES (MAIN TAB) -->
         <div id="generalNotesCard" class="card stack">
-          <div class="between">
+          <div class="between card-collapse-header" data-collapse-card="notes">
             <h2>הערות כלליות ופריטים ללא תאריך</h2>
             <div class="row">
-              <div id="generalNotesSummary" class="row" style="gap: 6px;"></div>
+              <div id="generalNotesSummary" class="row hidden" style="gap: 6px;"></div>
               <button id="gnWhatIfToggleBtn" type="button" class="btn btn-outlined gn-whatif-toggle hidden" aria-pressed="false" title="הצג כמה כסף יישאר בסוף התקופה אם כל הפריטים האפשריים יקרו (תצוגה מקדימה בלבד)">מה אם הכל יקרה?</button>
-              <button id="toggleGeneralNotesBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="generalNotesBody">הסתר ▴</button>
+              <button id="toggleGeneralNotesBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="generalNotesBody">הסתר</button>
             </div>
           </div>
 
           <div id="generalNotesEmpty" class="compact-empty-state hidden">
             <span class="muted">שמור הכנסות, הוצאות אפשריות או הערות שעדיין לא שובצו לחודש מסוים ושבץ אותן בלחיצה.</span>
-            <button id="gnShowFormBtn" type="button" class="btn btn-outlined">+ הוסף הערה או פריט</button>
+            <button id="gnShowFormBtn" type="button" class="btn btn-outlined">הוסף הערה או פריט</button>
           </div>
 
           <div id="generalNotesBody" class="stack" style="gap: 14px;">
@@ -360,7 +399,7 @@
               </select>
               <input id="gnNewText" type="text" class="input gn-add-text" placeholder="לדוגמה: החזר מס / בונוס / טיסה לחו״ל..." aria-label="תיאור הערה או פריט ללא תאריך" />
               <input id="gnNewAmount" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="סכום ₪ / חישוב" title="אופציונלי — ניתן להקליד גם חישוב (למשל 650+630)" aria-label="סכום בשקלים" />
-              <button id="gnAddBtn" type="button" class="btn btn-outlined gn-add-btn">+ הוסף</button>
+              <button id="gnAddBtn" type="button" class="btn btn-outlined gn-add-btn">הוסף</button>
             </div>
 
             <div id="generalNotesList" class="gn-list"></div>
@@ -377,15 +416,11 @@
       <section id="panel-simulator" class="stack hidden" role="tabpanel" aria-labelledby="railTabSim">
         <div class="hero-card ai-sim-hero">
           <div class="hero-header-row">
-            <span class="hero-pill">
-              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg></span>
-              <span>סימולטור יעדים</span>
-            </span>
-            <button id="aiSimKeyStatusPill" type="button" class="hero-pill ai-pill-action" title="לחץ להגדרת מפתח Gemini API">חבר מפתח Gemini בהגדרות</button>
-          </div>
-
-          <div class="stack" style="gap: 6px; position: relative; z-index: 1;">
             <h2 class="ai-sim-title">מה היעד הבא שלך? כתוב במילים שלך</h2>
+            <button id="aiSimKeyStatusPill" type="button" class="hero-pill ai-pill-action" title="לחץ להגדרת מפתח Gemini">
+              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c0 5.52-4.48 10-10 10 5.52 0 10 4.48 10 10 0-5.52 4.48-10 10-10-5.52 0-10-4.48-10-10z"/></svg></span>
+              <span>חבר Gemini בהגדרות</span>
+            </button>
           </div>
 
           <div class="ai-sim-input-box">
@@ -404,7 +439,7 @@
           </div>
 
           <div id="aiSimNoKeyBanner" class="ai-nokey-bar hidden">
-            <span>רוצה הצעות מותאמות אישית לקטגוריות ולהערות שלך? חבר מפתח Gemini API חינמי — או לחץ לחישוב מקומי מיידי.</span>
+            <span>רוצה הצעות מותאמות אישית לקטגוריות ולהערות שלך? חבר מפתח Gemini חינמי — או לחץ לחישוב מקומי מיידי.</span>
             <button type="button" class="btn btn-outlined" data-open-gemini-settings="1">חבר מפתח Gemini</button>
           </div>
 
@@ -432,11 +467,11 @@
       </section>
     </main>
 
-    <!-- Mobile Floating Expressive FAB -->
+    <!-- Mobile Floating Action Button -->
     <div class="mobile-fab-wrap">
-      <button id="mobileFabBtn" type="button" class="m3-fab" aria-label="הוסף חודש חדש">
+      <button id="mobileFabBtn" type="button" class="m3-fab" aria-label="הוסף חודש">
         <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6c0 .55-.45 1-1 1s-1-.45-1-1v-6H5c-.55 0-1-.45-1-1s.45-1 1-1h6V5c0-.55.45-1 1-1s1 .45 1 1v6h6c.55 0 1 .45 1 1s-.45 1-1 1z"/></svg></span>
-        <span>חודש חדש</span>
+        <span>הוסף חודש</span>
       </button>
     </div>
 
@@ -446,7 +481,7 @@
         <span class="mobile-nav-pill">
           <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 13h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zm0 8h6c.55 0 1-.45 1-1v-4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1zm10 0h6c.55 0 1-.45 1-1v-8c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1v8c0 .55.45 1 1 1zM13 4v4c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1h-6c-.55 0-1 .45-1 1z"/></svg></span>
         </span>
-        <span>ראשי</span>
+        <span>תקציב</span>
       </button>
 
       <button id="mobileTabSim" type="button" class="mobile-nav-item">
@@ -504,28 +539,36 @@
       <div class="modal-section stack">
         <div class="modal-section-title">
           <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 17.5L7.6 3.9c.15-.65 1.05-.72 1.3-.1l2.8 6.4 2.9-3.6c.4-.5 1.18-.3 1.3.33L19.5 17.5 12 22l-7.5-4.5z"/></svg></span>
-          <span>חיבור Firebase וחשבון Google</span>
+          <span>סנכרון בענן וחשבון</span>
         </div>
         <div id="accountProfileBox" class="account-profile-box"></div>
         <div class="row">
-          <button id="modalGoogleSignInBtn" type="button" class="btn btn-primary hidden">התחבר עם Google</button>
-          <button id="modalSignOutBtn" type="button" class="btn btn-danger-outline hidden">התנתק מחשבון Google</button>
+          <button id="modalGoogleSignInBtn" type="button" class="btn btn-primary hidden">
+            <svg class="google-g-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path fill="#fff" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+              <path fill="#fff" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+              <path fill="#fff" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+              <path fill="#fff" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+            </svg>
+            <span>התחבר עם Google</span>
+          </button>
+          <button id="modalSignOutBtn" type="button" class="btn btn-danger-outline hidden">התנתק מהחשבון</button>
         </div>
       </div>
 
       <div id="geminiSettingsSection" class="modal-section stack">
         <div class="between" style="gap: 8px; flex-wrap: wrap;">
           <div class="modal-section-title">
-            <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg></span>
-            <span>חיבור Gemini AI</span>
+            <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c0 5.52-4.48 10-10 10 5.52 0 10 4.48 10 10 0-5.52 4.48-10 10-10-5.52 0-10-4.48-10-10z"/></svg></span>
+            <span>Gemini</span>
           </div>
-          <span id="geminiStatusBadge" class="insight-pill is-neutral">לא מוגדר</span>
+          <span id="geminiStatusBadge" class="muted hidden"></span>
         </div>
         <div class="muted" style="font-size: 12px; line-height: 1.5;">
-          מפתח API חינמי מ-<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 700;">Google AI Studio ↗</a>.
+          מפתח חינמי מ-<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 700;">Google AI Studio</a>.
         </div>
         <div class="gemini-key-row">
-          <input id="geminiApiKeyInput" type="password" dir="ltr" autocomplete="off" spellcheck="false" class="input" style="flex: 1;" placeholder="AIzaSy..." aria-label="מפתח Gemini API" />
+          <input id="geminiApiKeyInput" type="password" dir="ltr" autocomplete="off" spellcheck="false" class="input" style="flex: 1;" placeholder="AIzaSy..." aria-label="מפתח Gemini" />
           <button id="toggleGeminiKeyVisBtn" type="button" class="btn btn-outlined">הצג</button>
         </div>
         <div class="loan-field">
@@ -533,7 +576,7 @@
           <select id="geminiModelSelect" class="input" aria-label="בחר מודל Gemini"></select>
         </div>
         <div class="row" style="flex-wrap: wrap;">
-          <button id="saveGeminiSettingsBtn" type="button" class="btn">שמור מפתח</button>
+          <button id="saveGeminiSettingsBtn" type="button" class="btn btn-outlined">שמור מפתח</button>
           <button id="testGeminiKeyBtn" type="button" class="btn btn-outlined">בדוק חיבור</button>
           <button id="clearGeminiKeyBtn" type="button" class="btn btn-danger-outline hidden">מחק מפתח</button>
         </div>
@@ -564,7 +607,7 @@
           </div>
         </div>
         <div class="row">
-          <button id="savePresetsBtn" type="button" class="btn">שמור מפתחות הוצאות</button>
+          <button id="savePresetsBtn" type="button" class="btn btn-outlined">שמור מפתחות הוצאות</button>
         </div>
       </div>
 
@@ -575,7 +618,7 @@
         </div>
         <div class="row">
           <input id="safetyCushionSettingInput" type="number" inputmode="numeric" dir="ltr" step="500" min="0" class="input num" style="flex: 1;" placeholder="לדוגמה: 3000" aria-label="סכום כרית ביטחון בשקלים" />
-          <button id="saveSafetyCushionBtn" type="button" class="btn">שמור כרית</button>
+          <button id="saveSafetyCushionBtn" type="button" class="btn btn-outlined">שמור כרית</button>
         </div>
       </div>
 
@@ -585,8 +628,8 @@
           <span>גיבוי וייבוא נתונים</span>
         </div>
         <div class="row">
-          <button id="downloadBackupBtn" type="button" class="btn">הורד גיבוי JSON</button>
-          <button id="uploadJsonBackupBtn" type="button" class="btn">טען JSON</button>
+          <button id="downloadBackupBtn" type="button" class="btn btn-outlined">ייצוא גיבוי</button>
+          <button id="uploadJsonBackupBtn" type="button" class="btn btn-outlined">ייבוא גיבוי</button>
           <input id="uploadJsonBackupInput" type="file" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" />
         </div>
       </div>
@@ -709,7 +752,7 @@
         <div class="between" style="gap: 6px; flex-wrap: wrap;">
           <div class="modal-section-title">פילוח הוצאות באחוזים לפי קטגוריות (אופציונלי)</div>
           <div class="row" style="gap: 6px;">
-            <span id="mcCatStatusPill" class="note-tag num">ללא חלוקה</span>
+            <span id="mcCatStatusPill" class="note-tag num hidden"></span>
             <button id="mcCatCopyPrevBtn" type="button" class="btn btn-outlined mc-cat-mini-btn hidden" title="העתק את האחוזים מהחודש הסגור האחרון">מחודש קודם</button>
             <button id="mcCatClearBtn" type="button" class="btn btn-outlined mc-cat-mini-btn hidden" title="נקה את כל אחוזי הקטגוריות">נקה</button>
           </div>
@@ -737,7 +780,7 @@
           <label id="mcModeManualCard" class="mc-radio-card">
             <input id="mcModeManual" type="radio" name="mcApplyMode" value="manual" />
             <span class="mc-radio-body">
-              <strong>עדכן רק "כסף בסוף חודש" (יתרה ידנית)</strong>
+              <strong>עדכן רק "יתרה בסוף חודש" (ידנית)</strong>
               <span>ישאיר את השוטפות כפי שתכננת וישמור את היתרה הנקייה כיתרה ידנית</span>
             </span>
           </label>
