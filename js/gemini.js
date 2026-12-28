@@ -8,10 +8,17 @@
   var DEFAULT_MODEL = 'gemini-helium';
   var FALLBACK_MODEL = 'gemini-3.5-flash-lite';
   var AVAILABLE_MODELS = [
-    { id: 'gemini-helium', label: 'Gemini Helium — חכם ומהיר (מומלץ, חינמי)' },
-    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite — מהיר במיוחד (חינמי)' },
-    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash — מאוזן' }
+    { id: 'gemini-helium', label: 'Gemini Helium (מומלץ)' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (מהיר)' },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (מאוזן)' }
   ];
+
+  function getGeminiModelLabel(id) {
+    for (var i = 0; i < AVAILABLE_MODELS.length; i++) {
+      if (AVAILABLE_MODELS[i].id === id) return AVAILABLE_MODELS[i].label;
+    }
+    return 'Gemini';
+  }
 
   // ==================== API KEY & MODEL MANAGEMENT ====================
   function getGeminiApiKey() {
@@ -96,11 +103,11 @@
     }
     if (statusEl) {
       if (curKey) {
-        statusEl.textContent = '✓ מפתח מחובר (' + masked + ')';
-        statusEl.className = 'insight-pill is-good';
+        statusEl.textContent = 'מחובר (' + masked + ')';
+        statusEl.className = 'muted';
       } else {
-        statusEl.textContent = 'לא מוגדר';
-        statusEl.className = 'insight-pill is-neutral';
+        statusEl.textContent = '';
+        statusEl.className = 'muted hidden';
       }
     }
     if (clearBtn) clearBtn.classList.toggle('hidden', !curKey);
@@ -638,13 +645,13 @@
     var rawText = textChunks.join('').trim();
     if (!rawText) {
       if (finishReason === 'MAX_TOKENS') {
-        var emptyTruncErr = new Error('תשובת Gemini נקטעה לפני שהוחזר JSON (חריגה ממכסת טוקנים) — נסה שוב');
+        var emptyTruncErr = new Error('התשובה מ-Gemini נקטעה באמצע — נסה שוב');
         emptyTruncErr.code = 'MAX_TOKENS';
         emptyTruncErr.retryableJson = true;
         throw emptyTruncErr;
       }
       if (finishReason === 'SAFETY' || finishReason === 'RECITATION') {
-        throw new Error('התגובה נחסמה על ידי מסנני Gemini (' + finishReason + ')');
+        throw new Error('התגובה נחסמה על ידי מסנני Gemini');
       }
       throw new Error('תשובת Gemini הגיעה ריקה — נסה שוב');
     }
@@ -658,7 +665,7 @@
       truncErr.retryableJson = true;
       throw truncErr;
     }
-    var badJsonErr = new Error('לא הצלחנו לפענח את תשובת ה-JSON מ-Gemini — נסה שוב');
+    var badJsonErr = new Error('לא הצלחנו לפענח את התשובה מ-Gemini — נסה שוב');
     badJsonErr.code = 'BAD_JSON';
     badJsonErr.retryableJson = true;
     throw badJsonErr;
@@ -667,7 +674,7 @@
   function mapGeminiHttpError(status, errMsg) {
     var lower = String(errMsg || '').toLowerCase();
     if (status === 401 || status === 403 || lower.indexOf('api key not valid') >= 0 || lower.indexOf('api_key_invalid') >= 0) {
-      return 'מפתח ה-Gemini API אינו תקין או שאין לו הרשאה — בדוק את המפתח בהגדרות';
+      return 'מפתח ה-Gemini אינו תקין או שאין לו הרשאה — בדוק את המפתח בהגדרות';
     }
     if (status === 429 || lower.indexOf('quota') >= 0 || lower.indexOf('rate limit') >= 0 || lower.indexOf('resource_exhausted') >= 0) {
       return 'הגעת זמנית למגבלת הקצב החינמית של Gemini — המתן כדקה ונסה שוב';
@@ -678,7 +685,7 @@
     if (status >= 500) {
       return 'שרתי Gemini עמוסים כרגע — נסה שוב בעוד כמה שניות';
     }
-    return errMsg ? ('שגיאת Gemini: ' + errMsg) : ('שגיאה בקריאה ל-Gemini (HTTP ' + status + ')');
+    return errMsg ? ('שגיאת Gemini: ' + errMsg) : 'שגיאה בקריאה ל-Gemini';
   }
 
   function executeGeminiRequest(apiKey, model, payload, reqOpts) {
@@ -768,7 +775,7 @@
     opts = opts || {};
     var apiKey = opts.apiKeyOverride != null ? String(opts.apiKeyOverride).trim() : getGeminiApiKey();
     if (!apiKey) {
-      var noKeyErr = new Error('טרם הוגדר מפתח Gemini API — לחץ על "הגדר מפתח Gemini" כדי לחבר');
+      var noKeyErr = new Error('טרם הוגדר מפתח Gemini — לחץ על "הגדר מפתח Gemini" כדי לחבר');
       noKeyErr.code = 'NO_KEY';
       return Promise.reject(noKeyErr);
     }
@@ -919,13 +926,13 @@
           effectiveKey
             ? (enteredKey
                 ? (A.isCloudConfigured && A.isCloudConfigured()
-                    ? '✓ מפתח Gemini נשמר ומסונכרן בחשבון ה-Firebase הפרטי שלך (מחשב + טלפון).'
-                    : '✓ מפתח Gemini נשמר בדפדפן.')
-                : '✓ הגדרות מודל Gemini נשמרו (המפתח הקיים נשמר ללא שינוי).')
-            : 'הגדרות המודל נשמרו (טרם הוזן מפתח API).',
+                    ? 'מפתח Gemini נשמר ומסונכרן בחשבון הענן האישי שלך (מחשב + טלפון).'
+                    : 'מפתח Gemini נשמר בדפדפן.')
+                : 'הגדרות מודל Gemini נשמרו (המפתח הקיים נשמר ללא שינוי).')
+            : 'הגדרות המודל נשמרו (טרם הוזן מפתח).',
           effectiveKey ? 'good' : 'info'
         );
-        A.showToast(effectiveKey ? 'הגדרות Gemini AI נשמרו ✓' : 'הגדרות מודל Gemini נשמרו');
+        A.showToast(effectiveKey ? 'הגדרות Gemini נשמרו' : 'הגדרות מודל Gemini נשמרו');
       });
     }
 
@@ -943,22 +950,22 @@
         var keyVal = (keyInp && keyInp.value.trim()) || getGeminiApiKey();
         var modelVal = modelSel ? modelSel.value : getGeminiModel();
         if (!keyVal) {
-          setFeedback('הדבק קודם מפתח Gemini API מ-Google AI Studio.', 'warn');
+          setFeedback('הדבק קודם מפתח Gemini מ-Google AI Studio.', 'warn');
           if (keyInp) keyInp.focus();
           return;
         }
         testBtn.disabled = true;
         var prevTxt = testBtn.textContent;
         testBtn.textContent = 'בודק...';
-        setFeedback('מתחבר ל-Gemini API...', 'info');
+        setFeedback('מתחבר ל-Gemini...', 'info');
         testGeminiConnection(keyVal, modelVal)
           .then(function (res) {
             testBtn.disabled = false;
             testBtn.textContent = prevTxt;
             saveGeminiSettings(keyVal, modelVal);
             var sec = (res.latencyMs / 1000).toFixed(1);
-            setFeedback('✓ החיבור תקין! מודל פעיל: ' + res.modelUsed + ' (' + sec + ' שנ׳) — המפתח נשמר אוטומטית.', 'good');
-            A.showToast('חיבור ל-Gemini API אומת ונשמר ✓');
+            setFeedback('החיבור תקין! מודל פעיל: ' + getGeminiModelLabel(res.modelUsed) + ' (' + sec + ' שנ׳) — המפתח נשמר אוטומטית.', 'good');
+            A.showToast('חיבור ל-Gemini אומת ונשמר');
           })
           .catch(function (err) {
             testBtn.disabled = false;
@@ -971,6 +978,7 @@
 
   A.GEMINI_MODELS = AVAILABLE_MODELS;
   A.DEFAULT_GEMINI_MODEL = DEFAULT_MODEL;
+  A.getGeminiModelLabel = getGeminiModelLabel;
   A.getGeminiApiKey = getGeminiApiKey;
   A.getGeminiModel = getGeminiModel;
   A.hasGeminiApiKey = hasGeminiApiKey;
