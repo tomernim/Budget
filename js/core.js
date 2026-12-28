@@ -56,12 +56,12 @@
       { field: 'specialComment', itemsField: 'specialItems', valueField: 'special', label: 'הוצאות מיוחדות', short: 'מיוחדות', dot: 'var(--c3)', placeholder: 'הערה חופשית למיוחדות...', itemPlaceholder: 'לדוגמה: טיסה / סקי' }
     ],
     SPEND_CATEGORIES: [
-      { key: 'food', label: 'אוכל', icon: '🛒', color: '#16a34a', hint: 'סופר ומכולת', discretionary: false },
-      { key: 'casualFood', label: 'אוכל מזדמן', icon: '🍔', color: '#f97316', hint: 'מסעדות, וולט, קפה', discretionary: true },
-      { key: 'general', label: 'כללי', icon: '📦', color: '#6366f1', hint: 'חשבונות ושונות', discretionary: false },
-      { key: 'culture', label: 'תרבות', icon: '🎭', color: '#ec4899', hint: 'בילויים, סרטים, הופעות', discretionary: true },
-      { key: 'shopping', label: 'קניות', icon: '🛍️', color: '#0ea5e9', hint: 'ביגוד, אונליין, ציוד', discretionary: true },
-      { key: 'other', label: 'כל השאר', icon: '✨', color: '#94a3b8', hint: 'לא משויך (אוטומטי)', auto: true, discretionary: false }
+      { key: 'food', label: 'אוכל', icon: '', color: '#16a34a', hint: 'סופר ומכולת', discretionary: false },
+      { key: 'casualFood', label: 'אוכל מזדמן', icon: '', color: '#f97316', hint: 'מסעדות, וולט, קפה', discretionary: true },
+      { key: 'general', label: 'כללי', icon: '', color: '#6366f1', hint: 'חשבונות ושונות', discretionary: false },
+      { key: 'culture', label: 'תרבות', icon: '', color: '#ec4899', hint: 'בילויים, סרטים, הופעות', discretionary: true },
+      { key: 'shopping', label: 'קניות', icon: '', color: '#0ea5e9', hint: 'ביגוד, אונליין, ציוד', discretionary: true },
+      { key: 'other', label: 'כל השאר', icon: '', color: '#94a3b8', hint: 'לא משויך (אוטומטי)', auto: true, discretionary: false }
     ]
   };
 
@@ -183,6 +183,8 @@
     gnWhatIfEnabled: false,
     gnWhatIfExcluded: {},
     gnOpenScheduleId: null,
+    loansFormOpen: false,
+    gnFormOpen: false,
     lastMainEndBalance: 0,
     mainChartMode: safeLocGet(CONSTANTS.CHART_MODE_KEY) === 'stacked' ? 'stacked' : 'grouped',
     isEditingSafetyCushion: false,
@@ -240,15 +242,11 @@
     close: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.3 5.71a.996.996 0 0 0-1.41 0L12 10.59 7.11 5.7A.996.996 0 1 0 5.7 7.11L10.59 12 5.7 16.89a.996.996 0 1 0 1.41 1.41L12 13.41l4.89 4.89a.996.996 0 1 0 1.41-1.41L13.41 12l4.89-4.89c.38-.38.38-1.02 0-1.4z"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>',
-    sparkles: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2zm7 14l1.1 3.1L23 20l-2.9.9L19 24l-1.1-3.1L15 20l2.9-.9L19 16z"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>',
+    unlock: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5-2.28 0-4.27 1.54-4.84 3.75-.14.54.18 1.08.72 1.22.53.14 1.08-.18 1.22-.72C9.44 3.93 10.63 3 12 3c1.65 0 3 1.35 3 3v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"/></svg>',
     firebase: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 17.5L7.6 3.9c.15-.65 1.05-.72 1.3-.1l2.8 6.4 2.9-3.6c.4-.5 1.18-.3 1.3.33L19.5 17.5 12 22l-7.5-4.5z"/></svg>',
     target: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3-8c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3z"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
-  };
-
-  var M3_SHAPES = {
-    softBurst: '<svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>',
-    clover: '<svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M50 8 C66 8 74 16 74 28 C74 34 71 39 67 42 C72 41 78 40 83 43 C93 48 95 62 86 72 C78 81 66 81 58 75 C59 81 58 88 53 92 C46 98 34 95 28 86 C23 79 24 68 30 62 C24 64 16 63 11 58 C4 50 6 36 16 29 C24 24 34 25 40 31 C38 22 40 8 50 8 Z"/></svg>'
   };
 
   // ==================== THEME & DYNAMIC PALETTE ENGINE ====================
@@ -283,16 +281,6 @@
       meta.setAttribute('content', effectiveTheme === 'dark' ? pal.themeDark : pal.themeLight);
     }
 
-    var iconSvg = effectiveTheme === 'dark' ? ICONS.sun : ICONS.moon;
-    var labelTxt = effectiveTheme === 'dark' ? 'עבור למצב בהיר' : 'עבור למצב כהה';
-    ['themeToggleBtn', 'railThemeToggleBtn'].forEach(function (id) {
-      var btn = document.getElementById(id);
-      if (!btn) return;
-      btn.innerHTML = '<span class="icon">' + iconSvg + '</span>';
-      btn.title = labelTxt;
-      btn.setAttribute('aria-label', labelTxt);
-    });
-
     var sw = document.getElementById('modalThemeSwitch');
     if (sw) {
       sw.setAttribute('aria-checked', effectiveTheme === 'dark' ? 'true' : 'false');
@@ -323,19 +311,8 @@
     }
     syncThemeMetaAndControls();
     if (announce) {
-      showToast('ערכת צבעים: ' + pal.name + ' ✨');
+      showToast('ערכת צבעים: ' + pal.name);
     }
-  }
-
-  function cyclePalette() {
-    var cur = getEffectivePalette();
-    var list = CONSTANTS.PALETTES;
-    var idx = 0;
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].id === cur) { idx = i; break; }
-    }
-    var next = list[(idx + 1) % list.length];
-    applyPalette(next.id, true);
   }
 
   function renderPalettePickerInModal() {
@@ -986,7 +963,7 @@
       var amt = Math.round(Number(it && it.amount) || 0);
       if (lbl) return lbl + ' (' + amt.toLocaleString('he-IL') + '\u00A0₪)';
       return amt.toLocaleString('he-IL') + '\u00A0₪';
-    }).join(' · ');
+    }).join(', ');
   }
 
   function parseNoteIntoSubItems(text) {
@@ -1535,19 +1512,6 @@
   }
 
   // ==================== SHARED UI & NOTES / SUB-ITEMS HELPERS ====================
-  function kpiCard(label, value, sub, color, isHero, topBadgeHtml, extraBodyHtml, toneClass) {
-    var cls = 'kpi-card' + (isHero ? ' kpi-hero' : '') + (toneClass ? (' ' + toneClass) : '');
-    var valColor = isHero ? 'var(--md-on-primary-container)' : (color || 'var(--md-on-surface)');
-    return '<div class="' + cls + '">' +
-      '<div class="kpi-top">' +
-        '<span class="kpi-label">' + label + '</span>' +
-        (topBadgeHtml || '') +
-      '</div>' +
-      '<div class="num kpi-val" style="color:' + valColor + '">' + value + '</div>' +
-      (extraBodyHtml || '') +
-      '<div class="kpi-sub kpi-sub-chips">' + sub + '</div></div>';
-  }
-
   function getRowKey(r, idx) {
     return r && r.id ? String(r.id) : ('idx-' + idx);
   }
@@ -1566,7 +1530,8 @@
   function updateToggleAllNotesBtn(scope, rows) {
     var btn = document.getElementById('toggleAllMainNotesBtn');
     if (!btn) return;
-    btn.textContent = areAllNotesExpanded(scope, rows) ? '📝 סגור כל הפירוטים' : '📝 הצג כל הפירוטים';
+    var lbl = areAllNotesExpanded(scope, rows) ? 'סגור כל הפירוטים' : 'הצג כל הפירוטים';
+    btn.innerHTML = '<span class="icon icon-sm">' + ICONS.notes + '</span><span>' + lbl + '</span>';
   }
 
   function toggleAllNotesForScope(scope, rows) {
@@ -1588,7 +1553,7 @@
     var items = getRowSubItems(r, cat.itemsField);
     var itemsText = items.length ? formatSubItemsSummary(items) : '';
     var commentText = String(r[cat.field] || '').trim();
-    if (itemsText && commentText) return itemsText + ' · ' + commentText;
+    if (itemsText && commentText) return itemsText + ', ' + commentText;
     return itemsText || commentText;
   }
 
@@ -1674,13 +1639,13 @@
 
     var sortedTop = items.slice().sort(function (a, b) { return b.pct - a.pct; });
     var topText = sortedTop.slice(0, 2).map(function (x) {
-      return x.cat.icon + ' ' + x.cat.label + ' ' + formatPct(x.pct);
-    }).join(' · ');
+      return x.cat.label + ' ' + formatPct(x.pct);
+    }).join(', ');
     if (sortedTop.length > 2) topText += ' +' + (sortedTop.length - 2);
 
     var tooltipText = 'פילוח הוצאות (' + fmt(bd.baseAmount) + '): ' + sortedTop.map(function (x) {
       return x.cat.label + ' ' + formatPct(x.pct) + ' (' + fmt(x.amount) + ')';
-    }).join(' · ');
+    }).join(', ');
 
     return '<div class="cat-mini-summary" title="' + esc(tooltipText) + '">' +
       '<div class="cat-mini-bar">' + segsHtml + '</div>' +
@@ -1760,11 +1725,11 @@
         '<div class="subitem-add-row">' +
           '<input class="subitem-input" type="text" data-subadd-label="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="' + esc(cat.itemPlaceholder) + '"/>' +
           '<input class="subitem-input num" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-subadd-amount="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="₪ / חישוב"/>' +
-          '<button type="button" class="btn btn-primary subitem-btn" data-subadd-btn="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" title="הוסף שורה לחישוב אוטומטי">+</button>' +
+          '<button type="button" class="btn btn-outlined subitem-btn" data-subadd-btn="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" title="הוסף שורה לחישוב אוטומטי">+</button>' +
         '</div>';
 
       var parseBtnHtml = canParse
-        ? '<button type="button" class="btn btn-outlined parse-note-btn" data-parse-note="1" data-parse-scope="' + scope + '" data-parse-row="' + idx + '" data-parse-cat="' + cat.valueField + '">✨ פצל הערה לפריטים אוטומטיים</button>'
+        ? '<button type="button" class="btn btn-outlined parse-note-btn" data-parse-note="1" data-parse-scope="' + scope + '" data-parse-row="' + idx + '" data-parse-cat="' + cat.valueField + '">פצל הערה לפריטים אוטומטיים</button>'
         : '';
 
       return '<div class="note-editor-card">' +
@@ -1945,9 +1910,9 @@
   function renderEndBalanceMetaHtml(scope, r, idx, safetyCushion) {
     var tags = [];
     if (r.endBalance < 0) {
-      tags.push('<span class="end-alert-pill is-danger">🔴 מינוס</span>');
+      tags.push('<span class="end-alert-pill is-danger">מינוס</span>');
     } else if (safetyCushion > 0 && r.endBalance < safetyCushion) {
-      tags.push('<span class="end-alert-pill is-warn" title="נמוך ב-' + esc(fmt(safetyCushion - r.endBalance)) + ' מכרית הביטחון">🛡️ מתחת לכרית</span>');
+      tags.push('<span class="end-alert-pill is-warn" title="נמוך ב-' + esc(fmt(safetyCushion - r.endBalance)) + ' מכרית הביטחון">מתחת לכרית</span>');
     }
     if (r.isManualEndBalance && r.manualGap !== 0) {
       var isNeg = r.manualGap < 0;
@@ -1959,7 +1924,7 @@
       if (r.locked) {
         tags.push('<span class="gap-pill ' + cls + '" title="' + esc(tip) + '">פער: ' + fmtSigned(r.manualGap) + '</span>');
       } else {
-        tags.push('<button type="button" class="gap-pill ' + cls + '" data-reconcile-gap="' + scope + '" data-gap-idx="' + idx + '" title="' + esc(tip + ' · לחץ להשלמת הפער אוטומטית') + '">פער: ' + fmtSigned(r.manualGap) + '</button>');
+        tags.push('<button type="button" class="gap-pill ' + cls + '" data-reconcile-gap="' + scope + '" data-gap-idx="' + idx + '" title="' + esc(tip + ' — לחץ להשלמת הפער אוטומטית') + '">פער: ' + fmtSigned(r.manualGap) + '</button>');
       }
     }
     return tags.length ? '<div class="end-meta-row">' + tags.join('') + '</div>' : '';
@@ -2287,12 +2252,10 @@
   BudgetApp.highlightMatch = highlightMatch;
 
   BudgetApp.ICONS = ICONS;
-  BudgetApp.M3_SHAPES = M3_SHAPES;
   BudgetApp.getEffectiveTheme = getEffectiveTheme;
   BudgetApp.getEffectivePalette = getEffectivePalette;
   BudgetApp.applyTheme = applyTheme;
   BudgetApp.applyPalette = applyPalette;
-  BudgetApp.cyclePalette = cyclePalette;
   BudgetApp.renderPalettePickerInModal = renderPalettePickerInModal;
   BudgetApp.hideToast = hideToast;
   BudgetApp.showToast = showToast;
@@ -2343,7 +2306,6 @@
   BudgetApp.rowMatchesSearch = rowMatchesSearch;
   BudgetApp.isRowNonEmpty = isRowNonEmpty;
 
-  BudgetApp.kpiCard = kpiCard;
   BudgetApp.getRowKey = getRowKey;
   BudgetApp.isRowNotesExpanded = isRowNotesExpanded;
   BudgetApp.areAllNotesExpanded = areAllNotesExpanded;
