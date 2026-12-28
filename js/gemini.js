@@ -8,7 +8,7 @@
   var DEFAULT_MODEL = 'gemini-helium';
   var FALLBACK_MODEL = 'gemini-3.5-flash-lite';
   var AVAILABLE_MODELS = [
-    { id: 'gemini-helium', label: 'Gemini Helium — חכם ומהיר (מומלץ · חינמי)' },
+    { id: 'gemini-helium', label: 'Gemini Helium — חכם ומהיר (מומלץ, חינמי)' },
     { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite — מהיר במיוחד (חינמי)' },
     { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash — מאוזן' }
   ];
@@ -87,7 +87,7 @@
         ? ('מפתח שמור (' + masked + ') — הדבק מפתח חדש להחלפה')
         : 'AIzaSy...';
     }
-    if (toggleVisBtn) toggleVisBtn.textContent = '👁️ הצג';
+    if (toggleVisBtn) toggleVisBtn.textContent = 'הצג';
     if (modelSel) {
       var exists = AVAILABLE_MODELS.some(function (m) { return m.id === curModel; });
       modelSel.innerHTML = AVAILABLE_MODELS.map(function (m) {
@@ -904,7 +904,7 @@
       toggleVisBtn.addEventListener('click', function () {
         var isPwd = keyInp.type === 'password';
         keyInp.type = isPwd ? 'text' : 'password';
-        toggleVisBtn.textContent = isPwd ? '🙈 הסתר' : '👁️ הצג';
+        toggleVisBtn.textContent = isPwd ? 'הסתר' : 'הצג';
       });
     }
 
@@ -963,7 +963,7 @@
           .catch(function (err) {
             testBtn.disabled = false;
             testBtn.textContent = prevTxt;
-            setFeedback('⚠️ ' + (err && err.message ? err.message : 'בדיקת החיבור נכשלה'), 'bad');
+            setFeedback(err && err.message ? err.message : 'בדיקת החיבור נכשלה', 'bad');
           });
       });
     }
