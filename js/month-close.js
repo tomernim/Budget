@@ -270,7 +270,7 @@
           } else if (st.isOverflow) {
             nisEl.textContent = 'חריגה מעל 100%';
           } else if (st.otherPct <= 0) {
-            nisEl.textContent = 'כל 100% משויכים ✓';
+            nisEl.textContent = 'כל 100% משויכים';
           } else if (baseAmount > 0) {
             nisEl.textContent = '≈ ' + A.fmt(Math.round(baseAmount * (st.otherPct / 100)));
           } else {
@@ -295,16 +295,19 @@
     if (pill) {
       pill.classList.remove('is-good', 'is-warn', 'is-bad');
       if (!st.hasAny) {
-        pill.textContent = 'ללא חלוקה';
+        pill.textContent = '';
+        pill.classList.add('hidden');
       } else if (st.isOverflow) {
         pill.textContent = A.formatPct(st.assignedSum) + ' (מעל 100%)';
         pill.classList.add('is-bad');
-      } else if (st.otherPct <= 0) {
-        pill.textContent = '100% משויך';
-        pill.classList.add('is-good');
+        pill.classList.remove('hidden');
+      } else if (st.otherPct >= 30) {
+        pill.textContent = 'לא משויך: ' + A.formatPct(st.otherPct);
+        pill.classList.add('is-warn');
+        pill.classList.remove('hidden');
       } else {
-        pill.textContent = 'משויך ' + A.formatPct(st.assignedSum) + ' (כל השאר ' + A.formatPct(st.otherPct) + ')';
-        if (st.otherPct >= 30) pill.classList.add('is-warn');
+        pill.textContent = '';
+        pill.classList.add('hidden');
       }
     }
 
@@ -485,7 +488,7 @@
 
   function openMonthCloseModal(requestedRowIdx) {
     if (S.isBootSyncPending) {
-      A.showToast('ממתין להשלמת הסנכרון מ-Firebase...');
+      A.showToast('ממתין להשלמת הסנכרון מהענן...');
       return;
     }
     var m = A.ensureMainSettings(S.appPayload.mainData);
