@@ -68,7 +68,7 @@
     }
 
     var curBal = S.lastMainEndBalance;
-    var tabLbl = 'בחשבון העדכני';
+    var tabLbl = 'בתקציב';
     var projBal = Math.round(curBal + wi.netImpact);
     var projColor = projBal < 0 ? 'var(--error)' : 'var(--net-pos)';
 
@@ -91,20 +91,27 @@
     var gn = S.appPayload.generalNotes;
     var summaryEl = document.getElementById('generalNotesSummary');
     if (!summaryEl) return;
-    var wi = computeGeneralNotesWhatIf();
-    var pills = [];
-    if (wi.totalPendingInc > 0) {
-      pills.push('<span class="note-tag"><span class="dot" style="width:7px;height:7px;background:var(--c1);"></span>הכנסות אפשריות: ~' + A.fmt(wi.totalPendingInc) + '</span>');
+    var hasContent = gn.items.length > 0 || !!(gn.freeText && gn.freeText.trim());
+    var isCollapsed = !!(hasContent && gn.collapsed);
+    summaryEl.classList.toggle('hidden', !isCollapsed);
+    if (isCollapsed) {
+      var wi = computeGeneralNotesWhatIf();
+      var pills = [];
+      if (wi.totalPendingInc > 0) {
+        pills.push('<span class="note-tag"><span class="dot" style="width:7px;height:7px;background:var(--c1);"></span>הכנסות אפשריות: ~' + A.fmt(wi.totalPendingInc) + '</span>');
+      }
+      if (wi.totalPendingExp > 0) {
+        pills.push('<span class="note-tag"><span class="dot" style="width:7px;height:7px;background:var(--c3);"></span>הוצאות אפשריות: ~' + A.fmt(wi.totalPendingExp) + '</span>');
+      }
+      if (gn.items.length > 0) {
+        pills.push('<span class="note-tag">' + gn.items.length + ' פריטים</span>');
+      } else if (gn.freeText && gn.freeText.trim()) {
+        pills.push('<span class="note-tag">יש הערה חופשית</span>');
+      }
+      summaryEl.innerHTML = pills.join('');
+    } else {
+      summaryEl.innerHTML = '';
     }
-    if (wi.totalPendingExp > 0) {
-      pills.push('<span class="note-tag"><span class="dot" style="width:7px;height:7px;background:var(--c3);"></span>הוצאות אפשריות: ~' + A.fmt(wi.totalPendingExp) + '</span>');
-    }
-    if (gn.items.length > 0) {
-      pills.push('<span class="note-tag">' + gn.items.length + ' פריטים</span>');
-    } else if (gn.freeText && gn.freeText.trim()) {
-      pills.push('<span class="note-tag">יש הערה חופשית</span>');
-    }
-    summaryEl.innerHTML = pills.join('');
     renderGeneralNotesWhatIfBanner();
   }
 
@@ -216,7 +223,8 @@
     toggleBtn.classList.remove('hidden');
     var collapsed = hasContent ? !!gn.collapsed : false;
     body.classList.toggle('hidden', collapsed);
-    toggleBtn.textContent = !hasContent ? 'סגור' : (collapsed ? 'הצג ▾' : 'הסתר ▴');
+    var chevIcon = A.ICONS ? '<span class="icon icon-xs">' + (collapsed ? A.ICONS.chevronDown : A.ICONS.chevronUp) + '</span>' : '';
+    toggleBtn.innerHTML = !hasContent ? 'סגור' : ('<span>' + (collapsed ? 'הצג' : 'הסתר') + '</span>' + chevIcon);
     toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     if (document.activeElement !== freeEl) {
       freeEl.value = gn.freeText || '';
@@ -232,9 +240,12 @@
 
     var scopeRows = getActiveScopeRows();
     var unlockedRows = scopeRows.filter(function (r) { return !r.locked; });
-    var tabLabel = 'חשבון העדכני';
+    var tabLabel = 'תקציב';
+    var GN_CAP = 6;
+    var visibleGn = (!S.showAllGeneralNotes && gn.items.length > GN_CAP) ? gn.items.slice(0, GN_CAP) : gn.items;
+    var hiddenGnCount = gn.items.length - visibleGn.length;
 
-    listEl.innerHTML = gn.items.map(function (it, idx) {
+    listEl.innerHTML = visibleGn.map(function (it, idx) {
       if (!it.id) it.id = 'gn-' + idx + '-' + Date.now();
       var kind = it.kind || 'note';
       var amt = (it.amount !== '' && it.amount != null) ? it.amount : '';
@@ -289,12 +300,17 @@
           '</select>' +
           '<input class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + A.esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..."/>' +
           '<input class="input num gn-item-amount" dir="ltr" type="text" inputmode="decimal" data-gn-math="1" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + A.esc(amt) + '" placeholder="₪ / חישוב" title="ניתן להקליד גם חישוב (למשל 650+630)"/>' +
-          '<button type="button" class="btn btn-outlined gn-schedule-btn' + (isSchedOpen ? ' is-open' : '') + '" data-gn-schedule-toggle="' + A.esc(it.id) + '" title="שבץ פריט זה לחודש בטבלה">' + (isSchedOpen ? 'סגור ▴' : 'שבץ בחודש') + '</button>' +
+          '<button type="button" class="btn btn-outlined gn-schedule-btn' + (isSchedOpen ? ' is-open' : '') + '" data-gn-schedule-toggle="' + A.esc(it.id) + '" title="שבץ פריט זה לחודש בטבלה">' + (isSchedOpen ? 'סגור' : 'שבץ בחודש') + '</button>' +
           '<button type="button" class="btn btn-outlined gn-item-del" data-gn-del="' + idx + '" aria-label="מחק הערה">✕</button>' +
         '</div>' +
         schedulePanelHtml +
       '</div>';
-    }).join('');
+    }).join('') +
+    (gn.items.length > GN_CAP
+      ? '<div class="list-toggle-bar"><button type="button" class="btn btn-outlined" data-gn-toggle-show-all="1">' +
+          (hiddenGnCount > 0 ? ('הצג עוד (' + hiddenGnCount + ' נוספים)') : 'הצג פחות') +
+        '</button></div>'
+      : '');
   }
 
   function setupGeneralNotesHandlers() {
@@ -310,19 +326,32 @@
       });
     }
 
-    document.getElementById('toggleGeneralNotesBtn').addEventListener('click', function () {
+    function toggleNotesCard() {
       A.ensurePayloadIntegrity(S.appPayload);
       var gn = S.appPayload.generalNotes;
       var hasContent = gn.items.length > 0 || !!(gn.freeText && gn.freeText.trim());
       if (!hasContent) {
-        S.gnFormOpen = false;
+        S.gnFormOpen = !S.gnFormOpen;
         renderGeneralNotes();
         return;
       }
       gn.collapsed = !gn.collapsed;
       renderGeneralNotes();
       if (A.persistState) A.persistState();
+    }
+
+    document.getElementById('toggleGeneralNotesBtn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleNotesCard();
     });
+
+    var notesHeader = document.querySelector('#generalNotesCard [data-collapse-card="notes"]');
+    if (notesHeader) {
+      notesHeader.addEventListener('click', function (e) {
+        if (e.target && e.target.closest && e.target.closest('button, a, input, select')) return;
+        toggleNotesCard();
+      });
+    }
 
     document.getElementById('gnWhatIfToggleBtn').addEventListener('click', function () {
       A.ensurePayloadIntegrity(S.appPayload);
@@ -454,6 +483,13 @@
     });
 
     document.getElementById('generalNotesList').addEventListener('click', function (e) {
+      var showMoreGn = e.target.closest ? e.target.closest('[data-gn-toggle-show-all]') : null;
+      if (showMoreGn) {
+        S.showAllGeneralNotes = !S.showAllGeneralNotes;
+        renderGeneralNotes();
+        return;
+      }
+
       var toggleSched = e.target.closest ? e.target.closest('[data-gn-schedule-toggle]') : null;
       if (toggleSched) {
         var sid = toggleSched.dataset.gnScheduleToggle;
