@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@700;800;900&display=swap" rel="stylesheet" />
   <script src="js/theme-init.js?v=27"></script>
-  <link rel="stylesheet" href="styles.css?v=27" />
+  <link rel="stylesheet" href="styles.css?v=28" />
 </head>
 <body>
 
@@ -139,43 +139,47 @@
         </div>
 
         <div class="top-bar-actions">
-          <div class="action-pill-group" role="group" aria-label="ביטול וביצוע מחדש">
-            <button id="undoBtn" type="button" class="btn" disabled title="ביטול פעולה (Ctrl+Z)" aria-label="ביטול פעולה">
-              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></span>
-              <span class="btn-lbl">ביטול</span>
-              <span id="undoCountBadge" class="mini-count hidden">0</span>
+          <div class="top-bar-tools-group">
+            <div class="action-pill-group" role="group" aria-label="ביטול וביצוע מחדש">
+              <button id="undoBtn" type="button" class="btn" disabled title="ביטול פעולה (Ctrl+Z)" aria-label="ביטול פעולה">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></span>
+                <span class="btn-lbl">ביטול</span>
+                <span id="undoCountBadge" class="mini-count hidden">0</span>
+              </button>
+              <button id="redoBtn" type="button" class="btn" disabled title="בצע מחדש (Ctrl+Shift+Z)" aria-label="בצע מחדש">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg></span>
+                <span class="btn-lbl">מחדש</span>
+                <span id="redoCountBadge" class="mini-count hidden">0</span>
+              </button>
+            </div>
+
+            <button id="refreshCloudBtn" type="button" class="icon-btn icon-btn-tonal" title="רענן נתונים מ-Firebase" aria-label="רענן נתונים מ-Firebase">
+              <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></span>
             </button>
-            <button id="redoBtn" type="button" class="btn" disabled title="בצע מחדש (Ctrl+Shift+Z)" aria-label="בצע מחדש">
-              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg></span>
-              <span class="btn-lbl">מחדש</span>
-              <span id="redoCountBadge" class="mini-count hidden">0</span>
+
+            <button id="exportCsvBtn" type="button" class="icon-btn icon-btn-tonal" title="ייצוא הטבלה ל-CSV" aria-label="ייצוא ל-CSV">
+              <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
             </button>
           </div>
 
-          <button id="refreshCloudBtn" type="button" class="icon-btn icon-btn-tonal" title="רענן נתונים מ-Firebase" aria-label="רענן נתונים מ-Firebase">
-            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></span>
-          </button>
-
-          <button id="exportCsvBtn" type="button" class="icon-btn icon-btn-tonal" title="ייצוא הטבלה ל-CSV" aria-label="ייצוא ל-CSV">
-            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
-          </button>
-
-          <button id="cloudModalBtn" type="button" class="auth-chip" title="חשבון, עיצוב, הגדרות וגיבוי">
-            <span id="authChipAvatar" class="auth-avatar">
-              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 17.5L7.6 3.9c.15-.65 1.05-.72 1.3-.1l2.8 6.4 2.9-3.6c.4-.5 1.18-.3 1.3.33L19.5 17.5 12 22l-7.5-4.5z"/></svg></span>
-            </span>
-            <span class="auth-chip-text">
-              <span id="authChipName" class="auth-chip-name">הגדרות וגיבוי</span>
-              <span class="auth-chip-status">
-                <span id="saveStatusDot" class="status-dot-live"></span>
-                <span id="saveStatusText">מוכן</span>
+          <div class="top-bar-account-group">
+            <button id="cloudModalBtn" type="button" class="auth-chip" title="חשבון, עיצוב, הגדרות וגיבוי">
+              <span id="authChipAvatar" class="auth-avatar">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 17.5L7.6 3.9c.15-.65 1.05-.72 1.3-.1l2.8 6.4 2.9-3.6c.4-.5 1.18-.3 1.3.33L19.5 17.5 12 22l-7.5-4.5z"/></svg></span>
               </span>
-            </span>
-          </button>
+              <span class="auth-chip-text">
+                <span id="authChipName" class="auth-chip-name">הגדרות וגיבוי</span>
+                <span class="auth-chip-status">
+                  <span id="saveStatusDot" class="status-dot-live"></span>
+                  <span id="saveStatusText">מוכן</span>
+                </span>
+              </span>
+            </button>
 
-          <button id="lockNowBtn" type="button" class="icon-btn icon-btn-tonal" title="התנתק / החלף חשבון" aria-label="התנתק מהחשבון">
-            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg></span>
-          </button>
+            <button id="lockNowBtn" type="button" class="icon-btn icon-btn-tonal" title="התנתק / החלף חשבון" aria-label="התנתק מהחשבון">
+              <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg></span>
+            </button>
+          </div>
         </div>
       </header>
 
