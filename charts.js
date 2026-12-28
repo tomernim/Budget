@@ -290,7 +290,7 @@
 
     if (currentMonthIdx >= 0 && currentMonthIdx < rows.length) {
       var curColX = pad.l + stepX * currentMonthIdx;
-      svg += '<rect x="' + (curColX + 3) + '" y="' + pad.t + '" width="' + Math.max(0, stepX - 6) + '" height="' + ih + '" rx="14" fill="var(--md-primary-container)" fill-opacity="0.42"/>';
+      svg += '<rect x="' + (curColX + 3) + '" y="' + pad.t + '" width="' + Math.max(0, stepX - 6) + '" height="' + ih + '" fill="var(--md-primary-container)" fill-opacity="0.42"/>';
     }
 
     var pts = [];
@@ -315,7 +315,7 @@
           if (seg.v <= 0) return;
           var yBot = yScale(curIn);
           var yTop = yScale(curIn + seg.v);
-          svg += '<rect x="' + inX + '" y="' + yTop + '" width="' + stackBarW + '" height="' + Math.max(0, yBot - yTop) + '" rx="6" fill="' + seg.col + '"/>';
+          svg += '<rect x="' + inX + '" y="' + yTop + '" width="' + stackBarW + '" height="' + Math.max(0, yBot - yTop) + '" fill="' + seg.col + '"/>';
           curIn += seg.v;
         });
 
@@ -331,7 +331,7 @@
           if (seg.v <= 0) return;
           var yBot = yScale(curOut);
           var yTop = yScale(curOut + seg.v);
-          svg += '<rect x="' + outX + '" y="' + yTop + '" width="' + stackBarW + '" height="' + Math.max(0, yBot - yTop) + '" rx="6" fill="' + seg.col + '"/>';
+          svg += '<rect x="' + outX + '" y="' + yTop + '" width="' + stackBarW + '" height="' + Math.max(0, yBot - yTop) + '" fill="' + seg.col + '"/>';
           curOut += seg.v;
         });
       } else {
@@ -349,7 +349,7 @@
         arr.forEach(function (s, si) {
           var bx = sx + si * (barW + 2.5);
           var yt = yScale(Math.max(0, s.v));
-          svg += '<rect x="' + bx + '" y="' + yt + '" width="' + barW + '" height="' + Math.max(0, zeroY - yt) + '" rx="5.5" fill="' + s.col + '"/>';
+          svg += '<rect x="' + bx + '" y="' + yt + '" width="' + barW + '" height="' + Math.max(0, zeroY - yt) + '" fill="' + s.col + '"/>';
         });
       }
 
@@ -403,7 +403,7 @@
     rows.forEach(function (r, idx) {
       var colX = pad.l + stepX * idx;
       var ariaLbl = (r.month || ('חודש ' + (idx + 1))) + ': יתרה ' + fmt(r.endBalance) + ', הכנסות ' + fmt(r.income) + ', שוטפות ' + fmt(r.ongoing);
-      svg += '<rect class="chart-hit-col" tabindex="0" role="button" aria-label="' + esc(ariaLbl) + '" data-chart-idx="' + idx + '" x="' + colX + '" y="' + pad.t + '" width="' + stepX + '" height="' + (h - pad.t - pad.b + 24) + '" rx="12"/>';
+      svg += '<rect class="chart-hit-col" tabindex="0" role="button" aria-label="' + esc(ariaLbl) + '" data-chart-idx="' + idx + '" x="' + colX + '" y="' + pad.t + '" width="' + stepX + '" height="' + (h - pad.t - pad.b + 24) + '"/>';
     });
 
     c.innerHTML = '<svg direction="ltr" viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:auto;min-width:560px;direction:ltr;">' + svg + '</svg>';
@@ -522,7 +522,7 @@
 
       var hitW = count > 1 ? Math.max(26, step) : Math.min(120, iw);
       var ariaSim = label + (mRow ? (', תוכנית נוכחית ' + fmt(mRow.endBalance)) : '') + (sRow ? (', מסלול החיסכון ' + fmt(sRow.endBalance)) : '');
-      svg += '<rect class="chart-hit-col" tabindex="0" role="button" aria-label="' + esc(ariaSim) + '" data-chart-idx="' + idx + '" x="' + (cx - hitW / 2) + '" y="' + pad.t + '" width="' + hitW + '" height="' + (ih + 24) + '" rx="8"/>';
+      svg += '<rect class="chart-hit-col" tabindex="0" role="button" aria-label="' + esc(ariaSim) + '" data-chart-idx="' + idx + '" x="' + (cx - hitW / 2) + '" y="' + pad.t + '" width="' + hitW + '" height="' + (ih + 24) + '"/>';
     }
 
     c.innerHTML = '<svg direction="ltr" viewBox="0 0 ' + cw + ' ' + ch + '" style="width:100%;height:auto;min-width:' + Math.min(cw, 540) + 'px;direction:ltr;">' + svg + '</svg>';
