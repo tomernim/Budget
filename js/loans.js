@@ -73,6 +73,7 @@
   function renderLoansSection() {
     var ctx = getLoanCtx();
     var body = document.getElementById('mainLoansBody');
+    var emptyEl = document.getElementById('mainLoansEmpty');
     var toggleBtn = document.getElementById('toggleMainLoansBtn');
     var summaryEl = document.getElementById('mainLoansSummary');
     var listEl = document.getElementById('mainLoansList');
@@ -81,9 +82,22 @@
     var retSel = document.getElementById('mainLoanNewReturnMonth');
     if (!body || !toggleBtn || !summaryEl || !listEl || !giveSel || !retSel) return;
 
-    var collapsed = ctx.isCollapsed();
+    var hasLoans = ctx.loans.length > 0;
+    var showCompactEmpty = !hasLoans && !S.loansFormOpen;
+
+    if (emptyEl) emptyEl.classList.toggle('hidden', !showCompactEmpty);
+    if (showCompactEmpty) {
+      body.classList.add('hidden');
+      toggleBtn.classList.add('hidden');
+      summaryEl.innerHTML = '';
+      listEl.innerHTML = '';
+      return;
+    }
+
+    toggleBtn.classList.remove('hidden');
+    var collapsed = hasLoans ? ctx.isCollapsed() : false;
     body.classList.toggle('hidden', collapsed);
-    toggleBtn.textContent = collapsed ? 'הצג ▾' : 'הסתר ▴';
+    toggleBtn.textContent = !hasLoans ? 'סגור' : (collapsed ? 'הצג ▾' : 'הסתר ▴');
     toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
 
     var openLent = 0, openBorrowed = 0, openCount = 0, repaidCount = 0;
@@ -99,7 +113,7 @@
       }
     });
     var pills = [];
-    if (ctx.loans.length > 0) {
+    if (hasLoans) {
       if (openLent > 0) {
         pills.push('<span class="note-tag num" style="color:var(--c-loan-in);">ממתין להחזר אליי: ' + A.fmt(openLent) + '</span>');
       }
@@ -107,10 +121,10 @@
         pills.push('<span class="note-tag num" style="color:var(--c-loan-out);">נותר לי להחזיר: ' + A.fmt(openBorrowed) + '</span>');
       }
       if (openCount === 0 && repaidCount > 0) {
-        pills.push('<span class="note-tag" style="color:var(--net-pos);">✓ הכל הוחזר (' + repaidCount + ')</span>');
+        pills.push('<span class="note-tag" style="color:var(--net-pos);">הכל הוחזר (' + repaidCount + ')</span>');
       } else if (openCount > 0 || repaidCount > 0) {
-        var cntText = openCount + ' פתוחות' + (repaidCount > 0 ? ' · ' + repaidCount + ' הוחזרו' : '');
-        pills.push('<span class="note-tag">' + cntText + '</span>');
+        if (openCount > 0) pills.push('<span class="note-tag">' + openCount + ' פתוחות</span>');
+        if (repaidCount > 0) pills.push('<span class="note-tag">' + repaidCount + ' הוחזרו</span>');
       }
     }
     summaryEl.innerHTML = pills.join('');
@@ -137,10 +151,12 @@
     retSel.innerHTML = buildMonthOptionsHtml(ctx.rows, curRet, false, '', false);
     updateLoanFormDirectionLabels();
 
-    if (!ctx.loans.length) {
-      listEl.innerHTML = '<div class="gn-empty">אין עדיין הלוואות. ניתן להוסיף הלוואה שנתת או הלוואה שלקחת, לפרוס החזר למספר תשלומים ולסמן כשהוחזרה.</div>';
+    if (!hasLoans) {
+      listEl.innerHTML = '';
       return;
     }
+
+    var lockIconHtml = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.lock + '</span>' : '';
 
     listEl.innerHTML = ctx.loans.map(function (loan, idx) {
       var isBorrowed = loan.direction === 'borrowed';
@@ -160,7 +176,7 @@
       var retLabelText = isBorrowed ? (instCount > 1 ? 'החזר שלי החל מ-' : 'חודש החזר שלי (-)') : (instCount > 1 ? 'החזר אליי החל מ-' : 'חודש החזר אליי (+)');
 
       var repaidText = isRepaid
-        ? (isBorrowed ? '✓ שולם' : '✓ הוחזר')
+        ? (isBorrowed ? 'שולם' : 'הוחזר')
         : (isBorrowed ? 'סמן כשולם' : 'סמן כהוחזר');
 
       var metaPills = [];
@@ -169,11 +185,12 @@
         var lastM = sched.parts[sched.parts.length - 1].month;
         var perMonthApprox = Math.round((Number(loan.amount) || 0) / instCount);
         var rangeTxt = sched.parts.length > 1 ? (firstM + ' ← ' + lastM) : firstM;
-        metaPills.push('<span class="loan-schedule-pill num">📅 ' + instCount + ' תשלומים (~' + A.fmt(perMonthApprox) + '/ח׳) · ' + A.esc(rangeTxt) + '</span>');
+        metaPills.push('<span class="loan-schedule-pill num">' + instCount + ' תשלומים (~' + A.fmt(perMonthApprox) + '/ח׳)</span>');
+        metaPills.push('<span class="loan-schedule-pill">' + A.esc(rangeTxt) + '</span>');
         if (sched.scheduledCount < sched.totalCount) {
           var missing = sched.totalCount - sched.scheduledCount;
           var addMoreTxt = missing === 1 ? 'הוסף עוד חודש אחד בטבלה' : ('הוסף עוד ' + missing + ' חודשים בטבלה');
-          metaPills.push('<span class="loan-schedule-pill is-warn">⚠️ נפרס על ' + sched.scheduledCount + ' מתוך ' + sched.totalCount + ' חודשים קיימים (' + addMoreTxt + ')</span>');
+          metaPills.push('<span class="loan-schedule-pill is-warn">נפרס על ' + sched.scheduledCount + ' מתוך ' + sched.totalCount + ' חודשים קיימים (' + addMoreTxt + ')</span>');
         }
       }
 
@@ -182,15 +199,15 @@
       return '<div class="' + cardCls + '" data-loan-item="' + idx + '">' +
         '<div class="loan-card-top">' +
           '<select class="input loan-item-dir" data-loan-idx="' + idx + '" data-loan-field="direction" aria-label="סוג הלוואה" title="' + (anyLocked ? 'לא ניתן לשנות סוג הלוואה כשחודש מקושר נעול' : 'סוג הלוואה') + '"' + (anyLocked ? ' disabled' : '') + '>' +
-            '<option value="lent"' + (!isBorrowed ? ' selected' : '') + '>📤 נתתי</option>' +
-            '<option value="borrowed"' + (isBorrowed ? ' selected' : '') + '>📥 לקחתי</option>' +
+            '<option value="lent"' + (!isBorrowed ? ' selected' : '') + '>נתתי</option>' +
+            '<option value="borrowed"' + (isBorrowed ? ' selected' : '') + '>לקחתי</option>' +
           '</select>' +
           '<input class="input num loan-item-amount" dir="ltr" type="text" inputmode="decimal" data-loan-math="1" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + A.esc(loan.amount) + '" placeholder="סכום ₪" title="' + A.esc(amtTitle) + '"' + (anyLocked ? ' disabled' : '') + '/>' +
           '<input class="input loan-item-note" type="text" data-loan-idx="' + idx + '" data-loan-field="note" value="' + A.esc(loan.note || '') + '" placeholder="תיאור (למי / ממי / על מה)"' + (allLocked ? ' disabled' : '') + '/>' +
           '<button type="button" class="btn btn-outlined loan-repaid-btn' + (isRepaid ? ' is-repaid' : '') + '" data-loan-toggle-repaid="' + idx + '" aria-pressed="' + (isRepaid ? 'true' : 'false') + '" title="' + (isRepaid ? 'לחץ להחזרה לסטטוס פתוח' : 'סמן כהלוואה שהוחזרה (שומר על היסטוריית התזרים בטבלה)') + '">' + repaidText + '</button>' +
           (anyLocked
-            ? '<span class="note-tag loan-item-end" title="' + A.esc(giveLocked && !retLocked ? 'חודש המתן/קבלה נעול — עדיין ניתן לעדכן תיאור, חודש החזר, תשלומים וסטטוס' : 'אחד החודשים המקושרים נעול') + '">🔒 ' + (allLocked ? 'נעול' : 'חלקי') + '</span>'
-            : '<button type="button" class="btn loan-item-end" style="padding:6px 10px;" data-loan-del="' + idx + '" aria-label="מחק הלוואה" title="מחק הלוואה">✕</button>') +
+            ? '<span class="note-tag loan-item-end" title="' + A.esc(giveLocked && !retLocked ? 'חודש המתן/קבלה נעול — עדיין ניתן לעדכן תיאור, חודש החזר, תשלומים וסטטוס' : 'אחד החודשים המקושרים נעול') + '">' + lockIconHtml + (allLocked ? 'נעול' : 'חלקי') + '</span>'
+            : '<button type="button" class="btn btn-outlined loan-item-end" style="padding:6px 10px;" data-loan-del="' + idx + '" aria-label="מחק הלוואה" title="מחק הלוואה">✕</button>') +
         '</div>' +
         '<div class="loan-card-schedule">' +
           '<div class="loan-field loan-sched-give">' +
@@ -279,16 +296,18 @@
     amtEl.value = '';
     noteEl.value = '';
     if (instEl) instEl.value = '1';
+    S.loansFormOpen = false;
     A.onMainDataChanged();
     if (A.renderMain) A.renderMain();
     if (A.persistState) A.persistState();
-    var msg = direction === 'borrowed' ? 'הלוואה שנלקחה נוספה ✓' : 'הלוואה נוספה ✓';
+    var msg = direction === 'borrowed' ? 'הלוואה שנלקחה נוספה' : 'הלוואה נוספה';
     if (installments > 1) msg += ' (' + installments + ' תשלומים)';
     A.showToast(msg);
   }
 
   function setupLoanScopeHandlers() {
     var toggleBtn = document.getElementById('toggleMainLoansBtn');
+    var showFormBtn = document.getElementById('mainLoansShowFormBtn');
     var addBtn = document.getElementById('mainLoanAddBtn');
     var dirEl = document.getElementById('mainLoanNewDirection');
     var amtEl = document.getElementById('mainLoanNewAmount');
@@ -298,8 +317,23 @@
     var listEl = document.getElementById('mainLoansList');
     if (!toggleBtn || !addBtn || !listEl) return;
 
+    if (showFormBtn) {
+      showFormBtn.addEventListener('click', function () {
+        var c = getLoanCtx();
+        S.loansFormOpen = true;
+        c.setCollapsed(false);
+        renderLoansSection();
+        if (amtEl) amtEl.focus();
+      });
+    }
+
     toggleBtn.addEventListener('click', function () {
       var c = getLoanCtx();
+      if (!c.loans.length) {
+        S.loansFormOpen = false;
+        renderLoansSection();
+        return;
+      }
       c.setCollapsed(!c.isCollapsed());
       renderLoansSection();
       if (A.persistState) A.persistState();
@@ -421,8 +455,8 @@
         if (A.renderMain) A.renderMain();
         else renderLoansSection();
         if (A.persistState) A.persistState();
-        var doneLbl = rLoan.direction === 'borrowed' ? 'סומן כשולם ✓' : 'סומן כהוחזר ✓';
-        A.showToast(rLoan.repaid ? doneLbl : 'הוחזר לסטטוס פתוח', '↶ בטל', A.performUndo);
+        var doneLbl = rLoan.direction === 'borrowed' ? 'סומן כשולם' : 'סומן כהוחזר';
+        A.showToast(rLoan.repaid ? doneLbl : 'הוחזר לסטטוס פתוח', 'בטל', A.performUndo);
         return;
       }
 
@@ -442,10 +476,11 @@
       }
       A.pushUndo('main', 'מחיקת הלוואה');
       c.loans.splice(idx, 1);
+      if (!c.loans.length) S.loansFormOpen = false;
       A.onMainDataChanged();
       if (A.renderMain) A.renderMain();
       if (A.persistState) A.persistState();
-      A.showToast('ההלוואה נמחקה', '↶ בטל', A.performUndo);
+      A.showToast('ההלוואה נמחקה', 'בטל', A.performUndo);
     });
   }
 
