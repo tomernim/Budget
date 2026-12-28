@@ -104,6 +104,11 @@
     }
 
     if (!spotlightRowElement('main', idxNum)) {
+      if (!S.mainTableShowAll) {
+        S.mainTableShowAll = true;
+        renderMain();
+        if (spotlightRowElement('main', idxNum)) return;
+      }
       S.rangeFilters.main = 'all';
       A.safeLocSet(C.RANGE_FILTER_MAIN_KEY, 'all');
       syncUrlState();
@@ -229,7 +234,6 @@
     var cushionLabel = cushion > 0 ? ('כרית ביטחון: ' + A.fmt(cushion)) : 'הגדר כרית ביטחון';
     var shieldIcon = A.ICONS ? '<span class="icon icon-sm">' + A.ICONS.shield + '</span>' : '';
     var editIcon = A.ICONS ? '<span class="icon" style="width:14px;height:14px;">' + A.ICONS.edit + '</span>' : '';
-    var bankIcon = A.ICONS ? '<span class="icon icon-sm">' + A.ICONS.bank + '</span>' : '';
 
     var whatIfPillHtml = '';
     if (S.gnWhatIfEnabled && A.computeGeneralNotesWhatIf) {
@@ -278,19 +282,19 @@
       '<div class="hero-card summary-hero-compact">' +
         '<div class="summary-hero-top">' +
           '<div class="hero-main-block">' +
-            '<div class="hero-eyebrow">כסף בחשבון בסוף התקופה (עו״ש נטו)</div>' +
+            '<h2 class="summary-hero-label">יתרה בסוף התקופה</h2>' +
             '<div class="summary-hero-amount-row">' +
               '<div class="hero-amount tabular' + (viewData.endBalance < 0 ? ' is-danger' : '') + '" data-hero-end-balance>' + (viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance)) + '</div>' +
               '<div class="hero-subline tabular">' +
                 '<span>' + growthLbl + ' <strong>' + A.fmtSigned(viewData.netGrowth) + '</strong></span>' +
                 '<span>הכנסות: ' + A.fmt(viewData.totalIncome) + '</span>' +
                 '<span>השקעות: ' + A.fmt(viewData.totalInvest) + ' (' + invPct + '%)</span>' +
+                '<span>' + monthCountChip + '</span>' +
               '</div>' +
             '</div>' +
             heroInlineEditor +
           '</div>' +
           '<div class="summary-hero-pills">' +
-            '<span class="hero-pill num">' + monthCountChip + '</span>' +
             '<button type="button" class="hero-pill num" data-edit-safety-cushion title="לחץ להגדרת סף כרית ביטחון להתראות">' +
               shieldIcon + '<span>' + cushionLabel + '</span>' + editIcon +
             '</button>' +
@@ -309,13 +313,10 @@
           '<span class="highlight-card-label">תזרים נטו + השקעות</span>' +
           '<span class="highlight-card-value tabular" style="color:' + (totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)') + '">' + A.fmtSignedPlain(totalNetWithInvest) + '</span>' +
           '<div class="highlight-card-meta">' +
-            '<span class="kpi-chip num">ממוצע ' + A.fmtSignedPlain(avgNetWithInvest) + '/ח׳</span>' +
-            (viewData.totalIncome > 0 ? '<span class="tag-pill primary num">' + netWithInvestPct + '% מהכנסות</span>' : '') +
+            '<span class="muted num">ממוצע ' + A.fmtSignedPlain(avgNetWithInvest) + ' לחודש</span>' +
+            (viewData.totalIncome > 0 ? '<span class="muted num">' + netWithInvestPct + '% מההכנסות</span>' : '') +
           '</div>' +
         '</div>' +
-        '<button type="button" class="btn btn-outlined" data-hero-open-mc="1" title="פתח אשף סגירת חודש והתאמה לבנק">' +
-          bankIcon + '<span>סגירת חודש</span>' +
-        '</button>' +
       '</div>';
 
     document.getElementById('mainKpis').innerHTML = heroCardHtml + sideHighlightHtml;
@@ -390,6 +391,52 @@
     var lockIconHtml = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.lock + '</span>' : '';
     var unlockIconHtml = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.unlock + '</span>' : '';
     var bankIconHtml = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.bank + '</span>' : '';
+    var upIconHtml = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.chevronUp + '</span>' : '';
+    var downIconHtml = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.chevronDown + '</span>' : '';
+    var resetIconHtml = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.reset + '</span>' : '';
+
+    var DEFAULT_VISIBLE_MONTHS = 6;
+    var hasSearch = !!String(q || '').trim();
+    var visibleEntries = filtered;
+    var hiddenRowsCount = 0;
+    if (!hasSearch && !S.mainTableShowAll && filtered.length > DEFAULT_VISIBLE_MONTHS) {
+      var anchorPos = -1;
+      for (var fi = 0; fi < filtered.length; fi++) {
+        if (filtered[fi].idx === curIdx) { anchorPos = fi; break; }
+      }
+      if (anchorPos < 0) {
+        for (var ui = 0; ui < filtered.length; ui++) {
+          if (!filtered[ui].r.locked) { anchorPos = ui; break; }
+        }
+      }
+      if (anchorPos < 0) anchorPos = 0;
+      var winStart = Math.max(0, anchorPos - 1);
+      var winEnd = Math.min(filtered.length, winStart + DEFAULT_VISIBLE_MONTHS);
+      if (winEnd - winStart < DEFAULT_VISIBLE_MONTHS) {
+        winStart = Math.max(0, winEnd - DEFAULT_VISIBLE_MONTHS);
+      }
+      visibleEntries = filtered.slice(winStart, winEnd);
+      hiddenRowsCount = filtered.length - visibleEntries.length;
+    }
+
+    var moreBar = document.getElementById('mainTableMoreBar');
+    if (moreBar) {
+      if (!hasSearch && filtered.length > DEFAULT_VISIBLE_MONTHS) {
+        moreBar.classList.remove('hidden');
+        if (hiddenRowsCount > 0) {
+          moreBar.innerHTML =
+            '<span class="muted">מציג ' + visibleEntries.length + ' מתוך ' + filtered.length + ' חודשים (סביב החודש הנוכחי)</span>' +
+            '<button type="button" class="btn btn-outlined" data-main-toggle-show-all="1">הצג עוד (' + hiddenRowsCount + ' נוספים)</button>';
+        } else {
+          moreBar.innerHTML =
+            '<span class="muted">מציג את כל ' + filtered.length + ' החודשים</span>' +
+            '<button type="button" class="btn btn-outlined" data-main-toggle-show-all="1">הצג פחות</button>';
+        }
+      } else {
+        moreBar.classList.add('hidden');
+        moreBar.innerHTML = '';
+      }
+    }
 
     var isMobile = A.isMobileViewport ? A.isMobileViewport() : false;
     var tbody = document.getElementById('mainTableBody');
@@ -401,24 +448,22 @@
     var totalNetInvCol = totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
     var footEndCol = data.endBalance < 0 ? 'var(--error)' : 'var(--success)';
     var footLabel = data.isFiltered ? ('סה״כ בטווח (' + data.rows.length + ')') : 'סה״כ';
-    var emptyTableMsg = String(q || '').trim()
+    var emptyTableMsg = hasSearch
       ? ('לא נמצאו חודשים התואמים לחיפוש "' + A.esc(q) + '"')
-      : 'אין עדיין חודשים בטבלה — לחץ על "+ הוסף חודש" כדי להתחיל';
+      : 'אין עדיין חודשים בתקציב — לחץ על "הוסף חודש" כדי להתחיל';
 
     if (!isMobile) {
       if (mobileList && mobileList.childNodes.length) mobileList.innerHTML = '';
-      if (!filtered.length) {
+      if (!visibleEntries.length) {
         tbody.innerHTML = '<tr><td colspan="' + colCount + '" style="text-align:center;padding:24px;" class="muted">' + emptyTableMsg + '</td></tr>';
       } else {
-        tbody.innerHTML = filtered.map(function (entry) {
+        tbody.innerHTML = visibleEntries.map(function (entry) {
           var r = entry.r;
           var idx = entry.idx;
           var isCurrent = idx === curIdx;
           var isPast = curIdx >= 0 && idx < curIdx;
           var timeCls = isCurrent ? ' row-current-month' : (isPast ? ' row-past-month' : '');
-          var monthBadge = isCurrent
-            ? '<div><span class="current-month-pill">החודש</span></div>'
-            : (isPast && !r.locked ? '<div><span class="past-month-pill">עבר</span></div>' : '');
+          var monthBadge = isCurrent ? '<div><span class="current-month-pill">החודש</span></div>' : '';
           var endStateCls = r.endBalance < 0 ? ' cell-end-danger' : (cushion > 0 && r.endBalance < cushion ? ' cell-end-warn' : '');
           var endMetaHtml = A.renderEndBalanceMetaHtml('main', r, idx, cushion);
 
@@ -479,12 +524,12 @@
               '<td class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + A.fmtSignedPlain(r.net) + '</td>' +
               '<td class="num nowrap" data-net-invest-cell="' + idx + '" style="font-weight:700;color:' + netInvCol + '">' + A.fmtSignedPlain(netWithInv) + '</td>' +
               '<td><div><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="font-weight:700;min-width:64px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + A.esc(endTitle) + '"/>' +
-                (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + A.esc(A.fmt(r.calcEndBalance)) + ')">↺</button>' : '') +
+                (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + A.esc(A.fmt(r.calcEndBalance)) + ')" aria-label="חזרה לחישוב אוטומטי">' + resetIconHtml + '</button>' : '') +
               '</div>' + endMetaHtml + '</div></td>' +
               '<td>' + A.renderNotesPreviewCell('main', r, idx, isOpen) + '</td>' +
               '<td style="text-align:center;"><div class="row-actions-cell">' +
-                '<button type="button" class="btn btn-outlined move-btn" data-main-move="' + idx + '" data-dir="-1" title="הזז למעלה" aria-label="הזז חודש למעלה"' + (canMoveUp ? '' : ' disabled') + '>↑</button>' +
-                '<button type="button" class="btn btn-outlined move-btn" data-main-move="' + idx + '" data-dir="1" title="הזז למטה" aria-label="הזז חודש למטה"' + (canMoveDown ? '' : ' disabled') + '>↓</button>' +
+                '<button type="button" class="btn btn-outlined move-btn" data-main-move="' + idx + '" data-dir="-1" title="הזז למעלה" aria-label="הזז חודש למעלה"' + (canMoveUp ? '' : ' disabled') + '>' + upIconHtml + '</button>' +
+                '<button type="button" class="btn btn-outlined move-btn" data-main-move="' + idx + '" data-dir="1" title="הזז למטה" aria-label="הזז חודש למטה"' + (canMoveDown ? '' : ' disabled') + '>' + downIconHtml + '</button>' +
                 '<button type="button" class="btn btn-outlined row-close-btn" data-main-close-month="' + idx + '" title="סגירת חודש והתאמה לבנק" aria-label="סגירת חודש והתאמה לבנק">' + bankIconHtml + '</button>' +
                 '<button type="button" class="btn btn-outlined row-lock-btn" data-main-lock="' + idx + '" title="נעל עריכת חודש" aria-label="נעל חודש">' + unlockIconHtml + '</button>' +
                 '<button type="button" class="btn btn-outlined row-del-btn" data-main-del="' + idx + '" title="מחק חודש" aria-label="מחק חודש">✕</button>' +
@@ -516,10 +561,10 @@
     if (tfoot && tfoot.childNodes.length) tfoot.innerHTML = '';
 
     if (mobileList) {
-      if (!filtered.length) {
+      if (!visibleEntries.length) {
         mobileList.innerHTML = '<div class="gn-empty">' + emptyTableMsg + '</div>';
       } else {
-        mobileList.innerHTML = filtered.map(function (entry) {
+        mobileList.innerHTML = visibleEntries.map(function (entry) {
           var r = entry.r;
           var idx = entry.idx;
           var isCurrent = idx === curIdx;
@@ -563,24 +608,24 @@
           }
 
           var mobileTimeBadge = isCurrent
-            ? '<div class="row" style="gap:6px;"><span class="current-month-pill" style="margin-top:0;">החודש הנוכחי</span></div>'
-            : (isPast ? '<div class="row" style="gap:6px;"><span class="past-month-pill" style="margin-top:0;">חודש שעבר</span></div>' : '');
+            ? '<div class="row" style="gap:6px;"><span class="current-month-pill" style="margin-top:0;">החודש</span></div>'
+            : '';
 
           return '<div class="m-row-card' + timeCls + '" data-main-row-idx="' + idx + '">' +
             mobileTimeBadge +
             '<div class="m-row-head">' +
               '<input class="m-month-input" type="text" data-idx="' + idx + '" data-field="month" value="' + A.esc(r.month) + '"/>' +
-              '<button type="button" class="btn btn-outlined" style="padding:6px 8px;" data-main-move="' + idx + '" data-dir="-1" aria-label="הזז למעלה"' + (canMoveUp ? '' : ' disabled') + '>↑</button>' +
-              '<button type="button" class="btn btn-outlined" style="padding:6px 8px;" data-main-move="' + idx + '" data-dir="1" aria-label="הזז למטה"' + (canMoveDown ? '' : ' disabled') + '>↓</button>' +
-              (hasOngoingItems ? '' : '<button type="button" class="btn" style="padding:6px 10px;" data-main-mode="' + idx + '">' + A.esc(modeLbl) + '</button>') +
-              '<button type="button" class="btn btn-outlined" style="padding:6px 9px;" data-main-close-month="' + idx + '" title="סגירת חודש והתאמה לבנק" aria-label="סגירת חודש והתאמה לבנק">' + bankIconHtml + '</button>' +
-              '<button type="button" class="btn btn-outlined row-lock-btn" style="padding:6px 9px;" data-main-lock="' + idx + '" aria-label="נעל חודש">' + unlockIconHtml + '</button>' +
-              '<button type="button" class="btn btn-outlined" style="padding:6px 9px;" data-main-del="' + idx + '" aria-label="מחק חודש">✕</button>' +
+              '<button type="button" class="btn btn-outlined" data-main-move="' + idx + '" data-dir="-1" aria-label="הזז למעלה"' + (canMoveUp ? '' : ' disabled') + '>' + upIconHtml + '</button>' +
+              '<button type="button" class="btn btn-outlined" data-main-move="' + idx + '" data-dir="1" aria-label="הזז למטה"' + (canMoveDown ? '' : ' disabled') + '>' + downIconHtml + '</button>' +
+              (hasOngoingItems ? '' : '<button type="button" class="btn btn-outlined" data-main-mode="' + idx + '">' + A.esc(modeLbl) + '</button>') +
+              '<button type="button" class="btn btn-outlined" data-main-close-month="' + idx + '" title="סגירת חודש והתאמה לבנק" aria-label="סגירת חודש והתאמה לבנק">' + bankIconHtml + '</button>' +
+              '<button type="button" class="btn btn-outlined row-lock-btn" data-main-lock="' + idx + '" aria-label="נעל חודש">' + unlockIconHtml + '</button>' +
+              '<button type="button" class="btn btn-outlined" data-main-del="' + idx + '" aria-label="מחק חודש">✕</button>' +
             '</div>' +
             '<div class="m-summary-strip">' +
               '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-net-cell="' + idx + '" style="color:' + netCol + '">' + A.fmtSignedPlain(r.net) + '</strong></div>' +
               '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו + השקעות</span><strong class="num" data-net-invest-cell="' + idx + '" style="color:' + netInvCol + '">' + A.fmtSignedPlain(netWithInv) + '</strong></div>' +
-              '<div class="m-summary-cell m-summary-cell-full"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="padding:6px 8px;font-size:15px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">↺</button>' : '') + '</div>' + endMetaHtml + '</div>' +
+              '<div class="m-summary-cell m-summary-cell-full"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="padding:6px 8px;font-size:15px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">' + resetIconHtml + '</button>' : '') + '</div>' + endMetaHtml + '</div>' +
             '</div>' +
             '<div class="m-fields-grid">' +
               A.renderMobileCatField('main', r, idx, 'הכנסות צפויות', 'income', 'incomeItems') +
@@ -604,7 +649,7 @@
             (hasLoans ? '<div class="m-summary-cell"><span class="m-field-label">הלוואה יוצאת</span><strong class="num">' + A.fmt(data.totalLoanGiven) + '</strong></div>' : '') +
             '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-main-foot-net style="color:' + totalNetCol + '">' + A.fmtSignedPlain(totalNet) + '</strong></div>' +
             '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו + השקעות</span><strong class="num" data-main-foot-net-invest style="color:' + totalNetInvCol + '">' + A.fmtSignedPlain(totalNetWithInvest) + '</strong></div>' +
-            '<div class="m-summary-cell m-totals-cell-full"><span class="m-field-label">יתרה סופית</span><strong class="num" data-main-foot-end style="color:' + footEndCol + '">' + A.fmt(data.endBalance) + '</strong></div>' +
+            '<div class="m-summary-cell m-totals-cell-full"><span class="m-field-label">יתרה בסוף חודש</span><strong class="num" data-main-foot-end style="color:' + footEndCol + '">' + A.fmt(data.endBalance) + '</strong></div>' +
           '</div>' +
         '</div>';
       }
@@ -643,7 +688,7 @@
     if (titleEl) {
       titleEl.textContent = isMain
         ? 'ניהול תקציב כי אני אחראי ותותח'
-        : 'סימולטור יעדים AI';
+        : 'סימולטור יעדים';
     }
     document.getElementById('panel-main').classList.toggle('hidden', !isMain);
     document.getElementById('panel-simulator').classList.toggle('hidden', isMain);
@@ -982,7 +1027,7 @@
 
   function applyMainPropagateForward(specOverride, applyMode) {
     if (S.isBootSyncPending) {
-      A.showToast('ממתין להשלמת הסנכרון מ-Firebase...');
+      A.showToast('ממתין להשלמת הסנכרון מהענן...');
       return;
     }
     var spec = specOverride || S.pendingMainPropagate;
@@ -1281,7 +1326,7 @@
     A.onMainDataChanged();
     renderMain();
     if (A.persistState) A.persistState();
-    A.showToast('החודש "' + monthName + '" נמחק', '↶ בטל', A.performUndo);
+    A.showToast('החודש "' + monthName + '" נמחק', 'בטל', A.performUndo);
   }
 
   function handleMainClick(e) {
@@ -1499,13 +1544,8 @@
       renderMain();
     });
 
-    // Hero KPI inline safety cushion editor & Month-Close CTA
+    // Hero KPI inline safety cushion editor
     document.getElementById('mainKpis').addEventListener('click', function (e) {
-      var heroMc = e.target.closest ? e.target.closest('[data-hero-open-mc]') : null;
-      if (heroMc) {
-        if (A.openMonthCloseModal) A.openMonthCloseModal();
-        return;
-      }
       var editCushion = e.target.closest ? e.target.closest('[data-edit-safety-cushion]') : null;
       if (editCushion) {
         S.isEditingSafetyCushion = !S.isEditingSafetyCushion;
@@ -1521,7 +1561,7 @@
           S.isEditingSafetyCushion = false;
           renderMain();
           if (A.persistState) A.persistState();
-          A.showToast(S.appPayload.mainData.v2SafetyCushion > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(S.appPayload.mainData.v2SafetyCushion) + ' ✓') : 'כרית הביטחון כובתה ✓');
+          A.showToast(S.appPayload.mainData.v2SafetyCushion > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(S.appPayload.mainData.v2SafetyCushion)) : 'כרית הביטחון כובתה');
         }
         return;
       }
@@ -1546,7 +1586,7 @@
         S.isEditingSafetyCushion = false;
         renderMain();
         if (A.persistState) A.persistState();
-        A.showToast(S.appPayload.mainData.v2SafetyCushion > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(S.appPayload.mainData.v2SafetyCushion) + ' ✓') : 'כרית הביטחון כובתה ✓');
+        A.showToast(S.appPayload.mainData.v2SafetyCushion > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(S.appPayload.mainData.v2SafetyCushion)) : 'כרית הביטחון כובתה');
       } else if (e.key === 'Escape') {
         S.isEditingSafetyCushion = false;
         renderMain();
@@ -1635,15 +1675,35 @@
     })();
 
     // Main Table Actions
+    var moreBarEl = document.getElementById('mainTableMoreBar');
+    if (moreBarEl) {
+      moreBarEl.addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('[data-main-toggle-show-all]') : null;
+        if (!btn) return;
+        S.mainTableShowAll = !S.mainTableShowAll;
+        if (lastMainRenderCtx) {
+          renderMainTable(
+            lastMainRenderCtx.viewData,
+            lastMainRenderCtx.fullData,
+            lastMainRenderCtx.currentMonthFullIdx,
+            lastMainRenderCtx.safetyCushion
+          );
+        } else {
+          renderMain();
+        }
+      });
+    }
+
     document.getElementById('addMainRowBtn').addEventListener('click', function () {
       if (S.isBootSyncPending) {
-        A.showToast('ממתין להשלמת הסנכרון מ-Firebase...');
+        A.showToast('ממתין להשלמת הסנכרון מהענן...');
         return;
       }
       A.ensureMainSettings(S.appPayload.mainData);
       A.pushUndo('main', 'הוספת חודש');
       var newRow = A.buildNewRowFromPrevious(S.appPayload.mainData.v2Rows, 'r', 40);
       S.appPayload.mainData.v2Rows.push(newRow);
+      S.mainTableShowAll = true;
       A.onMainDataChanged();
       renderMain();
       if (A.persistState) A.persistState();
