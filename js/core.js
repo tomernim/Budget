@@ -242,6 +242,10 @@
     reset: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>'
   };
 
+  var M3_SHAPES = {
+    softBurst: '<svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>'
+  };
+
   // ==================== THEME & DYNAMIC PALETTE ENGINE ====================
   function getEffectiveTheme() {
     var attr = document.documentElement.getAttribute('data-theme');
@@ -2236,6 +2240,7 @@
   BudgetApp.highlightMatch = highlightMatch;
 
   BudgetApp.ICONS = ICONS;
+  BudgetApp.M3_SHAPES = M3_SHAPES;
   BudgetApp.getEffectiveTheme = getEffectiveTheme;
   BudgetApp.getEffectivePalette = getEffectivePalette;
   BudgetApp.applyTheme = applyTheme;
