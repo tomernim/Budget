@@ -712,6 +712,11 @@ input.num[dir="ltr"],
   display: block;
 }
 
+.icon-xs {
+  width: 14px;
+  height: 14px;
+}
+
 .icon-sm {
   width: 16px;
   height: 16px;
@@ -835,36 +840,6 @@ input[type="range"]::-moz-range-thumb {
   letter-spacing: -0.04em;
 }
 
-.rail-fab {
-  width: 56px;
-  height: 56px;
-  border: none;
-  border-radius: 18px;
-  background: var(--md-tertiary-container);
-  color: var(--md-on-tertiary-container);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: var(--md-elev-1);
-  margin-bottom: 10px;
-  cursor: pointer;
-  transition: transform var(--md-duration-med) var(--md-motion-bouncy),
-    border-radius var(--md-duration-fast) var(--md-motion-spatial),
-    box-shadow var(--md-duration-fast) var(--md-motion-effects),
-    background-color var(--md-duration-fast);
-}
-
-.rail-fab:hover {
-  transform: scale(1.06);
-  border-radius: 26px;
-  box-shadow: var(--md-elev-2);
-}
-
-.rail-fab:active {
-  transform: scale(0.94);
-  border-radius: 14px;
-}
-
 .rail-items {
   display: flex;
   flex-direction: column;
@@ -922,13 +897,6 @@ input[type="range"]::-moz-range-thumb {
 .rail-item:active .rail-pill {
   border-radius: 12px;
   transform: scale(0.93);
-}
-
-.rail-footer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
 }
 
 /* Main Workspace Container */
@@ -1154,9 +1122,8 @@ input[type="range"]::-moz-range-thumb {
   height: 8px;
   border-radius: 50%;
   background: var(--md-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-primary) 24%, transparent);
   flex-shrink: 0;
-  transition: background-color 200ms ease, box-shadow 200ms ease;
+  transition: background-color 200ms ease;
 }
 
 /* ==========================================================================
@@ -1353,68 +1320,13 @@ input[type="range"]::-moz-range-thumb {
   transform: scale(0.95);
 }
 
-/* Tab Bar (Compact Inline Mode Switcher for Secondary Clarity) */
-.tab-bar {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3px;
-  padding: 4px;
-  border-radius: var(--md-shape-full);
-  background: var(--md-surface-container);
-  width: fit-content;
-  max-width: 100%;
-}
-
-.btn-tab {
-  min-height: 36px;
-  background: var(--md-surface-card);
-  color: var(--md-on-surface-variant);
-  padding: 0 16px;
-  border-radius: 10px;
-  font-size: 0.85rem;
-  font-weight: 700;
-  position: relative;
-  border: none;
-  box-shadow: none;
-}
-
-.btn-tab:first-child {
-  border-start-start-radius: var(--md-shape-full);
-  border-end-start-radius: var(--md-shape-full);
-}
-
-.btn-tab:last-child {
-  border-start-end-radius: var(--md-shape-full);
-  border-end-end-radius: var(--md-shape-full);
-}
-
-.btn-tab:hover:not([aria-selected="true"]) {
-  background: var(--md-surface-high);
-  color: var(--md-on-surface);
-  box-shadow: none;
-}
-
-.btn-tab[aria-selected="true"] {
-  background: var(--md-primary);
-  color: var(--md-on-primary);
-  border-radius: var(--md-shape-full);
-  box-shadow: var(--md-elev-1);
-}
-
 /* ==========================================================================
    Layout Helpers & Tonal Surface Cards
    ========================================================================== */
 
-.stack { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.grid-3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
-.grid-3 > * { min-width: 0; }
-
-@media (min-width: 1080px) {
-  .grid-3 { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
-}
 
 /* Expressive Tonal-First Surface Card (No noisy borders in light mode!) */
 .card {
@@ -1442,13 +1354,14 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* ==========================================================================
-   Expressive Hero Bento Grid (Exact TomerSalary Geometry & Aesthetics)
+   Compact Top Summary Strip
    ========================================================================== */
 
-.hero-grid {
+.summary-strip {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1.75fr) minmax(260px, 1fr);
+  gap: 14px;
+  align-items: stretch;
 }
 
 .hero-card {
@@ -1457,25 +1370,40 @@ input[type="range"]::-moz-range-thumb {
   border-radius: var(--md-shape-xl);
   background: var(--md-hero-bg);
   color: var(--md-on-primary-container);
-  padding: 26px 28px 24px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 18px;
+  gap: 14px;
   box-shadow: var(--md-elev-1);
   animation: expressiveEnter 420ms var(--md-motion-spatial) both;
 }
 
-.hero-shape-decor {
-  position: absolute;
-  top: -42px;
-  left: -38px;
-  width: 200px;
-  height: 200px;
-  color: var(--md-hero-accent);
-  opacity: 0.68;
-  pointer-events: none;
-  animation: gentleSpin 44s linear infinite;
+.summary-hero-compact {
+  padding: 16px 20px;
+  gap: 12px;
+}
+
+.summary-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.summary-hero-amount-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+}
+
+.summary-hero-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .hero-header-row {
@@ -1492,12 +1420,12 @@ input[type="range"]::-moz-range-thumb {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 13px;
+  padding: 5px 12px;
   border-radius: var(--md-shape-full);
   border: none;
   background: color-mix(in srgb, var(--md-surface-lowest) 78%, transparent);
   color: var(--md-on-surface);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
   white-space: nowrap;
   backdrop-filter: blur(8px);
@@ -1533,18 +1461,18 @@ button.hero-pill:active {
 }
 
 .hero-eyebrow {
-  font-size: 0.88rem;
+  font-size: 0.8rem;
   font-weight: 700;
   opacity: 0.82;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .hero-amount {
   font-family: var(--md-font-display);
-  font-size: clamp(2.25rem, 4.4vw, 3.35rem);
+  font-size: clamp(1.75rem, 3vw, 2.35rem);
   font-weight: 900;
-  letter-spacing: -0.035em;
-  line-height: 1.06;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
   color: var(--md-on-primary-container);
 }
 
@@ -1553,14 +1481,13 @@ button.hero-pill:active {
 }
 
 .hero-subline {
-  margin-top: 10px;
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   font-weight: 600;
   opacity: 0.9;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
+  gap: 6px 14px;
 }
 
 /* Expressive Stacked Proportion Bar inside Hero */
@@ -1570,7 +1497,7 @@ button.hero-pill:active {
 }
 
 .tier-bar {
-  height: 16px;
+  height: 12px;
   border-radius: var(--md-shape-full);
   background: color-mix(in srgb, var(--md-on-primary-container) 12%, transparent);
   display: flex;
@@ -1589,9 +1516,9 @@ button.hero-pill:active {
 .tier-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
-  margin-top: 10px;
-  font-size: 0.78rem;
+  gap: 6px 14px;
+  margin-top: 8px;
+  font-size: 0.76rem;
   font-weight: 600;
 }
 
@@ -1602,17 +1529,10 @@ button.hero-pill:active {
 }
 
 .legend-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
   flex-shrink: 0;
-}
-
-/* Side Column: Highlight Strip + 2x2 Tonal KPI Grid */
-.hero-side {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 
 .highlight-card {
@@ -1627,6 +1547,11 @@ button.hero-pill:active {
   box-shadow: var(--md-elev-1);
   transition: transform var(--md-duration-med) var(--md-motion-spatial),
     background-color 240ms ease;
+}
+
+.summary-highlight-compact {
+  flex-wrap: wrap;
+  align-content: space-between;
 }
 
 [data-theme='dark'] .highlight-card {
@@ -1662,7 +1587,7 @@ button.hero-pill:active {
 
 .highlight-card-value {
   font-family: var(--md-font-display);
-  font-size: 1.55rem;
+  font-size: 1.5rem;
   font-weight: 900;
   letter-spacing: -0.025em;
   line-height: 1.1;
@@ -1674,66 +1599,6 @@ button.hero-pill:active {
   align-items: center;
   gap: 5px;
   margin-top: 3px;
-}
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  flex: 1;
-}
-
-.kpi-card {
-  border-radius: var(--md-shape-lg);
-  background: var(--md-surface-card);
-  border: 1px solid transparent;
-  padding: 15px 17px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  box-shadow: var(--md-elev-1);
-  transition: transform var(--md-duration-med) var(--md-motion-spatial),
-    border-radius var(--md-duration-fast) var(--md-motion-spatial);
-}
-
-[data-theme='dark'] .kpi-card {
-  border-color: color-mix(in srgb, var(--md-outline-variant) 35%, transparent);
-}
-
-.kpi-card:hover {
-  transform: translateY(-2px);
-}
-
-.kpi-card.tone-secondary {
-  background: var(--md-surface-container);
-}
-
-.kpi-card.tone-tertiary {
-  background: color-mix(in srgb, var(--md-tertiary-container) 52%, var(--md-surface-card));
-}
-
-.kpi-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 6px;
-}
-
-.kpi-label {
-  font-size: 0.79rem;
-  font-weight: 700;
-  color: var(--md-on-surface-variant);
-}
-
-.kpi-val {
-  font-family: var(--md-font-display);
-  font-size: 1.42rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-  color: var(--md-on-surface);
 }
 
 .kpi-sub-chips {
@@ -1756,11 +1621,6 @@ button.hero-pill:active {
   white-space: nowrap;
   line-height: 1.4;
   border: 1px solid transparent;
-}
-
-.kpi-card.tone-secondary .kpi-chip,
-.kpi-card.tone-tertiary .kpi-chip {
-  background: color-mix(in srgb, var(--md-surface-card) 72%, transparent);
 }
 
 .kpi-chip-btn {
@@ -1796,6 +1656,19 @@ button.hero-pill:active {
   min-height: 36px;
   padding: 0 12px;
   font-size: 0.82rem;
+}
+
+/* Compact Empty State (Loans & General Notes) */
+.compact-empty-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--md-surface-low);
+  font-size: 0.85rem;
 }
 
 /* ==========================================================================
@@ -1872,55 +1745,6 @@ button.hero-pill:active {
 .tag-pill.tertiary {
   background: var(--md-tertiary-container);
   color: var(--md-on-tertiary-container);
-}
-
-/* ==========================================================================
-   Allocation Breakdown & Weekly-Style Expressive Progress Rows
-   ========================================================================== */
-
-.bucket-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.alloc-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 14px;
-  border-radius: 16px;
-  background: var(--md-surface-low);
-}
-
-.alloc-row-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 0.85rem;
-  font-weight: 700;
-}
-
-.alloc-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.bar-bg {
-  width: 100%;
-  height: 12px;
-  border-radius: var(--md-shape-full);
-  background: var(--md-surface-highest);
-  overflow: hidden;
-  padding: 2px;
-}
-
-.bar-fill {
-  height: 100%;
-  border-radius: var(--md-shape-full);
-  transition: width 480ms var(--md-motion-spatial);
 }
 
 /* ==========================================================================
@@ -2138,10 +1962,20 @@ tfoot td {
 
 .move-btn,
 .row-close-btn,
-.row-lock-btn {
+.row-lock-btn,
+.row-del-btn {
+  height: 28px;
   min-height: 28px;
+  min-width: 28px;
   padding: 0 7px;
   font-size: 0.76rem;
+  border-radius: 10px;
+}
+
+.row-mode-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 0.74rem;
   border-radius: 10px;
 }
 
@@ -2741,6 +2575,9 @@ button.gap-pill:hover {
 }
 
 .alert-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--md-font-display);
   font-weight: 800;
 }
@@ -3265,7 +3102,7 @@ button.gap-pill:hover {
 }
 
 .cat-spotlight-title-wrap { display: flex; flex-direction: column; gap: 3px; }
-.cat-spotlight-sub { font-size: 0.8rem; color: var(--md-on-surface-variant); line-height: 1.45; }
+.cat-spotlight-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 0.8rem; color: var(--md-on-surface-variant); line-height: 1.45; }
 
 .cat-month-pills {
   display: inline-flex;
@@ -3341,7 +3178,7 @@ button.gap-pill:hover {
   background: var(--md-surface-card);
 }
 
-.cat-bar-vals { font-size: 0.8rem; color: var(--md-on-surface); }
+.cat-bar-vals { display: inline-flex; align-items: baseline; gap: 8px; font-size: 0.8rem; color: var(--md-on-surface); }
 
 .cat-bar-track {
   height: 9px;
@@ -3497,12 +3334,34 @@ button.gap-pill:hover {
 }
 
 .chart-tooltip-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-family: var(--md-font-display);
   font-weight: 800;
   font-size: 0.88rem;
   margin-bottom: 6px;
   padding-bottom: 6px;
   border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent);
+}
+
+.chart-tooltip-tag {
+  font-family: var(--md-font-body);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-high);
+  color: var(--md-on-surface-variant);
+}
+
+.chart-tooltip-swatch {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  display: inline-block;
+  flex-shrink: 0;
 }
 
 .chart-tooltip-row {
@@ -4022,8 +3881,9 @@ button.gap-pill:hover {
 
 .mc-split-chip {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 12px;
   padding: 6px 12px;
   border-radius: var(--md-shape-full);
   background: color-mix(in srgb, var(--md-surface-card) 72%, transparent);
@@ -4194,15 +4054,6 @@ button.gap-pill:hover {
    Optimistic Cloud Boot Sync Guard
    ========================================================================== */
 
-@keyframes syncDotPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.8); }
-}
-
-#appShell.is-boot-syncing #saveStatusDot {
-  animation: syncDotPulse 900ms ease-in-out infinite;
-}
-
 #appShell.is-boot-syncing #mainTableBody,
 #appShell.is-boot-syncing #mainMobileList,
 #appShell.is-boot-syncing #mainLoansBody,
@@ -4213,7 +4064,6 @@ button.gap-pill:hover {
 #appShell.is-boot-syncing #addMainRowBtn,
 #appShell.is-boot-syncing #undoBtn,
 #appShell.is-boot-syncing #redoBtn,
-#appShell.is-boot-syncing #railFabBtn,
 #appShell.is-boot-syncing #mobileFabBtn,
 #appShell.is-boot-syncing #aiSimRunBtn,
 #appShell.is-boot-syncing [data-insight-fix-invest],
@@ -4254,11 +4104,6 @@ button.gap-pill:hover {
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-@keyframes gentleSpin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
 }
 
 @keyframes bootSpin {
@@ -4829,6 +4674,13 @@ section:not(.hidden) {
   font-size: 0.8rem;
 }
 
+.ai-cut-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
 .ai-cut-amt {
   font-weight: 800;
   color: var(--md-primary);
@@ -4871,6 +4723,9 @@ section:not(.hidden) {
 }
 
 .ai-month-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
   font-size: 0.76rem;
   color: var(--md-on-surface-variant);
 }
@@ -5072,7 +4927,7 @@ section:not(.hidden) {
 }
 
 @media (max-width: 1020px) {
-  .hero-grid,
+  .summary-strip,
   .insights-hero-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -5157,8 +5012,7 @@ section:not(.hidden) {
   }
   .table-card { padding: 0; }
   .table-card-header { padding: 14px 16px; flex-direction: column; align-items: stretch; }
-  .hero-card { padding: 20px 18px 18px; border-radius: 26px; }
-  .hero-shape-decor { width: 150px; height: 150px; top: -32px; left: -32px; }
+  .hero-card { padding: 16px 16px; border-radius: 24px; }
 
   /* Floating Expressive Mobile Bottom Navigation Bar (Exact TomerSalary style) */
   .mobile-nav {
@@ -5232,10 +5086,6 @@ section:not(.hidden) {
     max-width: none;
   }
 
-  .tab-bar {
-    display: none;
-  }
-
   .range-filter-bar {
     flex-direction: column;
     align-items: stretch;
@@ -5269,9 +5119,6 @@ section:not(.hidden) {
   .mobile-list { display: flex; }
   .chart-scroll-hint { display: block; }
 
-  .kpi-grid { gap: 10px; }
-  .kpi-card { padding: 13px 14px; border-radius: 20px; }
-  .kpi-val { font-size: 1.2rem; }
   .highlight-card { flex-wrap: wrap; padding: 14px 16px; }
   .highlight-card-value { font-size: 1.35rem; }
 
@@ -5367,7 +5214,6 @@ section:not(.hidden) {
 }
 
 @media (max-width: 374px) {
-  .kpi-grid,
   .m-fields-grid,
   .m-totals-grid,
   .mc-cat-grid,
@@ -5385,7 +5231,6 @@ section:not(.hidden) {
   .mobile-nav,
   .mobile-fab-wrap,
   .top-bar-actions,
-  .tab-bar,
   .range-filter-bar,
   .table-header-actions,
   .toast-bar,
@@ -5426,7 +5271,7 @@ section:not(.hidden) {
     color: #000000 !important;
   }
 
-  .card, .hero-card, .kpi-card, .highlight-card {
+  .card, .hero-card, .highlight-card {
     box-shadow: none !important;
     border: 1px solid #d0d7d5 !important;
     break-inside: avoid;
