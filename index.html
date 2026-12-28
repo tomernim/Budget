@@ -84,17 +84,11 @@
 
     <!-- Desktop RTL Navigation Rail -->
     <aside class="nav-rail" aria-label="ניווט ראשי">
-      <button id="railBrandBtn" type="button" class="brand-badge" title="ניהול תקציב · Material 3 Expressive" aria-label="חזרה לראש הדף">
+      <button id="railBrandBtn" type="button" class="brand-badge" title="ניהול תקציב" aria-label="חזרה לראש הדף">
         <span class="shape-bg">
           <svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>
         </span>
         <span class="brand-letter">₪</span>
-      </button>
-
-      <button id="railFabBtn" type="button" class="rail-fab" title="הוסף חודש חדש" aria-label="הוסף חודש חדש">
-        <span class="icon icon-lg">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6c0 .55-.45 1-1 1s-1-.45-1-1v-6H5c-.55 0-1-.45-1-1s.45-1 1-1h6V5c0-.55.45-1 1-1s1 .45 1 1v6h6c.55 0 1 .45 1 1s-.45 1-1 1z"/></svg>
-        </span>
       </button>
 
       <nav class="rail-items" aria-label="תצוגות">
@@ -133,15 +127,6 @@
           <span>הגדרות</span>
         </button>
       </nav>
-
-      <div class="rail-footer">
-        <button id="railPaletteBtn" type="button" class="icon-btn" title="החלף פלטת צבעים דינמית" aria-label="החלף פלטת צבעים">
-          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.2-.64-1.67a.528.528 0 0 1-.13-.33c0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 8 6.5 8 8 8.67 8 9.5 7.33 11 6.5 11zm3-4C8.67 7 8 6.33 8 5.5S8.67 4 9.5 4s1.5.67 1.5 1.5S10.33 7 9.5 7zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 4 14.5 4s1.5.67 1.5 1.5S15.33 7 14.5 7zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 8 17.5 8s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></span>
-        </button>
-        <button id="railThemeToggleBtn" type="button" class="icon-btn" title="החלף מצב בהיר / כהה" aria-label="החלף מצב תצוגה">
-          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg></span>
-        </button>
-      </div>
     </aside>
 
     <!-- Main Workspace -->
@@ -150,7 +135,6 @@
         <div class="top-bar-title">
           <div class="top-bar-title-stack">
             <h1 id="topBarTitle">ניהול תקציב כי אני אחראי ותותח</h1>
-            <div id="headerSubtitle" class="top-bar-subtitle">סנכרון בזמן אמת ב-Firebase · ניהול תקציב, השקעות וסימולטור יעדים AI</div>
           </div>
         </div>
 
@@ -176,14 +160,6 @@
             <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
           </button>
 
-          <button id="paletteCycleBtn" type="button" class="icon-btn icon-btn-tonal" title="החלף פלטת צבעים דינמית" aria-label="החלף פלטת צבעים">
-            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.2-.64-1.67a.528.528 0 0 1-.13-.33c0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 8 6.5 8 8 8.67 8 9.5 7.33 11 6.5 11zm3-4C8.67 7 8 6.33 8 5.5S8.67 4 9.5 4s1.5.67 1.5 1.5S10.33 7 9.5 7zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 4 14.5 4s1.5.67 1.5 1.5S15.33 7 14.5 7zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 8 17.5 8s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></span>
-          </button>
-
-          <button id="themeToggleBtn" type="button" class="icon-btn icon-btn-tonal" title="החלף מצב בהיר/כהה" aria-label="החלף מצב תצוגה">
-            <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg></span>
-          </button>
-
           <button id="cloudModalBtn" type="button" class="auth-chip" title="חשבון, עיצוב, הגדרות וגיבוי">
             <span id="authChipAvatar" class="auth-avatar">
               <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 17.5L7.6 3.9c.15-.65 1.05-.72 1.3-.1l2.8 6.4 2.9-3.6c.4-.5 1.18-.3 1.3.33L19.5 17.5 12 22l-7.5-4.5z"/></svg></span>
@@ -203,17 +179,8 @@
         </div>
       </header>
 
-      <div class="tab-bar" role="tablist" aria-label="לשוניות ראשיות">
-        <button id="tabMainBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="true" aria-controls="panel-main" tabindex="0">
-          דף ראשי — החשבון העדכני
-        </button>
-        <button id="tabSimBtn" type="button" role="tab" class="btn btn-tab nowrap" aria-selected="false" aria-controls="panel-simulator" tabindex="-1">
-          <span>✨ סימולטור יעדים AI</span>
-        </button>
-      </div>
-
       <!-- MAIN TAB -->
-      <section id="panel-main" class="stack" role="tabpanel" aria-labelledby="tabMainBtn">
+      <section id="panel-main" class="stack" role="tabpanel" aria-labelledby="railTabMain">
         <div class="range-filter-bar">
           <div class="range-filter-group">
             <div id="mainRangeFilterBar" class="segmented-mini" role="group" aria-label="סינון טווח חודשים">
@@ -230,247 +197,235 @@
           </button>
         </div>
 
-        <div id="mainKpis" class="hero-grid"></div>
+        <div id="mainKpis" class="summary-strip"></div>
         <div id="mainCashflowAlerts" class="alerts-strip hidden" aria-live="polite"></div>
 
-        <div class="grid-3">
-          <div class="card stack">
-            <div class="between" style="gap: 8px;">
-              <div>
-                <h2>תזרים חודשי ויתרה בחשבון</h2>
-                <div class="muted">רחף או לחץ על חודש לפירוט מלא</div>
-              </div>
-              <div class="segmented-mini" role="group" aria-label="מצב תצוגת גרף">
-                <button id="mainChartModeGrouped" type="button" class="seg-btn" aria-pressed="true">מופרד</button>
-                <button id="mainChartModeStacked" type="button" class="seg-btn" aria-pressed="false">מוערם</button>
-              </div>
-            </div>
-            <div id="mainChartLegend" class="row muted" style="gap: 8px 14px;"></div>
-            <div class="chart-scroll-hint">↔ החלק לצדדים או לחץ על עמודה לפרטים</div>
-            <div id="mainChartContainer" class="table-wrap chart-stage"></div>
-          </div>
-
-          <div class="card stack">
-            <div>
-              <h2>חלוקת הכסף בחשבון</h2>
-              <div class="muted">התפלגות ההוצאות, ההשקעות והעודף בתקופה</div>
-            </div>
-            <div id="mainAllocationBreakdown" class="bucket-list"></div>
-          </div>
-        </div>
-
-      <div id="mainInsightsCard" class="card stack">
-        <div class="between">
-          <div>
-            <h2>🧠 תובנות חכמות מהנתונים שלך</h2>
-            <div class="muted">מדדי ביטחון ותזרים מיידיים + פילוח קטגוריות + תובנות פיננסיות אישיות של Gemini AI</div>
-          </div>
-          <div class="row">
-            <div id="mainInsightsSummary" class="row" style="gap: 6px;"></div>
-            <button id="toggleMainInsightsBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainInsightsBody">הסתר ▴</button>
-          </div>
-        </div>
-        <div id="mainInsightsBody"></div>
-      </div>
-
-      <div id="mainLoansCard" class="card stack">
-        <div class="between">
-          <div>
-            <h2>🤝 הלוואות והחזרים</h2>
-            <div class="muted">ניהול הלוואות שנתת או לקחת, פריסה לתשלומים וסימון סטטוס "הוחזר" — מתעדכן אוטומטית בעמודות ההלוואה בטבלה</div>
-          </div>
-          <div class="row">
-            <div id="mainLoansSummary" class="row" style="gap: 6px;"></div>
-            <button id="toggleMainLoansBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainLoansBody">הסתר ▴</button>
-          </div>
-        </div>
-        <div id="mainLoansBody" class="stack" style="gap: 12px;">
-          <div class="loan-add-row">
-            <div class="loan-field loan-add-dir">
-              <label for="mainLoanNewDirection" class="loan-field-label">סוג הלוואה</label>
-              <select id="mainLoanNewDirection" class="input" aria-label="סוג הלוואה">
-                <option value="lent">📤 נתתי</option>
-                <option value="borrowed">📥 לקחתי</option>
-              </select>
-            </div>
-            <div class="loan-field">
-              <label for="mainLoanNewAmount" class="loan-field-label">סכום (₪)</label>
-              <input id="mainLoanNewAmount" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="לדוגמה: 1500" title="ניתן להקליד גם חישוב (למשל 500*3)" />
-            </div>
-            <div class="loan-field loan-add-note">
-              <label for="mainLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
-              <input id="mainLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר / הלוואה מהמשפחה" />
-            </div>
-            <div class="loan-field loan-add-give">
-              <label id="mainLoanNewGiveLabel" for="mainLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
-              <select id="mainLoanNewGiveMonth" class="input" aria-label="חודש מתן או קבלת ההלוואה"></select>
-            </div>
-            <div class="loan-field loan-add-return">
-              <label id="mainLoanNewReturnLabel" for="mainLoanNewReturnMonth" class="loan-field-label">חודש התחלת ההחזר אליי</label>
-              <select id="mainLoanNewReturnMonth" class="input" aria-label="חודש התחלת ההחזר"></select>
-            </div>
-            <div class="loan-field loan-add-inst">
-              <label for="mainLoanNewInstallments" class="loan-field-label">תשלומים</label>
-              <select id="mainLoanNewInstallments" class="input" aria-label="פריסה לתשלומים">
-                <option value="1">תשלום 1 (מלא)</option>
-                <option value="2">2 תשלומים</option>
-                <option value="3">3 תשלומים</option>
-                <option value="4">4 תשלומים</option>
-                <option value="5">5 תשלומים</option>
-                <option value="6">6 תשלומים</option>
-                <option value="8">8 תשלומים</option>
-                <option value="10">10 תשלומים</option>
-                <option value="12">12 תשלומים</option>
-                <option value="18">18 תשלומים</option>
-                <option value="24">24 תשלומים</option>
-              </select>
-            </div>
-            <button id="mainLoanAddBtn" type="button" class="btn btn-primary loan-add-btn">+ הוסף הלוואה</button>
-          </div>
-          <div id="mainLoansList" class="loan-list"></div>
-        </div>
-      </div>
-
-      <div class="card table-card">
-        <div class="between table-card-header">
-          <div>
+        <div class="card table-card">
+          <div class="between table-card-header">
             <h2>טבלת החשבון העדכני</h2>
-            <div class="muted">כל שינוי נשמר אוטומטית · ניתן להחיל עדכון שורה על כל החודשים הפתוחים הבאים בלחיצה</div>
-          </div>
-          <div class="row table-header-actions">
-            <div class="search-box">
-              <input id="mainSearchInput" type="search" class="input search-input" placeholder="🔍 חפש חודש או הערה..." aria-label="חיפוש בטבלה הראשית" />
-              <button id="mainSearchClear" type="button" class="search-clear-btn hidden" aria-label="נקה חיפוש">✕</button>
+            <div class="row table-header-actions">
+              <div class="search-box">
+                <input id="mainSearchInput" type="search" class="input search-input" placeholder="חפש חודש או הערה..." aria-label="חיפוש בטבלה הראשית" />
+                <button id="mainSearchClear" type="button" class="search-clear-btn hidden" aria-label="נקה חיפוש">✕</button>
+              </div>
+              <button id="openMonthCloseBtn" type="button" class="btn btn-outlined" title="סגירת חודש והתאמה ליתרת הבנק והאשראי">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg></span>
+                <span>סגירת חודש</span>
+              </button>
+              <button id="toggleAllMainNotesBtn" type="button" class="btn btn-outlined">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8l6-6V5c0-1.1-.9-2-2-2zm-7 16v-4c0-.55.45-1 1-1h4l-5 5zm5-9H7V8h10v2zm-3 4H7v-2h7v2z"/></svg></span>
+                <span>הצג כל הפירוטים</span>
+              </button>
+              <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
             </div>
-            <button id="openMonthCloseBtn" type="button" class="btn btn-outlined" title="סגירת חודש והתאמה ליתרת הבנק והאשראי">🏦 סגירת חודש</button>
-            <button id="toggleAllMainNotesBtn" type="button" class="btn btn-outlined">📝 הצג כל הפירוטים</button>
-            <button id="addMainRowBtn" type="button" class="btn btn-primary">+ הוסף חודש</button>
+          </div>
+          <div id="mainPropagateBar" class="propagate-bar hidden" aria-live="polite"></div>
+          <div id="mainSearchStatus" class="search-status-bar hidden"></div>
+          <div class="table-wrap desktop-table-wrap sticky-table-wrap">
+            <table id="mainBudgetTable">
+              <thead>
+                <tr>
+                  <th>חודש</th>
+                  <th>הכנסות צפויות</th>
+                  <th data-loan-col="1" title="החזר הלוואה שנתת או קבלת הלוואה שלקחת (+)">הלוואה נכנסת</th>
+                  <th>הפרשה להשקעה</th>
+                  <th>הוצאות מיוחדות</th>
+                  <th>הוצאות שוטפות</th>
+                  <th data-loan-col="1" title="מתן הלוואה לאחרים או החזר הלוואה שלקחת (-)">הלוואה יוצאת</th>
+                  <th>תזרים נטו</th>
+                  <th title="תזרים נטו + הפרשה להשקעה (כל הכסף שנותר אצלך בחודש)">תזרים נטו + השקעות</th>
+                  <th>כסף בסוף חודש</th>
+                  <th>פירוט והערות</th>
+                  <th>פעולות</th>
+                </tr>
+              </thead>
+              <tbody id="mainTableBody"></tbody>
+              <tfoot id="mainTableFoot"></tfoot>
+            </table>
+          </div>
+          <div id="mainMobileList" class="mobile-list"></div>
+        </div>
+
+        <div class="card stack">
+          <div class="between" style="gap: 8px;">
+            <h2>תזרים חודשי ויתרה בחשבון</h2>
+            <div class="segmented-mini" role="group" aria-label="מצב תצוגת גרף">
+              <button id="mainChartModeGrouped" type="button" class="seg-btn" aria-pressed="true">מופרד</button>
+              <button id="mainChartModeStacked" type="button" class="seg-btn" aria-pressed="false">מוערם</button>
+            </div>
+          </div>
+          <div id="mainChartLegend" class="row muted" style="gap: 8px 14px;"></div>
+          <div class="chart-scroll-hint">החלק לצדדים או לחץ על עמודה לפרטים</div>
+          <div id="mainChartContainer" class="table-wrap chart-stage"></div>
+        </div>
+
+        <div id="mainInsightsCard" class="card stack">
+          <div class="between">
+            <h2>תובנות חכמות מהנתונים שלך</h2>
+            <div class="row">
+              <div id="mainInsightsSummary" class="row" style="gap: 6px;"></div>
+              <button id="toggleMainInsightsBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainInsightsBody">הסתר ▴</button>
+            </div>
+          </div>
+          <div id="mainInsightsBody"></div>
+        </div>
+
+        <div id="mainLoansCard" class="card stack">
+          <div class="between">
+            <h2>הלוואות והחזרים</h2>
+            <div class="row">
+              <div id="mainLoansSummary" class="row" style="gap: 6px;"></div>
+              <button id="toggleMainLoansBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="mainLoansBody">הסתר ▴</button>
+            </div>
+          </div>
+          <div id="mainLoansEmpty" class="compact-empty-state hidden">
+            <span class="muted">עקוב אחר הלוואות שנתת או לקחת עם פריסה לתשלומים ועדכון אוטומטי בטבלה.</span>
+            <button id="mainLoansShowFormBtn" type="button" class="btn btn-outlined">+ הוסף הלוואה</button>
+          </div>
+          <div id="mainLoansBody" class="stack" style="gap: 12px;">
+            <div class="loan-add-row">
+              <div class="loan-field loan-add-dir">
+                <label for="mainLoanNewDirection" class="loan-field-label">סוג הלוואה</label>
+                <select id="mainLoanNewDirection" class="input" aria-label="סוג הלוואה">
+                  <option value="lent">נתתי</option>
+                  <option value="borrowed">לקחתי</option>
+                </select>
+              </div>
+              <div class="loan-field">
+                <label for="mainLoanNewAmount" class="loan-field-label">סכום (₪)</label>
+                <input id="mainLoanNewAmount" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="לדוגמה: 1500" title="ניתן להקליד גם חישוב (למשל 500*3)" />
+              </div>
+              <div class="loan-field loan-add-note">
+                <label for="mainLoanNewNote" class="loan-field-label">תיאור (אופציונלי)</label>
+                <input id="mainLoanNewNote" type="text" class="input" placeholder="לדוגמה: הלוואה לחבר / הלוואה מהמשפחה" />
+              </div>
+              <div class="loan-field loan-add-give">
+                <label id="mainLoanNewGiveLabel" for="mainLoanNewGiveMonth" class="loan-field-label">חודש מתן ההלוואה (מנוכה)</label>
+                <select id="mainLoanNewGiveMonth" class="input" aria-label="חודש מתן או קבלת ההלוואה"></select>
+              </div>
+              <div class="loan-field loan-add-return">
+                <label id="mainLoanNewReturnLabel" for="mainLoanNewReturnMonth" class="loan-field-label">חודש התחלת ההחזר אליי</label>
+                <select id="mainLoanNewReturnMonth" class="input" aria-label="חודש התחלת ההחזר"></select>
+              </div>
+              <div class="loan-field loan-add-inst">
+                <label for="mainLoanNewInstallments" class="loan-field-label">תשלומים</label>
+                <select id="mainLoanNewInstallments" class="input" aria-label="פריסה לתשלומים">
+                  <option value="1">תשלום 1 (מלא)</option>
+                  <option value="2">2 תשלומים</option>
+                  <option value="3">3 תשלומים</option>
+                  <option value="4">4 תשלומים</option>
+                  <option value="5">5 תשלומים</option>
+                  <option value="6">6 תשלומים</option>
+                  <option value="8">8 תשלומים</option>
+                  <option value="10">10 תשלומים</option>
+                  <option value="12">12 תשלומים</option>
+                  <option value="18">18 תשלומים</option>
+                  <option value="24">24 תשלומים</option>
+                </select>
+              </div>
+              <button id="mainLoanAddBtn" type="button" class="btn btn-outlined loan-add-btn">+ הוסף הלוואה</button>
+            </div>
+            <div id="mainLoansList" class="loan-list"></div>
           </div>
         </div>
-        <div id="mainPropagateBar" class="propagate-bar hidden" aria-live="polite"></div>
-        <div id="mainSearchStatus" class="search-status-bar hidden"></div>
-        <div class="table-wrap desktop-table-wrap sticky-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>חודש</th>
-                <th>הכנסות צפויות</th>
-                <th title="החזר הלוואה שנתת או קבלת הלוואה שלקחת (+)">הלוואה נכנסת</th>
-                <th>הפרשה להשקעה</th>
-                <th>הוצאות מיוחדות</th>
-                <th>הוצאות שוטפות</th>
-                <th title="מתן הלוואה לאחרים או החזר הלוואה שלקחת (-)">הלוואה יוצאת</th>
-                <th>תזרים נטו</th>
-                <th title="תזרים נטו + הפרשה להשקעה (כל הכסף שנותר אצלך בחודש)">תזרים נטו + השקעות</th>
-                <th>כסף בסוף חודש</th>
-                <th>פירוט והערות</th>
-                <th>פעולות</th>
-              </tr>
-            </thead>
-            <tbody id="mainTableBody"></tbody>
-            <tfoot id="mainTableFoot"></tfoot>
-          </table>
-        </div>
-        <div id="mainMobileList" class="mobile-list"></div>
-      </div>
-    </section>
 
-    <!-- AI GOAL SIMULATOR TAB -->
-    <section id="panel-simulator" class="stack hidden" role="tabpanel" aria-labelledby="tabSimBtn">
-      <div class="hero-card ai-sim-hero">
-        <div class="hero-shape-decor" aria-hidden="true">
-          <svg viewBox="0 0 100 100" fill="currentColor"><path d="M50 2 C55 2 57 10 62 12 C67 14 74 8 78 12 C82 16 79 24 83 28 C87 32 95 31 96 36 C97 41 90 46 90 50 C90 54 97 59 96 64 C95 69 87 68 83 72 C79 76 82 84 78 88 C74 92 67 86 62 88 C57 90 55 98 50 98 C45 98 43 90 38 88 C33 86 26 92 22 88 C18 84 21 76 17 72 C13 68 5 69 4 64 C3 59 10 54 10 50 C10 46 3 41 4 36 C5 31 13 32 17 28 C21 24 18 16 22 12 C26 8 33 14 38 12 C43 10 45 2 50 2 Z"/></svg>
-        </div>
+        <!-- GENERAL NOTES (MAIN TAB) -->
+        <div id="generalNotesCard" class="card stack">
+          <div class="between">
+            <h2>הערות כלליות ופריטים ללא תאריך</h2>
+            <div class="row">
+              <div id="generalNotesSummary" class="row" style="gap: 6px;"></div>
+              <button id="gnWhatIfToggleBtn" type="button" class="btn btn-outlined gn-whatif-toggle hidden" aria-pressed="false" title="הצג כמה כסף יישאר בסוף התקופה אם כל הפריטים האפשריים יקרו (תצוגה מקדימה בלבד)">מה אם הכל יקרה?</button>
+              <button id="toggleGeneralNotesBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="generalNotesBody">הסתר ▴</button>
+            </div>
+          </div>
 
-        <div class="hero-header-row">
-          <span class="hero-pill">✨ סימולטור יעדים חכם</span>
-          <button id="aiSimKeyStatusPill" type="button" class="hero-pill ai-pill-action" title="לחץ להגדרת מפתח Gemini API">🔑 חבר מפתח Gemini בהגדרות</button>
-        </div>
+          <div id="generalNotesEmpty" class="compact-empty-state hidden">
+            <span class="muted">שמור הכנסות, הוצאות אפשריות או הערות שעדיין לא שובצו לחודש מסוים ושבץ אותן בלחיצה.</span>
+            <button id="gnShowFormBtn" type="button" class="btn btn-outlined">+ הוסף הערה או פריט</button>
+          </div>
 
-        <div class="stack" style="gap: 6px; position: relative; z-index: 1;">
-          <h2 class="ai-sim-title">מה היעד הבא שלך? כתוב במילים שלך</h2>
-          <div class="ai-sim-subtitle">תאר בקצרה מה תרצה לממן, מתי וכמה זה עולה — ו-Gemini ינתח את התקציב והקטגוריות שלך ויציע כמה מסלולים מדויקים לקיצוץ וחיסכון</div>
-        </div>
+          <div id="generalNotesBody" class="stack" style="gap: 14px;">
+            <div id="gnWhatIfBanner" class="gn-whatif-banner hidden"></div>
 
-        <div class="ai-sim-input-box">
-          <textarea
-            id="aiSimPromptInput"
-            class="ai-sim-textarea"
-            rows="3"
-            placeholder="לדוגמה: אני רוצה לצאת לחופשה בארצות הברית בחודש אוגוסט למשך חודש ואני צריך תקציב של 20,000 שקלים..."
-            aria-label="תאר את יעד החיסכון שלך במלל חופשי"
-          ></textarea>
-          <div id="aiSimExamples" class="ai-examples-row"></div>
-          <div class="ai-sim-submit-row">
-            <div id="aiSimContextLine" class="ai-context-line"></div>
-            <button id="aiSimRunBtn" type="button" class="btn btn-primary ai-sim-run-btn">✨ חשב אפשרויות חיסכון</button>
+            <div class="gn-add-row">
+              <select id="gnNewKind" class="input" aria-label="סוג הערה">
+                <option value="note">הערה כללית</option>
+                <option value="income">הכנסה אפשרית</option>
+                <option value="expense">הוצאה אפשרית</option>
+              </select>
+              <input id="gnNewText" type="text" class="input gn-add-text" placeholder="לדוגמה: החזר מס / בונוס / טיסה לחו״ל..." aria-label="תיאור הערה או פריט ללא תאריך" />
+              <input id="gnNewAmount" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="סכום ₪ / חישוב" title="אופציונלי — ניתן להקליד גם חישוב (למשל 650+630)" aria-label="סכום בשקלים" />
+              <button id="gnAddBtn" type="button" class="btn btn-outlined gn-add-btn">+ הוסף</button>
+            </div>
+
+            <div id="generalNotesList" class="gn-list"></div>
+
+            <div class="gn-free-wrap">
+              <label for="generalNotesFreeText" class="muted" style="font-size: 12px; font-weight: 700;">הערות חופשיות כלליות</label>
+              <textarea id="generalNotesFreeText" class="note-textarea" rows="3" placeholder="מקום חופשי למחשבות, תזכורות, הכנסות או הוצאות עתידיות שטרם שובצו לחודש מסוים..."></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI GOAL SIMULATOR TAB -->
+      <section id="panel-simulator" class="stack hidden" role="tabpanel" aria-labelledby="railTabSim">
+        <div class="hero-card ai-sim-hero">
+          <div class="hero-header-row">
+            <span class="hero-pill">
+              <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg></span>
+              <span>סימולטור יעדים</span>
+            </span>
+            <button id="aiSimKeyStatusPill" type="button" class="hero-pill ai-pill-action" title="לחץ להגדרת מפתח Gemini API">חבר מפתח Gemini בהגדרות</button>
+          </div>
+
+          <div class="stack" style="gap: 6px; position: relative; z-index: 1;">
+            <h2 class="ai-sim-title">מה היעד הבא שלך? כתוב במילים שלך</h2>
+          </div>
+
+          <div class="ai-sim-input-box">
+            <textarea
+              id="aiSimPromptInput"
+              class="ai-sim-textarea"
+              rows="3"
+              placeholder="לדוגמה: אני רוצה לצאת לחופשה בארצות הברית בחודש אוגוסט למשך חודש ואני צריך תקציב של 20,000 שקלים..."
+              aria-label="תאר את יעד החיסכון שלך במלל חופשי"
+            ></textarea>
+            <div id="aiSimExamples" class="ai-examples-row"></div>
+            <div class="ai-sim-submit-row">
+              <div id="aiSimContextLine" class="ai-context-line"></div>
+              <button id="aiSimRunBtn" type="button" class="btn btn-primary ai-sim-run-btn">חשב אפשרויות חיסכון</button>
+            </div>
+          </div>
+
+          <div id="aiSimNoKeyBanner" class="ai-nokey-bar hidden">
+            <span>רוצה הצעות מותאמות אישית לקטגוריות ולהערות שלך? חבר מפתח Gemini API חינמי — או לחץ לחישוב מקומי מיידי.</span>
+            <button type="button" class="btn btn-outlined" data-open-gemini-settings="1">חבר מפתח Gemini</button>
+          </div>
+
+          <div id="aiSimHistoryWrap" class="ai-history-wrap hidden">
+            <span class="ai-history-lbl">יעדים אחרונים:</span>
+            <div id="aiSimHistoryList" class="ai-history-list"></div>
           </div>
         </div>
 
-        <div id="aiSimNoKeyBanner" class="ai-nokey-bar hidden">
-          <span>💡 רוצה הצעות חכמות מותאמות אישית לקטגוריות ולהערות שלך? חבר מפתח Gemini API חינמי (לוקח 30 שניות) — או לחץ לחישוב מקומי מיידי.</span>
-          <button type="button" class="btn btn-outlined" data-open-gemini-settings="1">🔑 חבר מפתח Gemini</button>
-        </div>
+        <div id="aiSimResults" class="stack" aria-live="polite"></div>
 
-        <div id="aiSimHistoryWrap" class="ai-history-wrap hidden">
-          <span class="ai-history-lbl">יעדים אחרונים:</span>
-          <div id="aiSimHistoryList" class="ai-history-list"></div>
-        </div>
-      </div>
-
-      <div id="aiSimResults" class="stack" aria-live="polite"></div>
-
-      <div id="aiSimChartCard" class="card stack hidden">
-        <div class="between" style="gap: 8px; flex-wrap: wrap;">
-          <div>
-            <h2>השוואת יתרה: תוכנית נוכחית מול מסלול החיסכון</h2>
-            <div id="aiSimChartSubtitle" class="muted">רחף או לחץ על נקודה להשוואה מדויקת</div>
+        <div id="aiSimChartCard" class="card stack hidden">
+          <div class="between" style="gap: 8px; flex-wrap: wrap;">
+            <div>
+              <h2>השוואת יתרה: תוכנית נוכחית מול מסלול החיסכון</h2>
+              <div id="aiSimChartSubtitle" class="muted"></div>
+            </div>
+            <div class="row muted">
+              <span>--- תוכנית נוכחית</span>
+              <span style="color: var(--primary);">— מסלול החיסכון (כולל היעד)</span>
+            </div>
           </div>
-          <div class="row muted">
-            <span>--- תוכנית נוכחית</span>
-            <span style="color: var(--primary);">— מסלול החיסכון (כולל היעד)</span>
-          </div>
+          <div id="simCompareChart" class="table-wrap chart-stage"></div>
         </div>
-        <div id="simCompareChart" class="table-wrap chart-stage"></div>
-      </div>
-    </section>
-
-    <!-- GENERAL NOTES (SITE-WIDE) -->
-    <div id="generalNotesCard" class="card stack">
-      <div class="between">
-        <div>
-          <h2>📌 הערות כלליות ופריטים ללא תאריך</h2>
-          <div class="muted">לדוגמה: הכנסות או הוצאות שעדיין לא ידוע מתי הן יקרו או אם בכלל · ניתן לשבץ לחודש בלחיצה או להפעיל תצוגת "מה אם"</div>
-        </div>
-        <div class="row">
-          <div id="generalNotesSummary" class="row" style="gap: 6px;"></div>
-          <button id="gnWhatIfToggleBtn" type="button" class="btn btn-outlined gn-whatif-toggle hidden" aria-pressed="false" title="הצג כמה כסף יישאר בסוף התקופה אם כל הפריטים האפשריים יקרו (תצוגה מקדימה בלבד)">🔮 מה אם הכל יקרה?</button>
-          <button id="toggleGeneralNotesBtn" type="button" class="btn btn-outlined" aria-expanded="true" aria-controls="generalNotesBody">הסתר ▴</button>
-        </div>
-      </div>
-
-      <div id="generalNotesBody" class="stack" style="gap: 14px;">
-        <div id="gnWhatIfBanner" class="gn-whatif-banner hidden"></div>
-
-        <div class="gn-add-row">
-          <select id="gnNewKind" class="input" aria-label="סוג הערה">
-            <option value="note">הערה כללית</option>
-            <option value="income">הכנסה אפשרית</option>
-            <option value="expense">הוצאה אפשרית</option>
-          </select>
-          <input id="gnNewText" type="text" class="input gn-add-text" placeholder="לדוגמה: החזר מס / בונוס / טיסה לחו״ל (עדיין לא ידוע מתי)..." aria-label="תיאור הערה או פריט ללא תאריך" />
-          <input id="gnNewAmount" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="סכום ₪ / חישוב" title="אופציונלי — ניתן להקליד גם חישוב (למשל 650+630)" aria-label="סכום בשקלים" />
-          <button id="gnAddBtn" type="button" class="btn btn-primary gn-add-btn">+ הוסף</button>
-        </div>
-
-        <div id="generalNotesList" class="gn-list"></div>
-
-        <div class="gn-free-wrap">
-          <label for="generalNotesFreeText" class="muted" style="font-size: 12px; font-weight: 700;">📝 הערות חופשיות כלליות</label>
-          <textarea id="generalNotesFreeText" class="note-textarea" rows="3" placeholder="מקום חופשי למחשבות, תזכורות, הכנסות/הוצאות עתידיות שטרם שובצו לחודש מסוים..."></textarea>
-        </div>
-      </div>
-    </div>
+      </section>
     </main>
 
     <!-- Mobile Floating Expressive FAB -->
@@ -533,20 +488,20 @@
       <div class="modal-section stack">
         <div class="modal-section-title">
           <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.2-.64-1.67a.528.528 0 0 1-.13-.33c0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 8 6.5 8 8 8.67 8 9.5 7.33 11 6.5 11zm3-4C8.67 7 8 6.33 8 5.5S8.67 4 9.5 4s1.5.67 1.5 1.5S10.33 7 9.5 7zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 4 14.5 4s1.5.67 1.5 1.5S15.33 7 14.5 7zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 8 17.5 8s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></span>
-          <span>ערכת צבעים ותצוגה (Material 3 Expressive)</span>
+          <span>ערכת צבעים ותצוגה</span>
         </div>
         <div id="palettePickerGrid" class="palette-grid" role="group" aria-label="בחירת פלטת צבעים"></div>
         <div class="m3-switch-row">
-          <div>
-            <div style="font-size: 0.85rem; font-weight: 700;">מצב כהה (Dark Mode)</div>
-            <div class="muted" style="font-size: 0.75rem;">מותאם אישית לכל פלטת צבעים עם ניגודיות עדינה</div>
-          </div>
+          <div style="font-size: 0.85rem; font-weight: 700;">מצב כהה</div>
           <button id="modalThemeSwitch" type="button" class="m3-switch" role="switch" aria-checked="false" aria-label="הפעל מצב כהה"></button>
         </div>
       </div>
 
       <div class="modal-section stack">
-        <div class="modal-section-title">☁️ חיבור Firebase וחשבון Google</div>
+        <div class="modal-section-title">
+          <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 17.5L7.6 3.9c.15-.65 1.05-.72 1.3-.1l2.8 6.4 2.9-3.6c.4-.5 1.18-.3 1.3.33L19.5 17.5 12 22l-7.5-4.5z"/></svg></span>
+          <span>חיבור Firebase וחשבון Google</span>
+        </div>
         <div id="accountProfileBox" class="account-profile-box"></div>
         <div class="row">
           <button id="modalGoogleSignInBtn" type="button" class="btn btn-primary hidden">התחבר עם Google</button>
@@ -556,31 +511,36 @@
 
       <div id="geminiSettingsSection" class="modal-section stack">
         <div class="between" style="gap: 8px; flex-wrap: wrap;">
-          <div class="modal-section-title">✨ חיבור Gemini AI (סימולטור יעדים ותובנות)</div>
+          <div class="modal-section-title">
+            <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z"/></svg></span>
+            <span>חיבור Gemini AI</span>
+          </div>
           <span id="geminiStatusBadge" class="insight-pill is-neutral">לא מוגדר</span>
         </div>
         <div class="muted" style="font-size: 12px; line-height: 1.5;">
-          הזן מפתח API חינמי מ-<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 700;">Google AI Studio ↗</a>.
-          המפתח נשמר בדפדפן ובחשבון ה-Firebase הפרטי שלך (מסתנכרן בין מחשב לטלפון ואינו נשמר בקוד או בקבצי גיבוי).
+          מפתח API חינמי מ-<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 700;">Google AI Studio ↗</a>.
         </div>
         <div class="gemini-key-row">
           <input id="geminiApiKeyInput" type="password" dir="ltr" autocomplete="off" spellcheck="false" class="input" style="flex: 1;" placeholder="AIzaSy..." aria-label="מפתח Gemini API" />
-          <button id="toggleGeminiKeyVisBtn" type="button" class="btn btn-outlined">👁️ הצג</button>
+          <button id="toggleGeminiKeyVisBtn" type="button" class="btn btn-outlined">הצג</button>
         </div>
         <div class="loan-field">
           <label for="geminiModelSelect" class="loan-field-label">מודל Gemini</label>
           <select id="geminiModelSelect" class="input" aria-label="בחר מודל Gemini"></select>
         </div>
         <div class="row" style="flex-wrap: wrap;">
-          <button id="saveGeminiSettingsBtn" type="button" class="btn btn-primary">💾 שמור מפתח</button>
-          <button id="testGeminiKeyBtn" type="button" class="btn btn-outlined">⚡ בדוק חיבור</button>
+          <button id="saveGeminiSettingsBtn" type="button" class="btn">שמור מפתח</button>
+          <button id="testGeminiKeyBtn" type="button" class="btn btn-outlined">בדוק חיבור</button>
           <button id="clearGeminiKeyBtn" type="button" class="btn btn-danger-outline hidden">מחק מפתח</button>
         </div>
         <div id="geminiTestFeedback" class="gemini-feedback-box hidden" aria-live="polite"></div>
       </div>
 
       <div class="modal-section stack">
-        <div class="modal-section-title">🎚️ מפתחות הוצאות שוטפות (שמור בחשבון שלך)</div>
+        <div class="modal-section-title">
+          <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></span>
+          <span>מפתחות הוצאות שוטפות</span>
+        </div>
         <div class="presets-edit-grid">
           <div class="loan-field">
             <label for="preset1Label" class="loan-field-label">שם מצב 1</label>
@@ -605,16 +565,21 @@
       </div>
 
       <div class="modal-section stack">
-        <div class="modal-section-title">🛡️ כרית ביטחון והתראות יתרה</div>
-        <div class="muted" style="font-size: 12px;">קבע יתרת מינימום רצויה בעו״ש — האתר יתריע אוטומטית אם חודש כלשהו יורד מתחת לסף הזה (או למינוס)</div>
+        <div class="modal-section-title">
+          <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg></span>
+          <span>כרית ביטחון והתראות יתרה</span>
+        </div>
         <div class="row">
-          <input id="safetyCushionSettingInput" type="number" inputmode="numeric" dir="ltr" step="500" min="0" class="input num" style="flex: 1;" placeholder="לדוגמה: 3000 (0 = התראה במינוס בלבד)" aria-label="סכום כרית ביטחון בשקלים" />
+          <input id="safetyCushionSettingInput" type="number" inputmode="numeric" dir="ltr" step="500" min="0" class="input num" style="flex: 1;" placeholder="לדוגמה: 3000" aria-label="סכום כרית ביטחון בשקלים" />
           <button id="saveSafetyCushionBtn" type="button" class="btn">שמור כרית</button>
         </div>
       </div>
 
       <div class="modal-section stack">
-        <div class="modal-section-title">💾 גיבוי וייבוא נתונים</div>
+        <div class="modal-section-title">
+          <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
+          <span>גיבוי וייבוא נתונים</span>
+        </div>
         <div class="row">
           <button id="downloadBackupBtn" type="button" class="btn">הורד גיבוי JSON</button>
           <button id="uploadJsonBackupBtn" type="button" class="btn">טען JSON</button>
@@ -628,10 +593,7 @@
   <div id="monthCloseModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="monthCloseModalTitle">
     <div class="card stack mc-modal-card">
       <div class="modal-header">
-        <div>
-          <h2 id="monthCloseModalTitle" class="modal-title">🏦 סגירת חודש והתאמה לבנק</h2>
-          <div class="muted" style="font-size: 0.76rem;">מחשב אוטומטית את היתרה הנקייה וכמה באמת הוצאת (דביט + אשראי יחד)</div>
-        </div>
+        <h2 id="monthCloseModalTitle" class="modal-title">סגירת חודש והתאמה לבנק</h2>
         <button id="closeMonthCloseModalBtn" type="button" class="icon-btn icon-btn-tonal" aria-label="סגור">
           <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.3 5.71a.996.996 0 0 0-1.41 0L12 10.59 7.11 5.7A.996.996 0 1 0 5.7 7.11L10.59 12 5.7 16.89a.996.996 0 1 0 1.41 1.41L12 13.41l4.89 4.89a.996.996 0 1 0 1.41-1.41L13.41 12l4.89-4.89c.38-.38.38-1.02 0-1.4z"/></svg></span>
         </button>
@@ -648,11 +610,11 @@
       <div class="stack" style="gap: 10px;">
         <div class="mc-timing-toggle" role="group" aria-label="מתי אתה בודק את היתרה">
           <button id="mcTimingEndBtn" type="button" class="mc-timing-btn" aria-pressed="true">
-            <strong>📅 לפני ה-10 (מומלץ <bdi dir="ltr" class="nowrap">30–31</bdi>)</strong>
+            <strong>לפני ה-10 (מומלץ <bdi dir="ltr" class="nowrap">30–31</bdi>)</strong>
             <span>משכורת וחיוב ה-10 הבאים טרם קרו</span>
           </button>
           <button id="mcTimingAfterBtn" type="button" class="mc-timing-btn" aria-pressed="false">
-            <strong>💳 אחרי ה-10 לחודש הבא</strong>
+            <strong>אחרי ה-10 לחודש הבא</strong>
             <span>המשכורת הבאה וחיוב ה-10 כבר ירדו</span>
           </button>
         </div>
@@ -660,13 +622,11 @@
         <div class="mc-fields-grid">
           <div class="mc-field">
             <label for="mcBankBalanceInput" class="loan-field-label">יתרה נוכחית בעו״ש (₪)</label>
-            <input id="mcBankBalanceInput" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="לדוגמה: 14800" />
-            <span class="mc-field-hint">ניתן להקליד גם חישוב (למשל 14800+200)</span>
+            <input id="mcBankBalanceInput" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="לדוגמה: 14800" title="ניתן להקליד גם חישוב (למשל 14800+200)" />
           </div>
           <div class="mc-field">
             <label for="mcPendingCcInput" class="loan-field-label">אשראי פתוח ל-10 הבא (₪)</label>
-            <input id="mcPendingCcInput" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="0" value="0" />
-            <span id="mcPendingCcHint" class="mc-field-hint">רק עסקאות באשראי שבוצעו עד סוף החודש (10–31)</span>
+            <input id="mcPendingCcInput" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="0" value="0" title="רק עסקאות באשראי שבוצעו עד סוף החודש (10–31)" />
           </div>
         </div>
 
@@ -686,7 +646,7 @@
             <input id="mcNextMonthSpendAmount" type="text" inputmode="decimal" dir="ltr" class="input num mc-check-amt" placeholder="למשל 800+200" disabled aria-label="הוצאות החודש הבא שכבר ירדו" />
           </div>
           <div id="mcAfterCycleTip" class="mc-cycle-tip hidden">
-            💡 חיוב האשראי ב-10 כולל גם עסקאות מ-1–9 של החודש הבא — סמן למעלה והזן אותן (+ דביט של החודש הבא) כדי שלא ייספרו כהוצאות החודש שנסגר.
+            חיוב האשראי ב-10 כולל גם עסקאות מ-1–9 של החודש הבא — סמן למעלה והזן אותן (+ דביט של החודש הבא) כדי שלא ייספרו כהוצאות החודש שנסגר.
           </div>
           <div class="mc-check-row">
             <label class="mc-check-label">
@@ -699,10 +659,9 @@
 
         <div id="mcClearedCc10Row" class="mc-cc10-box">
           <div class="mc-cc10-head">
-            <label for="mcClearedCc10Input" class="mc-cc10-label" id="mcClearedCc10Label">💳 חיוב האשראי שירד ב-10 החודש (אופציונלי)</label>
+            <label for="mcClearedCc10Input" class="mc-cc10-label" id="mcClearedCc10Label">חיוב האשראי שירד ב-10 החודש (אופציונלי)</label>
             <input id="mcClearedCc10Input" type="text" inputmode="decimal" dir="ltr" class="input num mc-check-amt" placeholder="אופציונלי" aria-label="חיוב האשראי שירד ב-10 החודש לצורך פירוק אשראי ודביט" />
           </div>
-          <span id="mcClearedCc10Hint" class="mc-field-hint">לפירוק מדויק של אשראי (1–31) מול דביט/ביט בלבד — לא משנה את היתרה או סך ההוצאות</span>
         </div>
       </div>
 
@@ -712,7 +671,7 @@
 
       <div id="mcInvestDecisionSection" class="modal-section mc-invest-card stack" style="gap: 10px;">
         <div class="between" style="gap: 8px; flex-wrap: wrap;">
-          <div class="modal-section-title">📈 החלטת הפקדה להשקעה (לסוף החודש)</div>
+          <div class="modal-section-title">החלטת הפקדה להשקעה (לסוף החודש)</div>
           <label class="mc-invest-deducted-toggle">
             <input id="mcInvestAlreadyDeductedCheck" type="checkbox" />
             <span>ההשקעה כבר ירדה מהעו״ש</span>
@@ -744,13 +703,10 @@
 
       <div id="mcCategoriesSection" class="modal-section stack" style="gap: 8px;">
         <div class="between" style="gap: 6px; flex-wrap: wrap;">
-          <div>
-            <div class="modal-section-title">📊 פילוח הוצאות באחוזים לפי קטגוריות (אופציונלי)</div>
-            <div id="mcCatBaseHint" class="muted" style="font-size: 11px;">אחוזים לא משויכים יחושבו אוטומטית תחת "כל השאר"</div>
-          </div>
+          <div class="modal-section-title">פילוח הוצאות באחוזים לפי קטגוריות (אופציונלי)</div>
           <div class="row" style="gap: 6px;">
             <span id="mcCatStatusPill" class="note-tag num">ללא חלוקה</span>
-            <button id="mcCatCopyPrevBtn" type="button" class="btn btn-outlined mc-cat-mini-btn hidden" title="העתק את האחוזים מהחודש הסגור האחרון">📋 מחודש קודם</button>
+            <button id="mcCatCopyPrevBtn" type="button" class="btn btn-outlined mc-cat-mini-btn hidden" title="העתק את האחוזים מהחודש הסגור האחרון">מחודש קודם</button>
             <button id="mcCatClearBtn" type="button" class="btn btn-outlined mc-cat-mini-btn hidden" title="נקה את כל אחוזי הקטגוריות">נקה</button>
           </div>
         </div>
@@ -760,7 +716,7 @@
         </div>
         <div id="mcCatOverflowWarn" class="mc-warn-box mc-cat-overflow-warn hidden">
           <span id="mcCatOverflowText"></span>
-          <button id="mcCatNormalizeBtn" type="button" class="btn btn-outlined mc-cat-norm-btn" data-mc-cat-normalize="1">⚖️ נרמל ל-100%</button>
+          <button id="mcCatNormalizeBtn" type="button" class="btn btn-outlined mc-cat-norm-btn" data-mc-cat-normalize="1">נרמל ל-100%</button>
         </div>
       </div>
 
@@ -787,11 +743,11 @@
       <div class="mc-footer-bar">
         <label class="row" style="cursor: pointer; font-size: 12px; font-weight: 600;">
           <input id="mcLockRowCheck" type="checkbox" checked />
-          <span>נעל את החודש אחרי הסגירה 🔒</span>
+          <span>נעל את החודש אחרי הסגירה</span>
         </label>
         <div class="row">
           <button id="mcCancelBtn" type="button" class="btn btn-outlined">ביטול</button>
-          <button id="mcApplyBtn" type="button" class="btn btn-primary" disabled>✓ סגור ועדכן חודש</button>
+          <button id="mcApplyBtn" type="button" class="btn btn-primary" disabled>סגור ועדכן חודש</button>
         </div>
       </div>
     </div>

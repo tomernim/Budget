@@ -54,19 +54,19 @@
 
   var QUICK_EXAMPLES = [
     {
-      label: '✈️ חופשה בארה״ב באוגוסט (20,000 ₪)',
+      label: 'חופשה בארה״ב באוגוסט (20,000 ₪)',
       text: 'אני רוצה לצאת לחופשה בארצות הברית בחודש אוגוסט למשך חודש ואני צריך תקציב של 20,000 שקלים'
     },
     {
-      label: '💻 מחשב חדש בעוד 3 חודשים (7,500 ₪)',
+      label: 'מחשב חדש בעוד 3 חודשים (7,500 ₪)',
       text: 'אני רוצה לקנות מחשב חדש בעוד 3 חודשים בתקציב של 7,500 שקלים בלי לפגוע בכרית הביטחון'
     },
     {
-      label: '🚗 קניית רכב תוך חצי שנה (35,000 ₪)',
+      label: 'קניית רכב תוך חצי שנה (35,000 ₪)',
       text: 'אני רוצה לחסוך 35,000 שקלים לקניית רכב תוך 6 חודשים — מה הדרכים הכי נוחות לקצץ?'
     },
     {
-      label: '🏝️ טיול קיץ ביולי (12,000 ₪)',
+      label: 'טיול קיץ ביולי (12,000 ₪)',
       text: 'אני מתכנן טיול לחו״ל בחודש יולי וצריך לחסוך 12,000 שקלים עד אז'
     }
   ];
@@ -599,7 +599,7 @@
           specialDelta: 0,
           incomeDelta: 0,
           newInvestPct: -1,
-          reason: 'קיצוץ ' + A.fmt(ongCut) + ' בשוטפות · ללא פגיעה בהשקעות'
+          reason: 'קיצוץ ' + A.fmt(ongCut) + ' בשוטפות (ללא פגיעה בהשקעות)'
         };
       });
       var avgExpOng = Math.round(expAdj.reduce(function (a, x) { return a + Math.abs(x.ongoingDelta); }, 0) / nMonths);
@@ -666,7 +666,7 @@
       extraMonthsBeyondTable: extraMonths,
       feasibility: gap <= 0 ? 'already_covered' : (perMonthGap <= 1000 ? 'comfortable' : (perMonthGap <= 2500 ? 'achievable' : 'tight')),
       feasibilityHeadline: headline,
-      extraContextNote: 'חישוב מקומי בסיסי · חבר מפתח Gemini API בהגדרות כדי לשוחח בחופשיות ולקבל התאמה אישית.',
+      extraContextNote: 'חישוב מקומי בסיסי — חבר מפתח Gemini API בהגדרות כדי לשוחח בחופשיות ולקבל התאמה אישית.',
       options: options
     };
   }
@@ -1002,8 +1002,8 @@
         if (a.nextInvestPct !== a.origInvestPct) changes.push('השקעה ' + a.origInvestPct + '% ← ' + a.nextInvestPct + '%');
         if (a.nextSpecial !== a.origSpecial) changes.push('מיוחדות ' + A.fmt(a.origSpecial) + ' ← ' + A.fmt(a.nextSpecial));
         if (a.nextIncome !== a.origIncome) changes.push('הכנסות ' + A.fmt(a.origIncome) + ' ← ' + A.fmt(a.nextIncome));
-        var lockTag = item.liveRow.locked ? ' 🔒' : '';
-        if (changes.length) lines.push('• ' + (item.liveRow.month || a.month) + lockTag + ': ' + changes.join(' · '));
+        var lockTag = item.liveRow.locked ? ' (נעול)' : '';
+        if (changes.length) lines.push('• ' + (item.liveRow.month || a.month) + lockTag + ': ' + changes.join(', '));
       });
       if (resolvedAdjs.length > 6) lines.push('• ועוד ' + (resolvedAdjs.length - 6) + ' חודשים...');
     }
@@ -1011,7 +1011,7 @@
       lines.push('• יתווסף פריט "' + plan.goalTitle + '" (' + A.fmt(plan.goalAmount) + ') להוצאות מיוחדות ב' + (targetResolved.row.month || plan.targetMonthLabel) + '.');
     }
     if (lockedTouchedCount > 0) {
-      lines.push('ℹ️ כולל ' + lockedTouchedCount + (lockedTouchedCount === 1 ? ' חודש נעול שיעודכן ויישאר נעול.' : ' חודשים נעולים שיעודכנו ויישארו נעולים.'));
+      lines.push('כולל ' + lockedTouchedCount + (lockedTouchedCount === 1 ? ' חודש נעול שיעודכן ויישאר נעול.' : ' חודשים נעולים שיעודכנו ויישארו נעולים.'));
     }
     if (!resolvedAdjs.length && !canAddGoalExpense) {
       A.showToast('החודשים בתוכנית הם מעבר לסוף הטבלה הנוכחית — הוסף חודשים בטבלה כדי להחיל');
@@ -1026,7 +1026,7 @@
     A.openConfirmModal(
       'החלת תוכנית חיסכון על התקציב',
       bodyHtml,
-      '✓ החל על התקציב הראשי',
+      'החל על התקציב הראשי',
       function () {
         var liveM = A.ensureMainSettings(S.appPayload.mainData);
         var liveRows = liveM.v2Rows || [];
@@ -1099,12 +1099,12 @@
         simState.thread.map(function (msg) {
           var isUser = msg.role === 'user';
           return '<div class="ai-thread-msg ' + (isUser ? 'is-user' : 'is-model') + '">' +
-            '<span class="ai-thread-role">' + (isUser ? 'אתה' : '✨ Gemini') + '</span>' +
+            '<span class="ai-thread-role">' + (isUser ? 'אתה' : 'Gemini') + '</span>' +
             '<div class="ai-thread-text">' + A.esc(msg.text) + '</div>' +
           '</div>';
         }).join('') +
         (simState.followupLoading
-          ? '<div class="ai-thread-msg is-model is-typing"><span class="ai-thread-role">✨ Gemini</span><div class="ai-thread-text">מעדכן את 3 ההצעות לפי ההערה שלך...</div></div>'
+          ? '<div class="ai-thread-msg is-model is-typing"><span class="ai-thread-role">Gemini</span><div class="ai-thread-text">מעדכן את 3 ההצעות לפי ההערה שלך...</div></div>'
           : '') +
       '</div>';
     }
@@ -1117,22 +1117,19 @@
 
     var errBanner = (simState.error && simState.currentPlan)
       ? '<div class="ai-error-card" style="padding:12px 14px;">' +
-          '<div>⚠️ ' + A.esc(simState.error) + '</div>' +
+          '<div>' + A.esc(simState.error) + '</div>' +
           (simState.lastFailedFollowup
-            ? '<button type="button" class="btn btn-outlined insight-action-btn" data-ai-followup-retry="1">↻ נסה שוב</button>'
+            ? '<button type="button" class="btn btn-outlined insight-action-btn" data-ai-followup-retry="1">נסה שוב</button>'
             : '') +
         '</div>'
       : '';
 
     return '<div id="aiSimFollowupSection" class="card ai-followup-card stack">' +
       '<div class="between" style="gap:8px;flex-wrap:wrap;">' +
-        '<div>' +
-          '<h3 style="margin:0;font-size:1.02rem;">💬 המשך שיחה והתאמת ההצעות</h3>' +
-          '<div class="muted" style="font-size:0.8rem;">כתוב כל תגובה או אילוץ — למשל חודש שאסור לקצץ בו, הכנסה נוספת בדרך, או שינוי סכום/תאריך</div>' +
-        '</div>' +
+        '<h3 style="margin:0;font-size:1.02rem;">המשך שיחה והתאמת ההצעות</h3>' +
         '<div class="row" style="gap:6px;">' +
-          (simState.followupLoading ? '<button type="button" class="btn btn-outlined" data-ai-sim-cancel="1">✕ ביטול</button>' : '') +
-          '<button id="aiSimResetBtn" type="button" class="btn btn-outlined" data-ai-sim-reset="1">🔄 יעד חדש</button>' +
+          (simState.followupLoading ? '<button type="button" class="btn btn-outlined" data-ai-sim-cancel="1">ביטול</button>' : '') +
+          '<button id="aiSimResetBtn" type="button" class="btn btn-outlined" data-ai-sim-reset="1">יעד חדש</button>' +
         '</div>' +
       '</div>' +
       threadHtml +
@@ -1140,8 +1137,8 @@
       chipsHtml +
       '<div class="ai-followup-input-row">' +
         '<textarea id="aiSimFollowupInput" class="ai-followup-textarea" rows="2" placeholder="' + (hasKey ? 'לדוגמה: באפריל יש לי חתונה אז אל תקצץ שם, ותשאיר את ההשקעה על 25% לפחות...' : 'חבר מפתח Gemini בהגדרות כדי להגיב בחופשיות ולדייק את ההצעות...') + '" aria-label="תגובה להצעות הסימולטור"' + (simState.followupLoading ? ' disabled' : '') + '>' + A.esc(simState.followupDraft || '') + '</textarea>' +
-        '<button id="aiSimFollowupSendBtn" type="button" class="btn btn-primary ai-followup-send-btn" data-ai-followup-send="1"' + (simState.followupLoading ? ' disabled' : '') + '>' +
-          (simState.followupLoading ? '✨ מעדכן...' : (hasKey ? '✨ עדכן הצעות' : '🔑 חבר Gemini')) +
+        '<button id="aiSimFollowupSendBtn" type="button" class="btn btn-outlined ai-followup-send-btn" data-ai-followup-send="1"' + (simState.followupLoading ? ' disabled' : '') + '>' +
+          (simState.followupLoading ? 'מעדכן...' : (hasKey ? 'עדכן הצעות' : 'חבר Gemini')) +
         '</button>' +
       '</div>' +
     '</div>';
@@ -1171,13 +1168,13 @@
       outEl.innerHTML =
         '<div class="ai-error-card">' +
           '<div class="stack" style="gap:6px;">' +
-            '<strong>⚠️ לא הצלחנו להפיק תוכנית מ-Gemini</strong>' +
+            '<strong>לא הצלחנו להפיק תוכנית מ-Gemini</strong>' +
             '<div>' + A.esc(simState.error) + '</div>' +
           '</div>' +
           '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
-            '<button type="button" class="btn btn-primary" data-ai-sim-retry="1">↻ נסה שוב עם Gemini</button>' +
+            '<button type="button" class="btn btn-outlined" data-ai-sim-retry="1">נסה שוב עם Gemini</button>' +
             '<button type="button" class="btn btn-outlined" data-ai-sim-local="1">חשב מקומית ללא Gemini</button>' +
-            '<button type="button" class="btn btn-outlined" data-open-gemini-settings="1">🔑 הגדרות Gemini</button>' +
+            '<button type="button" class="btn btn-outlined" data-open-gemini-settings="1">הגדרות Gemini</button>' +
           '</div>' +
         '</div>';
       return;
@@ -1197,24 +1194,24 @@
       ? 'is-good'
       : (plan.feasibility === 'tight' ? 'is-bad' : 'is-warn');
     var feasText = plan.feasibility === 'already_covered'
-      ? '🎉 מכוסה מהיתרה'
-      : (plan.feasibility === 'comfortable' ? '✅ בר-השגה בנוחות' : (plan.feasibility === 'tight' ? '⚡ יעד מאתגר' : '🎯 אפשרי עם תכנון'));
+      ? 'מכוסה מהיתרה'
+      : (plan.feasibility === 'comfortable' ? 'בר-השגה בנוחות' : (plan.feasibility === 'tight' ? 'יעד מאתגר' : 'אפשרי עם תכנון'));
 
     var sourceBadge = simState.isLocalFallback
       ? '<span class="note-tag">חישוב מקומי</span>'
-      : '<span class="note-tag" style="color:var(--primary);">✨ Gemini AI · ' + A.esc(simState.modelUsed || A.getGeminiModel()) + '</span>';
+      : '<span class="note-tag" style="color:var(--primary);">Gemini AI (' + A.esc(simState.modelUsed || A.getGeminiModel()) + ')</span>';
 
     var summaryHtml =
       '<div class="card ai-goal-summary-card">' +
         '<div class="between" style="gap:10px;flex-wrap:wrap;">' +
           '<div class="stack" style="gap:4px;">' +
             '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
-              '<h2 style="margin:0;">🎯 ' + A.esc(plan.goalTitle) + '</h2>' +
+              '<h2 style="margin:0;">' + A.esc(plan.goalTitle) + '</h2>' +
               '<span class="insight-pill ' + feasCls + '">' + feasText + '</span>' +
               sourceBadge +
             '</div>' +
             '<div class="ai-goal-headline">' + A.esc(plan.feasibilityHeadline) + '</div>' +
-            (plan.extraContextNote ? '<div class="muted" style="font-size:12.5px;">💡 ' + A.esc(plan.extraContextNote) + '</div>' : '') +
+            (plan.extraContextNote ? '<div class="muted" style="font-size:12.5px;">' + A.esc(plan.extraContextNote) + '</div>' : '') +
           '</div>' +
         '</div>' +
         '<div class="ai-goal-metrics">' +
@@ -1252,7 +1249,7 @@
             '<div class="ai-sub-lbl">איפה מקצצים בחודש:</div>' +
             opt.categoryCuts.map(function (cut) {
               return '<div class="ai-cut-row">' +
-                '<div><strong>' + A.esc(cut.label) + '</strong>' + (cut.note ? (' <span class="muted">· ' + A.esc(cut.note) + '</span>') : '') + '</div>' +
+                '<div class="ai-cut-info"><strong>' + A.esc(cut.label) + '</strong>' + (cut.note ? ('<span class="muted">' + A.esc(cut.note) + '</span>') : '') + '</div>' +
                 '<span class="ai-cut-amt num">−' + A.fmt(cut.monthlyCut) + '/ח׳</span>' +
               '</div>';
             }).join('') +
@@ -1261,29 +1258,29 @@
 
       var monthlyDetailsHtml = (opt.adjustments && opt.adjustments.length)
         ? '<details class="ai-month-details">' +
-            '<summary>📅 פירוט התאמות לפי חודש (' + opt.adjustments.length + ' חודשים)</summary>' +
+            '<summary>פירוט התאמות לפי חודש (' + opt.adjustments.length + ' חודשים)</summary>' +
             '<div class="ai-month-list">' +
               opt.adjustments.map(function (a) {
                 var tags = [];
                 if (a.nextOngoing !== a.origOngoing) {
-                  tags.push('שוטפות: ' + A.fmt(a.origOngoing) + ' ← <strong>' + A.fmt(a.nextOngoing) + '</strong>');
+                  tags.push('<span>שוטפות: ' + A.fmt(a.origOngoing) + ' ← <strong>' + A.fmt(a.nextOngoing) + '</strong></span>');
                 }
                 if (a.nextInvestPct !== a.origInvestPct) {
-                  tags.push('השקעה: ' + a.origInvestPct + '% ← <strong>' + a.nextInvestPct + '%</strong>');
+                  tags.push('<span>השקעה: ' + a.origInvestPct + '% ← <strong>' + a.nextInvestPct + '%</strong></span>');
                 }
                 if (a.nextSpecial !== a.origSpecial) {
-                  tags.push('מיוחדות: ' + A.fmt(a.origSpecial) + ' ← <strong>' + A.fmt(a.nextSpecial) + '</strong>');
+                  tags.push('<span>מיוחדות: ' + A.fmt(a.origSpecial) + ' ← <strong>' + A.fmt(a.nextSpecial) + '</strong></span>');
                 }
                 if (a.nextIncome !== a.origIncome) {
-                  tags.push('הכנסה: ' + A.fmt(a.origIncome) + ' ← <strong>' + A.fmt(a.nextIncome) + '</strong>');
+                  tags.push('<span>הכנסה: ' + A.fmt(a.origIncome) + ' ← <strong>' + A.fmt(a.nextIncome) + '</strong></span>');
                 }
-                var statusSuffix = a.isVirtual ? ' (המשך חזוי)' : (a.wasLocked ? ' 🔒' : '');
+                var statusSuffix = a.isVirtual ? ' (המשך חזוי)' : (a.wasLocked ? ' (נעול)' : '');
                 return '<div class="ai-month-row">' +
                   '<div class="between" style="gap:6px;">' +
                     '<strong>' + A.esc(a.month) + statusSuffix + '</strong>' +
                     '<span class="num" style="color:var(--net-pos);font-weight:700;">' + (a.monthlyFreed >= 0 ? ('+' + A.fmt(a.monthlyFreed)) : A.fmtSigned(a.monthlyFreed)) + '</span>' +
                   '</div>' +
-                  '<div class="ai-month-tags num">' + tags.join(' · ') + '</div>' +
+                  '<div class="ai-month-tags num">' + tags.join('') + '</div>' +
                   (a.reason ? '<div class="muted" style="font-size:11.5px;">' + A.esc(a.reason) + '</div>' : '') +
                 '</div>';
               }).join('') +
@@ -1298,8 +1295,8 @@
         : '';
 
       var coverageNote = v.coversGoal
-        ? '<span class="kpi-chip num" style="color:var(--net-pos);">' + (plan.safetyCushion > 0 ? '✓ עומד ביעד ובכרית הביטחון' : '✓ עומד ביעד ושומר על יתרה חיובית') + '</span>'
-        : '<span class="kpi-chip num" style="color:var(--warning);">⚠️ חסרים עוד ' + A.fmt(v.remainingShortfall) + (plan.safetyCushion > 0 ? ' לשמירה מלאה על הכרית' : ' לשמירה על יתרה חיובית') + '</span>';
+        ? '<span class="kpi-chip num" style="color:var(--net-pos);">' + (plan.safetyCushion > 0 ? 'עומד ביעד ובכרית הביטחון' : 'עומד ביעד ושומר על יתרה חיובית') + '</span>'
+        : '<span class="kpi-chip num" style="color:var(--warning);">חסרים עוד ' + A.fmt(v.remainingShortfall) + (plan.safetyCushion > 0 ? ' לשמירה מלאה על הכרית' : ' לשמירה על יתרה חיובית') + '</span>';
 
       return '<article class="ai-option-card' + (isSel ? ' is-selected' : '') + '" data-ai-opt-card="' + idx + '">' +
         '<div class="ai-opt-head">' +
@@ -1327,8 +1324,8 @@
         monthlyDetailsHtml +
         tipsHtml +
         '<div class="ai-opt-actions">' +
-          '<button type="button" class="btn ' + (isSel ? 'btn-tonal' : 'btn-outlined') + '" data-ai-select-opt="' + idx + '">' + (isSel ? '📊 מוצג בגרף למטה' : '📊 הצג בגרף השוואה') + '</button>' +
-          '<button type="button" class="btn btn-primary" data-ai-apply-opt="' + idx + '">✓ החל על התקציב הראשי</button>' +
+          '<button type="button" class="btn ' + (isSel ? 'btn-tonal' : 'btn-outlined') + '" data-ai-select-opt="' + idx + '">' + (isSel ? 'מוצג בגרף למטה' : 'הצג בגרף השוואה') + '</button>' +
+          '<button type="button" class="btn btn-outlined" data-ai-apply-opt="' + idx + '">החל על התקציב הראשי</button>' +
         '</div>' +
       '</article>';
     }).join('');
@@ -1368,10 +1365,10 @@
     var statusPill = document.getElementById('aiSimKeyStatusPill');
     if (statusPill) {
       if (hasKey) {
-        statusPill.innerHTML = '✨ מחובר ל-Gemini (' + A.esc(A.getGeminiModel()) + ')';
+        statusPill.innerHTML = 'מחובר ל-Gemini (' + A.esc(A.getGeminiModel()) + ')';
         statusPill.className = 'hero-pill';
       } else {
-        statusPill.innerHTML = '🔑 חבר מפתח Gemini בהגדרות';
+        statusPill.innerHTML = 'חבר מפתח Gemini בהגדרות';
         statusPill.className = 'hero-pill ai-pill-action';
       }
     }
@@ -1401,8 +1398,8 @@
     if (runBtn) {
       runBtn.disabled = simState.loading || simState.followupLoading;
       runBtn.textContent = simState.loading
-        ? '✨ מנתח עם Gemini...'
-        : (hasKey ? '✨ חשב אפשרויות חיסכון עם Gemini' : '✨ חשב אפשרויות חיסכון');
+        ? 'מנתח עם Gemini...'
+        : (hasKey ? 'חשב אפשרויות חיסכון עם Gemini' : 'חשב אפשרויות חיסכון');
     }
 
     var histWrap = document.getElementById('aiSimHistoryWrap');
@@ -1412,7 +1409,7 @@
       histWrap.classList.toggle('hidden', !hist.length);
       histList.innerHTML = hist.map(function (h, i) {
         return '<button type="button" class="ai-history-chip" data-ai-history-idx="' + i + '" title="' + A.esc(h.prompt) + '">' +
-          '<span>🕒 ' + A.esc(h.goalTitle || h.prompt) + '</span>' +
+          '<span>' + A.esc(h.goalTitle || h.prompt) + '</span>' +
           (h.goalAmount ? ('<strong class="num">' + A.fmt(h.goalAmount) + '</strong>') : '') +
         '</button>';
       }).join('');

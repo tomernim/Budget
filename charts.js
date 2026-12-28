@@ -199,7 +199,7 @@
   function tooltipRow(label, valHtml, dotColor, valueColor) {
     return '<div class="chart-tooltip-row">' +
       '<span class="chart-tooltip-key">' +
-        (dotColor ? '<span class="dot" style="width:7px;height:7px;background:' + dotColor + ';"></span>' : '') +
+        (dotColor ? '<span class="chart-tooltip-swatch" style="background:' + dotColor + ';"></span>' : '') +
         label +
       '</span>' +
       '<strong class="num nowrap" style="' + (valueColor ? 'color:' + valueColor + ';' : '') + '">' + valHtml + '</strong>' +
@@ -354,7 +354,7 @@
       }
 
       pts.push({ cx: cx, ly: yScale(r.endBalance), r: r });
-      svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" direction="rtl" fill="' + (isCurrent ? 'var(--primary)' : 'var(--text)') + '" font-size="12" font-weight="' + (isCurrent ? '800' : '600') + '">' + esc(r.month) + (isCurrent ? ' ●' : '') + '</text>';
+      svg += '<text x="' + cx + '" y="' + (h - 10) + '" text-anchor="middle" direction="rtl" fill="' + (isCurrent ? 'var(--primary)' : 'var(--text)') + '" font-size="12" font-weight="' + (isCurrent ? '800' : '600') + '">' + esc(r.month) + '</text>';
 
       var netCol = r.net >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
       var netWithInv = r.netWithInvest != null ? r.netWithInvest : (r.net + r.invest);
@@ -363,7 +363,8 @@
       var gapRow = (r.isManualEndBalance && r.manualGap)
         ? tooltipRow('פער לא מוסבר', fmtSigned(r.manualGap), null, r.manualGap < 0 ? 'var(--error)' : 'var(--c-loan-in)')
         : '';
-      var tipHtml = '<div class="chart-tooltip-title">' + esc(r.month) + (isCurrent ? ' · החודש' : '') + (r.locked ? ' 🔒' : '') + '</div>' +
+      var tipMeta = (isCurrent ? '<span class="chart-tooltip-tag">החודש</span>' : '') + (r.locked ? '<span class="chart-tooltip-tag">נעול</span>' : '');
+      var tipHtml = '<div class="chart-tooltip-title"><span>' + esc(r.month) + '</span>' + tipMeta + '</div>' +
         tooltipRow('הכנסות', fmt(r.income), 'var(--c1)') +
         (r.loanReturn > 0 ? tooltipRow('הלוואה נכנסת', '+' + fmt(r.loanReturn), 'var(--c-loan-in)', 'var(--c-loan-in)') : '') +
         tooltipRow('השקעה' + (r.investPct > 0 ? ' (' + r.investPct + '%)' : ''), fmt(r.invest), 'var(--c2)') +
@@ -383,15 +384,17 @@
       var lblX = Math.max(pad.l + 68, w - pad.r - 72);
       var lblY = Math.max(pad.t + 11, cy - 6);
       svg += '<line x1="' + pad.l + '" y1="' + cy + '" x2="' + (w - pad.r) + '" y2="' + cy + '" stroke="var(--c-loan-out)" stroke-width="1.6" stroke-dasharray="6 4" stroke-opacity="0.85"/>';
-      svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" direction="rtl" fill="var(--c-loan-out)" font-size="11" font-weight="700">🛡️ כרית ' + fmt(safetyCushion) + '</text>';
+      svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" direction="rtl" fill="var(--c-loan-out)" font-size="11" font-weight="700">כרית ' + fmt(safetyCushion) + '</text>';
     }
 
-    svg += '<polyline fill="none" stroke="var(--success)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" points="' +
-      pts.map(function (p) { return p.cx + ',' + p.ly; }).join(' ') + '"/>';
+    if (pts.length > 1) {
+      svg += '<polyline fill="none" stroke="var(--success)" stroke-width="2.8" stroke-linecap="butt" stroke-linejoin="miter" points="' +
+        pts.map(function (p) { return p.cx + ',' + p.ly; }).join(' ') + '"/>';
+    }
 
     pts.forEach(function (p) {
       var ptStroke = p.r.endBalance < 0 ? 'var(--error)' : (safetyCushion > 0 && p.r.endBalance < safetyCushion ? 'var(--c-loan-out)' : 'var(--success)');
-      svg += '<circle cx="' + p.cx + '" cy="' + p.ly + '" r="4.8" fill="var(--card)" stroke="' + ptStroke + '" stroke-width="2.6"/>';
+      svg += '<rect x="' + (p.cx - 4.5) + '" y="' + (p.ly - 4.5) + '" width="9" height="9" fill="var(--card)" stroke="' + ptStroke + '" stroke-width="2.4"/>';
       svg += '<text x="' + p.cx + '" y="' + (p.ly - 11) + '" text-anchor="middle" direction="ltr" fill="' + (p.r.endBalance < 0 ? 'var(--error)' : 'var(--text)') + '" font-size="11.5" font-weight="700">' +
         fmtAxisK(p.r.endBalance, true) + '</text>';
     });
@@ -466,8 +469,8 @@
     if (targetIdx >= 0 && targetIdx < count) {
       var tCx = xScale(targetIdx);
       var bandW = Math.min(54, Math.max(28, step * 0.78));
-      svg += '<rect x="' + (tCx - bandW / 2) + '" y="' + pad.t + '" width="' + bandW + '" height="' + ih + '" rx="12" fill="var(--md-primary-container)" fill-opacity="0.48"/>';
-      svg += '<text x="' + tCx + '" y="' + (pad.t - 6) + '" text-anchor="middle" direction="rtl" fill="var(--primary)" font-size="11" font-weight="700">🎯 חודש היעד</text>';
+      svg += '<rect x="' + (tCx - bandW / 2) + '" y="' + pad.t + '" width="' + bandW + '" height="' + ih + '" fill="var(--md-primary-container)" fill-opacity="0.48"/>';
+      svg += '<text x="' + tCx + '" y="' + (pad.t - 6) + '" text-anchor="middle" direction="rtl" fill="var(--primary)" font-size="11" font-weight="700">חודש היעד</text>';
     }
 
     if (safetyCushion > 0) {
@@ -475,15 +478,15 @@
       var lblX = Math.max(pad.l + 68, cw - pad.r - 72);
       var lblY = Math.max(pad.t + 12, cy - 6);
       svg += '<line x1="' + pad.l + '" y1="' + cy + '" x2="' + (cw - pad.r) + '" y2="' + cy + '" stroke="var(--c-loan-out)" stroke-width="1.5" stroke-dasharray="6 4" stroke-opacity="0.85"/>';
-      svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" direction="rtl" fill="var(--c-loan-out)" font-size="10.5" font-weight="700">🛡️ כרית ' + fmt(safetyCushion) + '</text>';
+      svg += '<text x="' + lblX + '" y="' + lblY + '" text-anchor="middle" direction="rtl" fill="var(--c-loan-out)" font-size="10.5" font-weight="700">כרית ' + fmt(safetyCushion) + '</text>';
     }
 
     if (mList.length > 1) {
-      svg += '<polyline fill="none" stroke="var(--c4)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4" points="' +
+      svg += '<polyline fill="none" stroke="var(--c4)" stroke-width="2.2" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="5 4" points="' +
         mList.map(function (r, idx) { return xScale(idx) + ',' + yScale(r.endBalance); }).join(' ') + '"/>';
     }
     if (sList.length > 1) {
-      svg += '<polyline fill="none" stroke="var(--primary)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" points="' +
+      svg += '<polyline fill="none" stroke="var(--primary)" stroke-width="2.8" stroke-linecap="butt" stroke-linejoin="miter" points="' +
         sList.map(function (r, idx) { return xScale(idx) + ',' + yScale(r.endBalance); }).join(' ') + '"/>';
     }
 
@@ -495,15 +498,19 @@
       var cx = xScale(idx);
       var isTarget = idx === targetIdx;
       if (mRow) {
-        svg += '<circle cx="' + cx + '" cy="' + yScale(mRow.endBalance) + '" r="3.4" fill="var(--c4)"/>';
+        var my = yScale(mRow.endBalance);
+        svg += '<rect x="' + (cx - 3.5) + '" y="' + (my - 3.5) + '" width="7" height="7" fill="var(--c4)"/>';
       }
       if (sRow) {
+        var sy = yScale(sRow.endBalance);
         var sStroke = sRow.endBalance < 0 ? 'var(--error)' : 'var(--primary)';
-        svg += '<circle cx="' + cx + '" cy="' + yScale(sRow.endBalance) + '" r="' + (isTarget ? '5.2' : '4.4') + '" fill="var(--card)" stroke="' + sStroke + '" stroke-width="2.6"/>';
+        var sSize = isTarget ? 10 : 8;
+        var sHalf = sSize / 2;
+        svg += '<rect x="' + (cx - sHalf) + '" y="' + (sy - sHalf) + '" width="' + sSize + '" height="' + sSize + '" fill="var(--card)" stroke="' + sStroke + '" stroke-width="2.4"/>';
       }
       svg += '<text x="' + cx + '" y="' + (ch - 10) + '" text-anchor="middle" direction="rtl" fill="' + (isTarget ? 'var(--primary)' : 'var(--muted)') + '" font-size="11.5" font-weight="' + (isTarget ? '800' : '600') + '">' + esc(label) + '</text>';
 
-      var tip = '<div class="chart-tooltip-title">' + esc(label) + (isTarget ? ' · 🎯 חודש היעד' : '') + '</div>';
+      var tip = '<div class="chart-tooltip-title"><span>' + esc(label) + '</span>' + (isTarget ? '<span class="chart-tooltip-tag">חודש היעד</span>' : '') + '</div>';
       if (mRow) tip += tooltipRow('תוכנית נוכחית', fmt(mRow.endBalance), 'var(--c4)');
       if (sRow) tip += tooltipRow('מסלול החיסכון', fmt(sRow.endBalance), 'var(--primary)', sRow.endBalance < 0 ? 'var(--error)' : null);
       if (mRow && sRow) {

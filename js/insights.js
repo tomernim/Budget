@@ -11,22 +11,22 @@
   var FOCUS_LENSES = [
     {
       id: 'hidden',
-      label: '🧠 הפתעות ודפוסים נסתרים',
+      label: 'הפתעות ודפוסים נסתרים',
       instruction: 'מצא את 3–4 הממצאים הכי מפתיעים ולא מובנים מאליהם בכל הנתונים: פער תכנון מול מציאות והשלכתו על סוף השנה, כסף רדום שמפסיד תשואה, עלויות שנתיות מצטברות של הרגלים קטנים, וסיכונים צולבים.'
     },
     {
       id: 'bias',
-      label: '🔎 פער תכנון מול מציאות',
+      label: 'פער תכנון מול מציאות',
       instruction: 'התמקד בניתוח דיוק התכנון של המשתמש (forecastBias, ongoingVelocity, vsPlannedDelta): האם הוא מתכנן אופטימי מדי או שמרני מדי, מה תהיה היתרה האמיתית בסוף השנה אם הפער יימשך, ובאיזה קטגוריות או חודשים התכנון נשבר.'
     },
     {
       id: 'wealth',
-      label: '💸 כסף רדום וריבית דריבית',
+      label: 'כסף רדום וריבית דריבית',
       instruction: 'התמקד באופטימיזציה של צבירת הון (idleCashOpportunity, trueSavingsRatePct, categoryDeepMetrics): כמה מזומן יושב ללא תועלת מעל הכרית, כמה רווח ריבית דריבית ל-5 ו-10 שנים מוותרים עליו, ואילו מהלכים קטנים יניבו את הקפיצה הגדולה ביותר בהון.'
     },
     {
       id: 'leaks',
-      label: '🕵️ דליפות, הלוואות והפתעות',
+      label: 'דליפות, הלוואות והפתעות',
       instruction: 'התמקד בנקודות עיוורון וסיכונים נסתרים (debitLeakage, combinedShockRisk, topSpecialClusters, generalNotes, openLoans): הוצאות דביט/ביט מחוץ לאשראי, שטח אפור ב"כל השאר", הוצאות מיוחדות שחוזרות במסווה, חשיפת הלוואות ומבחן עמידות לפריטים ללא תאריך.'
     }
   ];
@@ -470,18 +470,19 @@
 
     var headerActionHtml = '';
     if (!hasKey) {
-      headerActionHtml = '<button type="button" class="btn btn-primary insight-action-btn" data-insight-open-gemini="1">🔑 הגדר מפתח Gemini</button>';
+      headerActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-gemini="1">הגדר מפתח Gemini</button>';
     } else if (aiInsightsState.loading) {
-      headerActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-cancel-gemini="1">✕ ביטול</button>';
+      headerActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-cancel-gemini="1">ביטול</button>';
     } else {
-      headerActionHtml = '<button type="button" class="btn ' + (cached && !isStaleData && !isOldVersion ? 'btn-outlined' : 'btn-primary') + ' insight-action-btn" data-insight-run-gemini="1">' +
-        (cached ? '↻ רענן ניתוח עומק' : '✨ הפק ניתוח עומק AI') +
+      headerActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-run-gemini="1">' +
+        (cached ? 'רענן ניתוח עומק' : 'הפק ניתוח עומק AI') +
       '</button>';
     }
 
     var metaChips = [];
     if (cached && cached.updatedAt) {
-      metaChips.push('<span class="note-tag">עודכן ' + A.esc(formatAiTimestamp(cached.updatedAt)) + (cached.modelUsed ? (' · ' + A.esc(cached.modelUsed)) : '') + '</span>');
+      metaChips.push('<span class="note-tag">עודכן ' + A.esc(formatAiTimestamp(cached.updatedAt)) + '</span>');
+      if (cached.modelUsed) metaChips.push('<span class="note-tag">' + A.esc(cached.modelUsed) + '</span>');
     }
     if (cached && cached.lensLabel) {
       metaChips.push('<span class="note-tag" style="color:var(--primary);">' + A.esc(cached.lensLabel) + '</span>');
@@ -502,7 +503,7 @@
           '</div>' +
           '<div class="ai-lens-ask-row">' +
             '<input id="aiInsightsCustomInput" type="text" class="input ai-lens-input" value="' + A.esc(aiInsightsState.customFocus || '') + '" placeholder="או שאל שאלה חופשית על המספרים שלך (למשל: איפה אני מדמם כסף בלי לשים לב?)" aria-label="שאלה חופשית לניתוח התקציב"' + (aiInsightsState.loading ? ' disabled' : '') + ' />' +
-            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-ask-custom="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>🔍 חקור</button>' +
+            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-ask-custom="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>חקור</button>' +
           '</div>' +
         '</div>'
       : '';
@@ -521,29 +522,29 @@
     } else if (aiInsightsState.error) {
       innerHtml =
         '<div class="ai-error-card">' +
-          '<div><strong>⚠️ שגיאה בקבלת תובנות Gemini:</strong> ' + A.esc(aiInsightsState.error) + '</div>' +
+          '<div><strong>שגיאה בקבלת תובנות Gemini:</strong> ' + A.esc(aiInsightsState.error) + '</div>' +
           '<div class="row" style="gap:8px;">' +
-            '<button type="button" class="btn btn-primary insight-action-btn" data-insight-run-gemini="1">↻ נסה שוב</button>' +
-            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-gemini="1">🔑 בדוק מפתח</button>' +
+            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-run-gemini="1">נסה שוב</button>' +
+            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-gemini="1">בדוק מפתח</button>' +
           '</div>' +
         '</div>';
     } else if (!hasKey && !cached) {
       innerHtml =
         '<div class="ai-setup-callout">' +
           '<div class="stack" style="gap:4px;">' +
-            '<strong>🔬 ניתוח עומק לא מובן מאליו עם Gemini AI</strong>' +
-            '<div class="muted" style="font-size:13px;">חבר פעם אחת מפתח Gemini API (חינמי ב-Google AI Studio) כדי לגלות פערי תכנון נסתרים, עלות מזומן רדום בריבית דריבית, דליפות דביט/ביט והצלבות בין הלוואות לקטגוריות.</div>' +
+            '<strong>ניתוח עומק עם Gemini AI</strong>' +
+            '<div class="muted" style="font-size:13px;">חבר מפתח Gemini API חינמי כדי לגלות פערי תכנון, עלות מזומן רדום בריבית דריבית, דליפות דביט/ביט והצלבות בין הלוואות לקטגוריות.</div>' +
           '</div>' +
-          '<button type="button" class="btn btn-primary" data-insight-open-gemini="1">🔑 חבר מפתח Gemini בהגדרות</button>' +
+          '<button type="button" class="btn btn-outlined" data-insight-open-gemini="1">חבר מפתח Gemini בהגדרות</button>' +
         '</div>';
     } else if (!cached) {
       innerHtml =
         '<div class="ai-setup-callout">' +
           '<div class="stack" style="gap:4px;">' +
-            '<strong>🔬 Gemini AI מוכן לחקור דפוסים נסתרים בתקציב שלך</strong>' +
-            '<div class="muted" style="font-size:13px;">בחר זווית חקירה למעלה או לחץ על "הפק ניתוח עומק AI" כדי לגלות תובנות מסדר שני עם הוכחות מתמטיות.</div>' +
+            '<strong>Gemini AI מוכן לחקור דפוסים נסתרים בתקציב שלך</strong>' +
+            '<div class="muted" style="font-size:13px;">בחר זווית חקירה למעלה או הפק ניתוח עומק עם הוכחות מספריות.</div>' +
           '</div>' +
-          '<button type="button" class="btn btn-primary" data-insight-run-gemini="1">✨ הפק ניתוח עומק AI</button>' +
+          '<button type="button" class="btn btn-outlined" data-insight-run-gemini="1">הפק ניתוח עומק AI</button>' +
         '</div>';
     } else {
       var d = cached.data || {};
@@ -558,12 +559,12 @@
         var proofTxt = c.mathProof || '';
         return '<div class="insight-tile' + (isAlert ? ' is-alert' : '') + '">' +
           '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">' + A.esc(c.icon || '🔬') + ' ' + A.esc(c.title || '') + '</span>' +
+            '<span class="insight-tile-title">' + A.esc(c.title || '') + '</span>' +
             (pillTxt ? '<span class="insight-pill ' + toneCls + ' num">' + A.esc(pillTxt) + '</span>' : '') +
           '</div>' +
           '<div class="insight-explain">' + A.esc(mainTxt) + '</div>' +
-          (proofTxt ? '<div class="ai-math-proof num">📐 ' + A.esc(proofTxt) + '</div>' : '') +
-          (moveTxt ? '<div class="insight-tip-box">⚡ <strong>מהלך מומלץ:</strong> ' + A.esc(moveTxt) + '</div>' : '') +
+          (proofTxt ? '<div class="ai-math-proof num">' + A.esc(proofTxt) + '</div>' : '') +
+          (moveTxt ? '<div class="insight-tip-box"><strong>מהלך מומלץ:</strong> ' + A.esc(moveTxt) + '</div>' : '') +
         '</div>';
       }).join('');
 
@@ -580,7 +581,7 @@
     return '<div class="ai-insights-panel">' +
       '<div class="ai-insights-panel-head">' +
         '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
-          '<span class="insight-tile-title">🔬 ניתוח עומק וממצאים נסתרים (Gemini AI)</span>' +
+          '<span class="insight-tile-title">ניתוח עומק וממצאים נסתרים (Gemini AI)</span>' +
           metaChips.join('') +
         '</div>' +
         headerActionHtml +
@@ -607,18 +608,18 @@
     // Header summary pills
     var headerPills = [];
     if (ins.securityMonths.burnOngoing > 0) {
-      headerPills.push('<span class="note-tag num">🛡️ ' + formatMonths(ins.securityMonths.runwayOngoing) + ' חודשי ביטחון</span>');
+      headerPills.push('<span class="note-tag num">' + formatMonths(ins.securityMonths.runwayOngoing) + ' חודשי ביטחון</span>');
     }
     if (ins.safeToSpend.hasData) {
       var stCol = ins.safeToSpend.amount > 0 ? 'var(--net-pos)' : (ins.safeToSpend.amount === 0 ? 'var(--c-loan-out)' : 'var(--error)');
-      headerPills.push('<span class="note-tag num" style="color:' + stCol + ';">🎯 פנוי להוצאה: ' + A.fmt(Math.max(0, ins.safeToSpend.amount)) + '</span>');
+      headerPills.push('<span class="note-tag num" style="color:' + stCol + ';">פנוי להוצאה: ' + A.fmt(Math.max(0, ins.safeToSpend.amount)) + '</span>');
     }
     if (ins.categoryAnalytics.hasData && ins.categoryAnalytics.topNamed) {
       var tn = ins.categoryAnalytics.topNamed;
-      headerPills.push('<span class="note-tag num">' + tn.cat.icon + ' מובילה: ' + A.esc(tn.cat.label) + ' (' + A.formatPct(tn.weightedPct) + ')</span>');
+      headerPills.push('<span class="note-tag num">מובילה: ' + A.esc(tn.cat.label) + ' (' + A.formatPct(tn.weightedPct) + ')</span>');
     }
     if (A.hasGeminiApiKey && A.hasGeminiApiKey()) {
-      headerPills.push('<span class="note-tag" style="color:var(--primary);">✨ Gemini AI</span>');
+      headerPills.push('<span class="note-tag" style="color:var(--primary);">Gemini AI</span>');
     }
     summaryEl.innerHTML = headerPills.join('');
 
@@ -632,7 +633,7 @@
     var smCls = sm.runwayOngoing >= 3 ? 'is-good' : (sm.runwayOngoing >= 1 ? 'is-warn' : 'is-bad');
     var smBadge = sm.burnOngoing <= 0
       ? 'ללא הוצאות שוטפות'
-      : (sm.runwayOngoing >= 6 ? '🛡️ כרית מלאה (6+ ח׳)' : (sm.runwayOngoing >= 3 ? '✅ טווח בריא (3–6 ח׳)' : (sm.runwayOngoing >= 1 ? '⚠️ גבולי (1–3 ח׳)' : '🔴 מתחת לחודש')));
+      : (sm.runwayOngoing >= 6 ? 'כרית מלאה (6+ ח׳)' : (sm.runwayOngoing >= 3 ? 'טווח בריא (3–6 ח׳)' : (sm.runwayOngoing >= 1 ? 'גבולי (1–3 ח׳)' : 'מתחת לחודש')));
     var smColor = sm.runwayOngoing >= 3 ? 'var(--net-pos)' : (sm.runwayOngoing >= 1 ? 'var(--c-loan-out)' : 'var(--error)');
     var smBarW = Math.max(0, Math.min(100, Math.round((sm.runwayOngoing / 6) * 100)));
 
@@ -651,7 +652,7 @@
     var heroSecurityHtml =
       '<div class="insight-tile insight-hero-tile">' +
         '<div class="insight-tile-top">' +
-          '<span class="insight-tile-title">🛡️ חודשי ביטחון</span>' +
+          '<span class="insight-tile-title">חודשי ביטחון</span>' +
           '<span class="insight-pill ' + smCls + '">' + smBadge + '</span>' +
         '</div>' +
         '<div class="insight-explain">אם מחר ההכנסות נעצרות — כמה חודשים הכסף שלך בעו״ש יחזיק אותך בלי להסתמך על הכנסה חדשה.</div>' +
@@ -670,7 +671,7 @@
     var stsColor = sts.amount > 0 ? 'var(--net-pos)' : (sts.amount === 0 ? 'var(--c-loan-out)' : 'var(--error)');
     var stsBadge = !sts.hasData
       ? 'אין נתונים'
-      : (sts.amount > 0 ? '✓ פנוי ללא פגיעה בכרית' : (sts.amount === 0 ? '⚖️ בדיוק על כרית הביטחון' : '🔴 מתחת ליעד הביטחון'));
+      : (sts.amount > 0 ? 'פנוי ללא פגיעה בכרית' : (sts.amount === 0 ? 'בדיוק על כרית הביטחון' : 'מתחת ליעד הביטחון'));
     var stsUnit = sts.amount > 0
       ? 'פנויים לחלוטין'
       : (sts.amount === 0 ? 'בדיוק על רצפת הכרית' : 'חסר לכרית הביטחון');
@@ -692,7 +693,7 @@
     var heroSafeHtml =
       '<div class="insight-tile insight-hero-tile">' +
         '<div class="insight-tile-top">' +
-          '<span class="insight-tile-title">🎯 כמה מותר לי להוציא עכשיו?</span>' +
+          '<span class="insight-tile-title">כמה מותר לי להוציא עכשיו?</span>' +
           '<span class="insight-pill ' + stsCls + '">' + stsBadge + '</span>' +
         '</div>' +
         '<div class="insight-explain">' + stsExplain + '</div>' +
@@ -708,22 +709,22 @@
       var stRow = st.row;
       var stCls = stRow.endBalance < 0 ? 'is-bad' : (st.isUnderPressure ? 'is-warn' : 'is-good');
       var stBadge = stRow.endBalance < 0
-        ? '🔴 סכנת מינוס'
-        : (st.isUnderPressure ? '⚠️ חודש צפוף' : '✅ כל החודשים חיוביים');
+        ? 'סכנת מינוס'
+        : (st.isUnderPressure ? 'חודש צפוף' : 'כל החודשים חיוביים');
       var driverLine = st.drivers.length
-        ? ('גורמים עיקריים: ' + st.drivers.map(function (d) { return d.text; }).join(' · '))
+        ? ('גורמים עיקריים: ' + st.drivers.map(function (d) { return d.text; }).join(', '))
         : 'החודש בעל התזרים הנמוך ביותר קדימה.';
       var recHtml = '';
       var recActionHtml = '';
       if (st.suggestion) {
         var sg = st.suggestion;
-        recHtml = '<div class="insight-tip-box">💡 <strong>המלצה:</strong> הורדה זמנית של ההשקעה ב<strong>' + A.esc(sg.month) + '</strong> מ-' + sg.fromPct + '% ל-' + sg.toPct + '% תשחרר <strong class="num">' + A.fmt(sg.freed) + '</strong>' + (sg.coversFully ? ' ותאזן את החודש.' : '.') + '</div>';
+        recHtml = '<div class="insight-tip-box"><strong>המלצה:</strong> הורדה זמנית של ההשקעה ב<strong>' + A.esc(sg.month) + '</strong> מ-' + sg.fromPct + '% ל-' + sg.toPct + '% תשחרר <strong class="num">' + A.fmt(sg.freed) + '</strong>' + (sg.coversFully ? ' ותאזן את החודש.' : '.') + '</div>';
         recActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-fix-invest="' + sg.rowIdx + '" data-insight-fix-pct="' + sg.toPct + '">התאם השקעה ב' + A.esc(sg.month) + ' ל-' + sg.toPct + '%</button>';
       }
       heroStressHtml =
         '<div class="insight-tile insight-hero-tile">' +
           '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">🚨 חודש הלחץ הקרוב</span>' +
+            '<span class="insight-tile-title">חודש הלחץ הקרוב</span>' +
             '<span class="insight-pill ' + stCls + '">' + stBadge + '</span>' +
           '</div>' +
           '<div class="insight-big-val">' + A.esc(stRow.month) +
@@ -739,7 +740,7 @@
     } else {
       heroStressHtml =
         '<div class="insight-tile insight-hero-tile">' +
-          '<div class="insight-tile-top"><span class="insight-tile-title">🚨 חודש הלחץ הקרוב</span></div>' +
+          '<div class="insight-tile-top"><span class="insight-tile-title">חודש הלחץ הקרוב</span></div>' +
           '<div class="insight-explain">הוסף חודשים לטבלה כדי לזהות מראש צווארי בקבוק תזרימיים.</div>' +
         '</div>';
     }
@@ -797,7 +798,7 @@
         });
 
       var stackedSegsHtml = displayRows.map(function (x) {
-        return '<div class="cat-stacked-seg" style="width:' + x.pct + '%;background:' + x.cat.color + ';" title="' + A.esc(x.cat.icon + ' ' + x.cat.label + ': ' + A.formatPct(x.pct) + ' (' + A.fmt(x.amt) + ')') + '"></div>';
+        return '<div class="cat-stacked-seg" style="width:' + x.pct + '%;background:' + x.cat.color + ';" title="' + A.esc(x.cat.label + ': ' + A.formatPct(x.pct) + ' (' + A.fmt(x.amt) + ')') + '"></div>';
       }).join('');
 
       var maxRowPct = displayRows.length ? Math.max(displayRows[0].pct, 1) : 100;
@@ -814,34 +815,35 @@
           : (A.fmt(x.amt) + '/ח׳ <span class="muted">(' + A.fmt(x.annualAmt) + '/שנה)</span>');
         return '<div class="cat-bar-row">' +
           '<div class="cat-bar-meta">' +
-            '<span class="cat-bar-name"><span class="mc-cat-dot" style="background:' + x.cat.color + ';"></span>' + x.cat.icon + ' <strong>' + A.esc(x.cat.label) + '</strong>' + deltaTag + '</span>' +
-            '<span class="cat-bar-vals num"><strong>' + A.formatPct(x.pct) + '</strong> · ' + rightSub + '</span>' +
+            '<span class="cat-bar-name"><span class="mc-cat-dot" style="background:' + x.cat.color + ';"></span><strong>' + A.esc(x.cat.label) + '</strong>' + deltaTag + '</span>' +
+            '<span class="cat-bar-vals num"><strong>' + A.formatPct(x.pct) + '</strong><span>' + rightSub + '</span></span>' +
           '</div>' +
           '<div class="cat-bar-track"><div class="cat-bar-fill" style="width:' + fillW + '%;background:' + x.cat.color + ';"></div></div>' +
         '</div>';
       }).join('');
 
       var contextLine = selectedMonth
-        ? ('חודש <strong>' + A.esc(selectedMonth.month) + '</strong> · סך הוצאות בפועל: <strong class="num">' + A.fmt(displayBase) + '</strong>')
+        ? ('<span>חודש <strong>' + A.esc(selectedMonth.month) + '</strong></span><span>סך הוצאות בפועל: <strong class="num">' + A.fmt(displayBase) + '</strong></span>')
         : ('ממוצע חודשי: <strong class="num">' + A.fmt(ca.avgBase) + '</strong> (מבוסס על ' + ca.months.length + (ca.months.length === 1 ? ' חודש סגור' : ' חודשים סגורים') + ')');
 
       var footerChips = [];
       if (ca.mostStable) {
-        footerChips.push('<span class="kpi-chip num">🏆 הכי יציבה: ' + ca.mostStable.cat.icon + ' ' + A.esc(ca.mostStable.cat.label) + ' (' + A.formatPct(ca.mostStable.minPct) + '–' + A.formatPct(ca.mostStable.maxPct) + ')</span>');
+        footerChips.push('<span class="kpi-chip num">הכי יציבה: ' + A.esc(ca.mostStable.cat.label) + ' (' + A.formatPct(ca.mostStable.minPct) + '–' + A.formatPct(ca.mostStable.maxPct) + ')</span>');
       }
       if (ca.mostVolatile) {
-        footerChips.push('<span class="kpi-chip num">🎢 הכי תנודתית: ' + ca.mostVolatile.cat.icon + ' ' + A.esc(ca.mostVolatile.cat.label) + ' (' + A.formatPct(ca.mostVolatile.minPct) + '–' + A.formatPct(ca.mostVolatile.maxPct) + ')</span>');
+        footerChips.push('<span class="kpi-chip num">הכי תנודתית: ' + A.esc(ca.mostVolatile.cat.label) + ' (' + A.formatPct(ca.mostVolatile.minPct) + '–' + A.formatPct(ca.mostVolatile.maxPct) + ')</span>');
       }
       if (selectedMonth) {
         footerChips.push('<button type="button" class="kpi-chip kpi-chip-btn" data-insight-jump-row="' + selectedMonth.origIdx + '">קפוץ לשורת ' + A.esc(selectedMonth.month) + ' ↗</button>');
       }
-      footerChips.push('<button type="button" class="kpi-chip kpi-chip-btn" data-insight-open-mc="1">🏦 סגור חודש נוסף</button>');
+      var bankSvg = A.ICONS ? '<span class="icon icon-xs">' + A.ICONS.bank + '</span>' : '';
+      footerChips.push('<button type="button" class="kpi-chip kpi-chip-btn" data-insight-open-mc="1">' + bankSvg + 'סגור חודש נוסף</button>');
 
       categorySpotlightHtml =
         '<div class="cat-insights-spotlight">' +
           '<div class="cat-spotlight-head">' +
             '<div class="cat-spotlight-title-wrap">' +
-              '<span class="insight-tile-title">📊 לאן הולך הכסף? (פילוח קטגוריות מסגירת חודש)</span>' +
+              '<span class="insight-tile-title">לאן הולך הכסף? (פילוח קטגוריות מסגירת חודש)</span>' +
               '<div class="cat-spotlight-sub">' + contextLine + '</div>' +
             '</div>' +
             monthPillsHtml +

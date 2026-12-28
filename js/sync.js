@@ -154,7 +154,7 @@
 
     if (S.currentUser && S.fbDb) {
       var who = S.currentUser.displayName || (S.currentUser.email ? S.currentUser.email.split('@')[0] : '') || 'משתמש מחובר';
-      if (sub) sub.textContent = 'מסונכרן בזמן אמת ב-Firebase (' + who + ') · כולל סימולטור יעדים ותובנות AI';
+      if (sub) sub.textContent = 'מסונכרן בזמן אמת ב-Firebase (' + who + ')';
       if (refreshBtn) refreshBtn.disabled = false;
       if (chipName) chipName.textContent = who;
       if (chipAvatar) {
@@ -168,14 +168,14 @@
     } else if (S.isBootSyncPending) {
       var cache = getCloudPreviewCache();
       var whoPreview = cache ? (cache.displayName || (cache.email ? cache.email.split('@')[0] : '') || 'Google') : 'Google';
-      if (sub) sub.textContent = 'מתחבר ומסנכרן מול Firebase (' + whoPreview + ') · כולל סימולטור יעדים ותובנות AI';
+      if (sub) sub.textContent = 'מתחבר ומסנכרן מול Firebase (' + whoPreview + ')';
       if (refreshBtn) refreshBtn.disabled = true;
       if (chipName) chipName.textContent = whoPreview;
       if (chipAvatar) chipAvatar.textContent = whoPreview.charAt(0).toUpperCase();
     } else {
-      if (sub) sub.textContent = 'מצב מקומי בלבד (שמור בדפדפן) · לחץ על כפתור החשבון להתחברות Google ועיצוב';
+      if (sub) sub.textContent = 'מצב מקומי בלבד';
       if (refreshBtn) refreshBtn.disabled = true;
-      if (chipName) chipName.textContent = getFirebaseConfig() ? 'מצב מקומי · התחבר' : 'מצב מקומי · הגדרות';
+      if (chipName) chipName.textContent = getFirebaseConfig() ? 'מצב מקומי' : 'הגדרות';
       if (chipAvatar && A.ICONS) {
         chipAvatar.innerHTML = '<span class="icon icon-sm">' + A.ICONS.firebase + '</span>';
       }
@@ -905,7 +905,7 @@
         ? '<img src="' + A.esc(safePhoto) + '" alt="" class="account-avatar" referrerpolicy="no-referrer" />'
         : '<span class="account-avatar">' + A.esc((name || email || 'G').charAt(0).toUpperCase()) + '</span>';
       box.innerHTML = avatarHtml +
-        '<div class="account-meta"><strong>' + A.esc(name) + '</strong><span>' + A.esc(email) + ' · מסונכרן בזמן אמת</span></div>';
+        '<div class="account-meta"><strong>' + A.esc(name) + '</strong><span>' + A.esc(email) + '</span></div>';
       if (signInBtn) signInBtn.classList.add('hidden');
       if (signOutBtn) signOutBtn.classList.remove('hidden');
     } else if (getFirebaseConfig()) {
@@ -914,7 +914,8 @@
       if (signInBtn) signInBtn.classList.remove('hidden');
       if (signOutBtn) signOutBtn.classList.add('hidden');
     } else {
-      box.innerHTML = '<span class="account-avatar">⚙️</span>' +
+      var tuneIcon = A.ICONS ? '<span class="icon icon-sm">' + A.ICONS.tune + '</span>' : '';
+      box.innerHTML = '<span class="account-avatar">' + tuneIcon + '</span>' +
         '<div class="account-meta"><strong>Firebase טרם הוגדר</strong><span>הוסף את הגדרות ה-Firebase ב-firebase-config.js או ממסך ההתחברות</span></div>';
       if (signInBtn) signInBtn.classList.add('hidden');
       if (signOutBtn) signOutBtn.classList.add('hidden');
@@ -949,7 +950,7 @@
     document.getElementById('lockScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
     if (!wasUnlocked && A.switchTab) {
-      A.switchTab('main');
+      A.switchTab(S.activeTab || 'main');
     } else {
       updateHeaderConnectionSubtitle();
     }
