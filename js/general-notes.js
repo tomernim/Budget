@@ -59,7 +59,7 @@
     var active = S.gnWhatIfEnabled && hasPriced;
     toggleBtn.classList.toggle('is-active', active);
     toggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    toggleBtn.textContent = active ? '🔮 מצב "מה אם" פעיל ✓' : '🔮 מה אם הכל יקרה?';
+    toggleBtn.textContent = active ? 'מצב "מה אם" פעיל' : 'מה אם הכל יקרה?';
 
     if (!active) {
       banner.classList.add('hidden');
@@ -75,10 +75,7 @@
     banner.classList.remove('hidden');
     banner.innerHTML =
       '<div class="gn-whatif-head">' +
-        '<div>' +
-          '<div class="gn-whatif-title">🔮 תצוגת "מה אם" — אם ' + (wi.includedCount === wi.pricedCount ? 'כל הפריטים האפשריים' : (wi.includedCount + ' מתוך ' + wi.pricedCount + ' פריטים')) + ' יקרו</div>' +
-          '<div class="gn-whatif-sub">תצוגה מקדימה בלבד (לא משנה את הטבלה) · ניתן לסמן או לבטל סימון ליד כל פריט למטה כדי לבדוק צירופים שונים</div>' +
-        '</div>' +
+        '<div class="gn-whatif-title">תצוגת "מה אם" — אם ' + (wi.includedCount === wi.pricedCount ? 'כל הפריטים האפשריים' : (wi.includedCount + ' מתוך ' + wi.pricedCount + ' פריטים')) + ' יקרו</div>' +
         '<button type="button" class="btn btn-outlined gn-mini-btn" data-gn-whatif-close="1">כבה תצוגה ✕</button>' +
       '</div>' +
       '<div class="gn-whatif-grid">' +
@@ -173,11 +170,11 @@
         row.ongoing = existingVal + amt;
         var chunk = newSubLabel + ' ' + amt.toLocaleString('he-IL') + '₪';
         var prevComment = String(row[cat.field] || '').trim();
-        row[cat.field] = prevComment ? (prevComment + ' · ' + chunk) : chunk;
+        row[cat.field] = prevComment ? (prevComment + ', ' + chunk) : chunk;
       }
     } else if (text) {
       var curComment = String(row[cat.field] || '').trim();
-      row[cat.field] = curComment ? (curComment + ' · ' + text) : text;
+      row[cat.field] = curComment ? (curComment + ', ' + text) : text;
     }
 
     if (item.id) delete S.gnWhatIfExcluded[item.id];
@@ -189,21 +186,38 @@
     A.onMainDataChanged();
     if (A.renderAll) A.renderAll();
     if (A.persistState) A.persistState();
-    A.showToast('שובץ ב-' + (row.month || 'חודש') + ' (' + cat.label + ') ✓', '↶ בטל', A.performUndo);
+    A.showToast('שובץ ב-' + (row.month || 'חודש') + ' (' + cat.label + ')', 'בטל', A.performUndo);
   }
 
   function renderGeneralNotes() {
     A.ensurePayloadIntegrity(S.appPayload);
     var gn = S.appPayload.generalNotes;
     var body = document.getElementById('generalNotesBody');
+    var emptyEl = document.getElementById('generalNotesEmpty');
     var toggleBtn = document.getElementById('toggleGeneralNotesBtn');
     var freeEl = document.getElementById('generalNotesFreeText');
     var listEl = document.getElementById('generalNotesList');
     if (!body || !toggleBtn || !freeEl || !listEl) return;
 
-    body.classList.toggle('hidden', !!gn.collapsed);
-    toggleBtn.textContent = gn.collapsed ? 'הצג ▾' : 'הסתר ▴';
-    toggleBtn.setAttribute('aria-expanded', gn.collapsed ? 'false' : 'true');
+    var hasFreeText = !!(gn.freeText && gn.freeText.trim());
+    var hasContent = gn.items.length > 0 || hasFreeText;
+    var showCompactEmpty = !hasContent && !S.gnFormOpen;
+
+    if (emptyEl) emptyEl.classList.toggle('hidden', !showCompactEmpty);
+    if (showCompactEmpty) {
+      body.classList.add('hidden');
+      toggleBtn.classList.add('hidden');
+      renderGeneralNotesSummary();
+      listEl.innerHTML = '';
+      if (document.activeElement !== freeEl) freeEl.value = '';
+      return;
+    }
+
+    toggleBtn.classList.remove('hidden');
+    var collapsed = hasContent ? !!gn.collapsed : false;
+    body.classList.toggle('hidden', collapsed);
+    toggleBtn.textContent = !hasContent ? 'סגור' : (collapsed ? 'הצג ▾' : 'הסתר ▴');
+    toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     if (document.activeElement !== freeEl) {
       freeEl.value = gn.freeText || '';
     }
@@ -212,7 +226,7 @@
 
     if (!gn.items.length) {
       S.gnOpenScheduleId = null;
-      listEl.innerHTML = '<div class="gn-empty">אין עדיין פריטים ברשימה. אפשר להוסיף למעלה הכנסות או הוצאות שעדיין לא ידוע מתי יקרו (או אם בכלל), או לכתוב בהערות החופשיות למטה.</div>';
+      listEl.innerHTML = '';
       return;
     }
 
@@ -257,7 +271,7 @@
               '<option value="ongoing"' + (defaultCat === 'ongoing' ? ' selected' : '') + '>הוצאות שוטפות</option>' +
             '</select>' +
             '<div class="gn-schedule-actions">' +
-              '<button type="button" class="btn btn-primary gn-mini-btn" data-gn-sched-confirm="' + idx + '">✓ שבץ</button>' +
+              '<button type="button" class="btn btn-outlined gn-mini-btn" data-gn-sched-confirm="' + idx + '">שבץ</button>' +
               '<button type="button" class="btn btn-outlined gn-mini-btn" data-gn-sched-cancel="1">ביטול</button>' +
             '</div>' +
           '</div>';
@@ -275,8 +289,8 @@
           '</select>' +
           '<input class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + A.esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..."/>' +
           '<input class="input num gn-item-amount" dir="ltr" type="text" inputmode="decimal" data-gn-math="1" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + A.esc(amt) + '" placeholder="₪ / חישוב" title="ניתן להקליד גם חישוב (למשל 650+630)"/>' +
-          '<button type="button" class="btn btn-outlined gn-schedule-btn' + (isSchedOpen ? ' is-open' : '') + '" data-gn-schedule-toggle="' + A.esc(it.id) + '" title="שבץ פריט זה לחודש בטבלה">' + (isSchedOpen ? 'סגור ▴' : 'שבץ בחודש ⬅') + '</button>' +
-          '<button type="button" class="btn gn-item-del" data-gn-del="' + idx + '" aria-label="מחק הערה">✕</button>' +
+          '<button type="button" class="btn btn-outlined gn-schedule-btn' + (isSchedOpen ? ' is-open' : '') + '" data-gn-schedule-toggle="' + A.esc(it.id) + '" title="שבץ פריט זה לחודש בטבלה">' + (isSchedOpen ? 'סגור ▴' : 'שבץ בחודש') + '</button>' +
+          '<button type="button" class="btn btn-outlined gn-item-del" data-gn-del="' + idx + '" aria-label="מחק הערה">✕</button>' +
         '</div>' +
         schedulePanelHtml +
       '</div>';
@@ -284,9 +298,28 @@
   }
 
   function setupGeneralNotesHandlers() {
+    var showFormBtn = document.getElementById('gnShowFormBtn');
+    if (showFormBtn) {
+      showFormBtn.addEventListener('click', function () {
+        A.ensurePayloadIntegrity(S.appPayload);
+        S.gnFormOpen = true;
+        S.appPayload.generalNotes.collapsed = false;
+        renderGeneralNotes();
+        var textEl = document.getElementById('gnNewText');
+        if (textEl) textEl.focus();
+      });
+    }
+
     document.getElementById('toggleGeneralNotesBtn').addEventListener('click', function () {
       A.ensurePayloadIntegrity(S.appPayload);
-      S.appPayload.generalNotes.collapsed = !S.appPayload.generalNotes.collapsed;
+      var gn = S.appPayload.generalNotes;
+      var hasContent = gn.items.length > 0 || !!(gn.freeText && gn.freeText.trim());
+      if (!hasContent) {
+        S.gnFormOpen = false;
+        renderGeneralNotes();
+        return;
+      }
+      gn.collapsed = !gn.collapsed;
       renderGeneralNotes();
       if (A.persistState) A.persistState();
     });
@@ -459,10 +492,13 @@
         delete S.gnWhatIfExcluded[removed.id];
       }
       S.appPayload.generalNotes.items.splice(idx, 1);
+      if (!S.appPayload.generalNotes.items.length && !(S.appPayload.generalNotes.freeText && S.appPayload.generalNotes.freeText.trim())) {
+        S.gnFormOpen = false;
+      }
       if (S.gnWhatIfEnabled && A.renderAll) A.renderAll();
       else renderGeneralNotes();
       if (A.persistState) A.persistState();
-      A.showToast('הפריט נמחק', '↶ בטל', A.performUndo);
+      A.showToast('הפריט נמחק', 'בטל', A.performUndo);
     });
 
     var freeTextEl = document.getElementById('generalNotesFreeText');
