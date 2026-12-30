@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check all JS files
+        run: |
+          while IFS= read -r file; do
+            echo "Checking $file"
+            node --check "$file"
+          done < <(git ls-files '*.js')
+
+      - name: Scan tracked files for leaked Google/Gemini API keys
+        run: |
+          if git grep -nE 'AIza[0-9A-Za-z_-]{20,}' -- ':!firebase-config.js'; then
+            echo "::error::Potential Google/Gemini API key detected in tracked files!"
+            exit 1
+          fi
+          fb_matches=$(git grep -oE 'AIza[0-9A-Za-z_-]{20,}' -- 'firebase-config.js' | wc -l)
+          if [ "$fb_matches" -gt 1 ]; then
+            echo "::error::Unexpected additional API key detected in firebase-config.js!"
+            exit 1
+          fi
+
+      - name: Verify protected Hebrew title and manifest
+        run: |
+          TITLE="ניהול תקציב כי אני אחראי ותותח"
+          grep -Fq "$TITLE" index.html || { echo "::error::Protected title missing from index.html"; exit 1; }
+          grep -Fq "$TITLE" manifest.json || { echo "::error::Protected title missing from manifest.json"; exit 1; }
+          node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8'))"
