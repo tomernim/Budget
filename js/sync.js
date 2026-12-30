@@ -5,7 +5,7 @@
   var C = A.CONSTANTS;
   var S = A.state;
 
-  var RECORD_COLLECTIONS = ['months', 'loans', 'notes'];
+  var RECORD_COLLECTIONS = ['months', 'loans', 'notes', 'recurring', 'recurringInstances'];
   var BATCH_CHUNK_LIMIT = 400;
   var CONFLICT_TOAST_THROTTLE_MS = 4000;
 
@@ -136,6 +136,13 @@
       if (!raw) return null;
       var parsed = JSON.parse(raw);
       if (parsed && parsed.uid && parsed.payload && parsed.payload.mainData && Array.isArray(parsed.payload.mainData.v2Rows)) {
+        var Schema = getSchema();
+        if (Schema && typeof Schema.migratePayload === 'function') {
+          var migrated = Schema.migratePayload(parsed.payload);
+          if (migrated && migrated.payload) {
+            parsed.payload = migrated.payload;
+          }
+        }
         return parsed;
       }
     } catch (e) {}
@@ -145,17 +152,31 @@
   function saveCloudPreviewCache(user, payload, sig) {
     if (!user || !user.uid || !payload || !payload.mainData || !Array.isArray(payload.mainData.v2Rows)) return;
     try {
-      var safePayload = A.clone(payload);
-      safePayload.schemaVersion = 2;
-      if (safePayload && safePayload.aiSettings && typeof safePayload.aiSettings === 'object') {
-        delete safePayload.aiSettings.apiKey;
+      var Schema = getSchema();
+      var safeToSave;
+      if (Schema && typeof Schema.payloadToRecords === 'function' && typeof Schema.recordsToStoragePayload === 'function') {
+        var bundle = Schema.payloadToRecords(sanitizeForFirestore(payload), { deviceId: getClientId() });
+        safeToSave = Schema.recordsToStoragePayload(
+          bundle.meta,
+          bundle.months,
+          bundle.loans,
+          bundle.notes,
+          bundle.recurring,
+          bundle.recurringInstances
+        );
+      } else {
+        safeToSave = A.clone(payload);
+        safeToSave.schemaVersion = 3;
+      }
+      if (safeToSave && safeToSave.aiSettings && typeof safeToSave.aiSettings === 'object') {
+        delete safeToSave.aiSettings.apiKey;
       }
       A.safeLocSet(C.CLOUD_PREVIEW_CACHE_KEY, JSON.stringify({
         uid: user.uid,
         displayName: user.displayName || '',
         email: user.email || '',
-        sig: sig || computePayloadSig(safePayload),
-        payload: safePayload
+        sig: sig || computePayloadSig(payload),
+        payload: safeToSave
       }));
     } catch (e) {}
   }
@@ -366,7 +387,7 @@
 
   // ==================== BASELINE & TRASH HELPERS ====================
   function emptyBaseline() {
-    return { meta: null, months: {}, loans: {}, notes: {} };
+    return { meta: null, months: {}, loans: {}, notes: {}, recurring: {}, recurringInstances: {} };
   }
 
   function cloneBaseline(b) {
@@ -375,7 +396,9 @@
       meta: b.meta ? A.clone(b.meta) : null,
       months: b.months ? A.clone(b.months) : {},
       loans: b.loans ? A.clone(b.loans) : {},
-      notes: b.notes ? A.clone(b.notes) : {}
+      notes: b.notes ? A.clone(b.notes) : {},
+      recurring: b.recurring ? A.clone(b.recurring) : {},
+      recurringInstances: b.recurringInstances ? A.clone(b.recurringInstances) : {}
     };
   }
 
@@ -411,11 +434,11 @@
   function refreshTrashRecordsFromBaseline() {
     var Schema = getSchema();
     if (!Schema) {
-      S.trashRecords = { months: [], loans: [], notes: [], all: [] };
+      S.trashRecords = { months: [], loans: [], notes: [], recurring: [], recurringInstances: [], all: [] };
       return;
     }
     var src = S.writeBaseline || S.confirmedBaseline || emptyBaseline();
-    S.trashRecords = Schema.trashFromRecords(src.months, src.loans, src.notes);
+    S.trashRecords = Schema.trashFromRecords(src.months, src.loans, src.notes, src.recurring, src.recurringInstances);
     if (isTrashModalOpen()) {
       renderTrashInModal();
     }
@@ -436,7 +459,9 @@
       meta: bundle.meta,
       months: recordsArrayToMap(bundle.months),
       loans: recordsArrayToMap(bundle.loans),
-      notes: recordsArrayToMap(bundle.notes)
+      notes: recordsArrayToMap(bundle.notes),
+      recurring: recordsArrayToMap(bundle.recurring),
+      recurringInstances: recordsArrayToMap(bundle.recurringInstances)
     };
     if (S.localTrashSeed) {
       RECORD_COLLECTIONS.forEach(function (col) {
@@ -505,7 +530,7 @@
   // ==================== AGGREGATE SYNC STATUS ====================
   function createEmptyListenerState() {
     var ls = {};
-    ['meta', 'months', 'loans', 'notes'].forEach(function (k) {
+    ['meta'].concat(RECORD_COLLECTIONS).forEach(function (k) {
       ls[k] = {
         ready: false,
         fromCache: true,
@@ -529,7 +554,7 @@
 
     var isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
     var ls = S.listenerState;
-    var keys = ['meta', 'months', 'loans', 'notes'];
+    var keys = ['meta'].concat(RECORD_COLLECTIONS);
     var anyError = '';
     var anyPending = false;
     var anyFromCache = false;
@@ -595,14 +620,15 @@
     A.showToast('רשומה עודכנה במכשיר אחר');
   }
 
-  // ==================== SAFE LEGACY MIGRATION & LATE OVERWRITE ====================
-  function writeLegacyBackups(uid, legacyRaw) {
+  // ==================== SAFE LEGACY / V2 -> V3 MIGRATION & LATE OVERWRITE ====================
+  function writePreMigrationBackups(uid, snapshotRaw, opts) {
+    var o = opts || {};
     var now = new Date();
     var ymd = A.formatIsraelDateYmd(now);
     var tsKey = formatIsraelDateTimeKey(now);
     var jsonStr;
     try {
-      var safeCopy = A.clone(legacyRaw);
+      var safeCopy = A.clone(snapshotRaw);
       if (safeCopy && safeCopy.aiSettings && typeof safeCopy.aiSettings === 'object') {
         delete safeCopy.aiSettings.apiKey;
       }
@@ -611,10 +637,12 @@
       return Promise.reject(e);
     }
 
-    var lsKey = 'budget_pre_migration_backup_' + ymd;
-    var lsOk = A.safeLocSet(lsKey, jsonStr);
-    if (!lsOk) {
-      return Promise.reject(new Error('localStorage backup failed'));
+    var lsKey = 'budget_pre_migration_v3_backup_' + ymd;
+    if (!A.safeLocGet(lsKey)) {
+      var lsOk = A.safeLocSet(lsKey, jsonStr);
+      if (!lsOk) {
+        return Promise.reject(new Error('localStorage backup failed'));
+      }
     }
 
     var backupsRef = getUserBackupsRef(uid);
@@ -622,21 +650,143 @@
       return Promise.reject(new Error('missing backups collection ref'));
     }
 
-    var mData = (legacyRaw && legacyRaw.mainData) || {};
-    var gnData = (legacyRaw && legacyRaw.generalNotes) || {};
     var backupDoc = {
       createdAt: now.toISOString(),
-      reason: 'pre-migration-v2',
-      schemaVersion: 1,
+      reason: o.reason || 'pre-migration-v3-from-v1',
+      schemaVersion: typeof o.schemaVersion === 'number' ? o.schemaVersion : 1,
       payloadJson: jsonStr,
-      monthsCount: Array.isArray(mData.v2Rows) ? mData.v2Rows.length : 0,
-      loansCount: Array.isArray(mData.v2Loans) ? mData.v2Loans.length : 0,
-      notesCount: Array.isArray(gnData.items) ? gnData.items.length : 0
+      monthsCount: typeof o.monthsCount === 'number' ? o.monthsCount : 0,
+      loansCount: typeof o.loansCount === 'number' ? o.loansCount : 0,
+      notesCount: typeof o.notesCount === 'number' ? o.notesCount : 0
     };
+    if (typeof o.recurringCount === 'number') backupDoc.recurringCount = o.recurringCount;
+    if (typeof o.recurringInstancesCount === 'number') backupDoc.recurringInstancesCount = o.recurringInstancesCount;
 
     return backupsRef.doc(tsKey).set(backupDoc).then(function () {
       return { backupAt: now.toISOString(), backupId: tsKey };
     });
+  }
+
+  function writeLegacyBackups(uid, legacyRaw) {
+    var mData = (legacyRaw && legacyRaw.mainData) || {};
+    var gnData = (legacyRaw && legacyRaw.generalNotes) || {};
+    return writePreMigrationBackups(uid, legacyRaw, {
+      reason: 'pre-migration-v3-from-v1',
+      schemaVersion: 1,
+      monthsCount: Array.isArray(mData.v2Rows) ? mData.v2Rows.length : 0,
+      loansCount: Array.isArray(mData.v2Loans) ? mData.v2Loans.length : 0,
+      notesCount: Array.isArray(gnData.items) ? gnData.items.length : 0
+    });
+  }
+
+  function runSafeV2ToV3Migration(user, v2Bundle) {
+    var Schema = getSchema();
+    if (!Schema || !user || !user.uid || !v2Bundle || S.migrationInProgress) {
+      return Promise.resolve(false);
+    }
+
+    S.migrationInProgress = true;
+    var uid = user.uid;
+    var myCid = getClientId();
+    var docRef = getUserBudgetDocRef(uid);
+    var v3Meta;
+    var v3ByCol = { months: [], loans: [], notes: [], recurring: [], recurringInstances: [] };
+
+    var counts = {
+      months: Object.keys(v2Bundle.months || {}).length,
+      loans: Object.keys(v2Bundle.loans || {}).length,
+      notes: Object.keys(v2Bundle.notes || {}).length,
+      recurring: Object.keys(v2Bundle.recurring || {}).length,
+      recurringInstances: Object.keys(v2Bundle.recurringInstances || {}).length
+    };
+
+    return writePreMigrationBackups(uid, v2Bundle, {
+      reason: 'pre-migration-v3-from-v2',
+      schemaVersion: 2,
+      monthsCount: counts.months,
+      loansCount: counts.loans,
+      notesCount: counts.notes,
+      recurringCount: counts.recurring,
+      recurringInstancesCount: counts.recurringInstances
+    })
+      .then(function (info) {
+        var nowIso = info.backupAt || new Date().toISOString();
+        var prevMetaRev = Number(v2Bundle.meta && v2Bundle.meta.rev) || 1;
+        v3Meta = Schema.normalizeMetaToV3(v2Bundle.meta || {}, {
+          deviceId: myCid,
+          updatedAt: nowIso,
+          migratedAt: nowIso,
+          legacyBackupAt: info.backupAt,
+          rev: prevMetaRev + 1
+        });
+        var ops = [];
+        RECORD_COLLECTIONS.forEach(function (col) {
+          var colRef = getUserCollectionRef(uid, col);
+          var map = v2Bundle[col] || {};
+          Object.keys(map).forEach(function (id) {
+            var oldRec = map[id];
+            if (!oldRec) return;
+            var prevRev = Number(oldRec.rev) || 1;
+            var normRec = Schema.normalizeRecordToV3(col, oldRec, {
+              deviceId: myCid,
+              updatedAt: nowIso,
+              rev: prevRev + 1
+            });
+            if (normRec) {
+              v3ByCol[col].push(normRec);
+              ops.push({ type: 'set', ref: colRef.doc(normRec.id), data: normRec });
+            }
+          });
+        });
+        return commitBatchedOps(ops);
+      })
+      .then(function () {
+        return Promise.all(RECORD_COLLECTIONS.map(function (col) {
+          return getUserCollectionRef(uid, col).get({ source: 'server' });
+        }));
+      })
+      .then(function (snaps) {
+        for (var i = 0; i < RECORD_COLLECTIONS.length; i++) {
+          var col = RECORD_COLLECTIONS[i];
+          if (snaps[i].size < v3ByCol[col].length) {
+            throw new Error('v3 migration verification mismatch for ' + col);
+          }
+        }
+        return writeMetaDocWithFallback(docRef, v3Meta);
+      })
+      .then(function () {
+        if (!S.currentUser || S.currentUser.uid !== uid) return false;
+        S.migrationInProgress = false;
+        recordSentRev('meta', 'main', v3Meta.rev);
+        var nextBase = {
+          meta: v3Meta,
+          months: recordsArrayToMap(v3ByCol.months),
+          loans: recordsArrayToMap(v3ByCol.loans),
+          notes: recordsArrayToMap(v3ByCol.notes),
+          recurring: recordsArrayToMap(v3ByCol.recurring),
+          recurringInstances: recordsArrayToMap(v3ByCol.recurringInstances)
+        };
+        RECORD_COLLECTIONS.forEach(function (col) {
+          v3ByCol[col].forEach(function (r) { recordSentRev(col, r.id, r.rev); });
+        });
+        S.confirmedBaseline = cloneBaseline(nextBase);
+        S.writeBaseline = cloneBaseline(nextBase);
+        var rebuilt = Schema.recordsToPayload(nextBase.meta, nextBase.months, nextBase.loans, nextBase.notes, nextBase.recurring, nextBase.recurringInstances);
+        S.appPayload = A.ensurePayloadIntegrity(rebuilt);
+        if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+        refreshTrashRecordsFromBaseline();
+        saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
+        if (A.renderAll) A.renderAll();
+        updateAggregateSyncStatus();
+        A.showToast('הנתונים שודרגו בהצלחה לפורמט אגורות (v3)');
+        return true;
+      })
+      .catch(function () {
+        S.migrationInProgress = false;
+        updateAggregateSyncStatus();
+        A.showToast('שדרוג נתונים ל-v3 ינוסה שוב בהמשך');
+        return false;
+      });
   }
 
   function writeMetaDocWithFallback(docRef, metaDoc) {
@@ -737,7 +887,9 @@
           meta: migrated.records.meta,
           months: recordsArrayToMap(migrated.records.months),
           loans: recordsArrayToMap(migrated.records.loans),
-          notes: recordsArrayToMap(migrated.records.notes)
+          notes: recordsArrayToMap(migrated.records.notes),
+          recurring: recordsArrayToMap(migrated.records.recurring),
+          recurringInstances: recordsArrayToMap(migrated.records.recurringInstances)
         };
         S.confirmedBaseline = cloneBaseline(base);
         S.writeBaseline = cloneBaseline(base);
@@ -817,7 +969,7 @@
         S.confirmedBaseline = cloneBaseline(nextBase);
         S.writeBaseline = cloneBaseline(nextBase);
 
-        var rebuilt = Schema.recordsToPayload(nextBase.meta, nextBase.months, nextBase.loans, nextBase.notes);
+        var rebuilt = Schema.recordsToPayload(nextBase.meta, nextBase.months, nextBase.loans, nextBase.notes, nextBase.recurring, nextBase.recurringInstances);
         S.appPayload = A.ensurePayloadIntegrity(rebuilt);
         reconcilePayloadAiUsage(S.appPayload, legacyRaw.aiUsage, uid, nextBase.meta.aiUsage);
         if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
@@ -842,6 +994,8 @@
     if (col === 'months') return payload.mainData && payload.mainData.v2Rows;
     if (col === 'loans') return payload.mainData && payload.mainData.v2Loans;
     if (col === 'notes') return payload.generalNotes && payload.generalNotes.items;
+    if (col === 'recurring') return payload.recurring;
+    if (col === 'recurringInstances') return payload.recurringInstances;
     return null;
   }
 
@@ -850,7 +1004,9 @@
     if (!Schema || !rec) return null;
     if (col === 'months') return Schema.stripEnvelopeToMonth(rec);
     if (col === 'loans') return Schema.stripEnvelopeToLoan(rec);
-    return Schema.stripEnvelopeToNote(rec);
+    if (col === 'notes') return Schema.stripEnvelopeToNote(rec);
+    if (col === 'recurring') return Schema.stripEnvelopeToRecurring(rec);
+    return Schema.stripEnvelopeToRecurringInstance(rec);
   }
 
   function getLocalRecordFromPayload(col, id) {
@@ -862,17 +1018,22 @@
         if (arr[i] && arr[i].id === id) {
           var baselineRec = (S.writeBaseline && S.writeBaseline[col] && S.writeBaseline[col][id]) || null;
           var tmpPayload = {
+            schemaVersion: 3,
+            moneyUnit: 'shekels',
             mainData: {
               v2Rows: col === 'months' ? [arr[i]] : [],
               v2Loans: col === 'loans' ? [arr[i]] : []
             },
             generalNotes: {
               items: col === 'notes' ? [arr[i]] : []
-            }
+            },
+            recurring: col === 'recurring' ? [arr[i]] : [],
+            recurringInstances: col === 'recurringInstances' ? [arr[i]] : []
           };
           var built = Schema.payloadToRecords(tmpPayload, {
             deviceId: getClientId(),
-            updatedAt: (baselineRec && baselineRec.updatedAt) || S.appPayload.updatedAt
+            updatedAt: (baselineRec && baselineRec.updatedAt) || S.appPayload.updatedAt,
+            inputUnit: 'shekels'
           });
           var rec = built[col][0];
           if (rec) {
@@ -940,37 +1101,10 @@
 
   function applyMetaFieldsToPayload(metaDoc, uid) {
     if (!metaDoc || !S.appPayload) return false;
-    var mm = metaDoc.mainMeta || {};
-    var gn = metaDoc.generalNotes || {};
-    var m = S.appPayload.mainData;
-
-    if (isFinite(Number(mm.v2StartBalance))) m.v2StartBalance = Number(mm.v2StartBalance);
-    if (Array.isArray(mm.ongoingPresets) && mm.ongoingPresets.length >= 2) {
-      m.ongoingPresets = A.clone(mm.ongoingPresets.slice(0, 20));
+    var Schema = getSchema();
+    if (Schema && typeof Schema.applyMetaToPayload === 'function') {
+      Schema.applyMetaToPayload(S.appPayload, metaDoc);
     }
-    if (typeof mm.v2LoansCollapsed === 'boolean') m.v2LoansCollapsed = mm.v2LoansCollapsed;
-    if (typeof mm.v2InsightsCollapsed === 'boolean') m.v2InsightsCollapsed = mm.v2InsightsCollapsed;
-    if (isFinite(Number(mm.v2SafetyCushion))) m.v2SafetyCushion = Math.max(0, Math.round(Number(mm.v2SafetyCushion)));
-    if (mm.v2NovRoundingAdj === null || isFinite(Number(mm.v2NovRoundingAdj))) {
-      m.v2NovRoundingAdj = mm.v2NovRoundingAdj === null ? null : Number(mm.v2NovRoundingAdj);
-    }
-    if (typeof mm.lastModifiedAt === 'string') m.lastModifiedAt = mm.lastModifiedAt;
-
-    if (typeof gn.freeText === 'string') S.appPayload.generalNotes.freeText = gn.freeText;
-    if (typeof gn.collapsed === 'boolean') S.appPayload.generalNotes.collapsed = gn.collapsed;
-
-    if (metaDoc.aiSettings && typeof metaDoc.aiSettings === 'object' && typeof metaDoc.aiSettings.model === 'string' && metaDoc.aiSettings.model.trim()) {
-      S.appPayload.aiSettings = { model: metaDoc.aiSettings.model.trim() };
-    }
-    if (Array.isArray(metaDoc.aiGoalHistory)) {
-      S.appPayload.aiGoalHistory = A.clone(metaDoc.aiGoalHistory.slice(0, 50));
-    }
-    if (metaDoc.aiInsightsCache === null || (metaDoc.aiInsightsCache && typeof metaDoc.aiInsightsCache === 'object')) {
-      S.appPayload.aiInsightsCache = A.clone(metaDoc.aiInsightsCache);
-    }
-
-    S.appPayload.schemaVersion = 2;
-    if (typeof metaDoc.updatedAt === 'string') S.appPayload.updatedAt = metaDoc.updatedAt;
     var remoteBaselineUsage = A.clone(metaDoc.aiUsage || null);
     var needsUsagePush = reconcilePayloadAiUsage(S.appPayload, remoteBaselineUsage, uid, remoteBaselineUsage);
     if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
@@ -1009,36 +1143,37 @@
     var monthsRef = getUserCollectionRef(user.uid, 'months');
     var loansRef = getUserCollectionRef(user.uid, 'loans');
     var notesRef = getUserCollectionRef(user.uid, 'notes');
-    if (!docRef || !monthsRef || !loansRef || !notesRef || !Schema) return;
+    var recurringRef = getUserCollectionRef(user.uid, 'recurring');
+    var recurringInstancesRef = getUserCollectionRef(user.uid, 'recurringInstances');
+    if (!docRef || !monthsRef || !loansRef || !notesRef || !recurringRef || !recurringInstancesRef || !Schema) return;
 
     var uid = user.uid;
     var myCid = getClientId();
     var wasOptimisticBoot = !!(opts && opts.wasOptimisticBoot);
     var hydrated = false;
     var migrationAttemptedSig = '';
+    var v3MigrationAttempted = false;
     var lastHandledLegacySig = '';
     var initialMetaExists = false;
     var initialMetaData = null;
-    var initialDocs = { months: {}, loans: {}, notes: {} };
+    var initialDocs = { months: {}, loans: {}, notes: {}, recurring: {}, recurringInstances: {} };
     var ls = createEmptyListenerState();
     S.listenerState = ls;
 
     updateAggregateSyncStatus();
 
     function allListenersReady() {
-      return ls.meta.ready && ls.months.ready && ls.loans.ready && ls.notes.ready;
+      return ls.meta.ready && RECORD_COLLECTIONS.every(function (c) { return ls[c].ready; });
     }
 
     function allListenersServerConfirmed() {
-      return !ls.meta.fromCache && !ls.months.fromCache && !ls.loans.fromCache && !ls.notes.fromCache;
+      return !ls.meta.fromCache && RECORD_COLLECTIONS.every(function (c) { return !ls[c].fromCache; });
     }
 
     function hasAnyCollectionRecords() {
-      return (
-        Object.keys(initialDocs.months).length > 0 ||
-        Object.keys(initialDocs.loans).length > 0 ||
-        Object.keys(initialDocs.notes).length > 0
-      );
+      return RECORD_COLLECTIONS.some(function (c) {
+        return Object.keys(initialDocs[c]).length > 0;
+      });
     }
 
     function newestRecordUpdatedAt() {
@@ -1106,7 +1241,9 @@
               meta: null,
               months: A.clone(initialDocs.months),
               loans: A.clone(initialDocs.loans),
-              notes: A.clone(initialDocs.notes)
+              notes: A.clone(initialDocs.notes),
+              recurring: A.clone(initialDocs.recurring),
+              recurringInstances: A.clone(initialDocs.recurringInstances)
             };
             S.writeBaseline = cloneBaseline(S.confirmedBaseline);
             finishHydration();
@@ -1123,21 +1260,31 @@
               { deviceId: myCid }
             ).meta;
 
-        var base = {
+        var rawBundle = {
           meta: metaObj,
           months: A.clone(initialDocs.months),
           loans: A.clone(initialDocs.loans),
-          notes: A.clone(initialDocs.notes)
+          notes: A.clone(initialDocs.notes),
+          recurring: A.clone(initialDocs.recurring),
+          recurringInstances: A.clone(initialDocs.recurringInstances)
         };
-        S.confirmedBaseline = cloneBaseline(base);
-        S.writeBaseline = cloneBaseline(base);
+        var needsV3 = Schema.needsV3Migration(metaObj, initialDocs);
+        S.confirmedBaseline = cloneBaseline(rawBundle);
+        S.writeBaseline = cloneBaseline(rawBundle);
         S.legacyFallbackMode = false;
 
         var prevUsage = S.appPayload && S.appPayload.aiUsage;
-        var reconstructed = Schema.recordsToPayload(base.meta, base.months, base.loans, base.notes);
+        var reconstructed = Schema.recordsToPayload(
+          rawBundle.meta,
+          rawBundle.months,
+          rawBundle.loans,
+          rawBundle.notes,
+          rawBundle.recurring,
+          rawBundle.recurringInstances
+        );
         var refocus = A.captureFocusedField();
         S.appPayload = A.ensurePayloadIntegrity(reconstructed);
-        var needsUsagePush = reconcilePayloadAiUsage(S.appPayload, prevUsage, uid, base.meta.aiUsage);
+        var needsUsagePush = reconcilePayloadAiUsage(S.appPayload, prevUsage, uid, metaObj.aiUsage);
         S.pendingMainPropagate = null;
         S.mainSliderUndoSnapshot = null;
         if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
@@ -1155,16 +1302,19 @@
         if (wasOptimisticBoot && serverConfirmed) {
           A.showToast('הנתונים עודכנו מהענן');
         }
-        // Complete meta doc upgrade if collections existed while budget/main was still legacy
-        if (metaIsLegacy && serverConfirmed && !S.migrationInProgress) {
-          writeMetaDocWithFallback(docRef, metaObj).catch(function () {});
+        // Complete v2 -> v3 agorot migration with backup if needed
+        if (needsV3 && serverConfirmed && !S.migrationInProgress && !v3MigrationAttempted) {
+          v3MigrationAttempted = true;
+          runSafeV2ToV3Migration(user, rawBundle);
+        } else if (metaIsLegacy && serverConfirmed && !S.migrationInProgress) {
+          writeMetaDocWithFallback(docRef, Schema.normalizeMetaToV3(metaObj)).catch(function () {});
         } else if (needsUsagePush && serverConfirmed && !S.cloudAiUsageUnsupportedByRules) {
           persistState();
         }
         return;
       }
 
-      // CASE 2: Legacy blob in budget/main and all 3 collections are empty
+      // CASE 2: Legacy blob in budget/main and all 5 collections are empty
       if (metaIsLegacy) {
         var prevLegacyUsage = S.appPayload && S.appPayload.aiUsage;
         var legacyPayload = A.ensurePayloadIntegrity(A.clone(initialMetaData));
@@ -1191,19 +1341,21 @@
         return;
       }
 
-      // CASE 3: Meta exists in v2 shape with empty collections (user deleted all rows/loans/notes)
-      if (initialMetaExists && initialMetaData && initialMetaData.schemaVersion === Schema.SCHEMA_VERSION) {
+      // CASE 3: Meta exists in v2/v3 shape with empty collections (user deleted all rows/loans/notes/recurring)
+      if (initialMetaExists && initialMetaData && (Number(initialMetaData.schemaVersion) === 2 || Number(initialMetaData.schemaVersion) === Schema.SCHEMA_VERSION)) {
         var emptyColBase = {
           meta: A.clone(initialMetaData),
           months: {},
           loans: {},
-          notes: {}
+          notes: {},
+          recurring: {},
+          recurringInstances: {}
         };
         S.confirmedBaseline = cloneBaseline(emptyColBase);
         S.writeBaseline = cloneBaseline(emptyColBase);
         S.legacyFallbackMode = false;
-        var v2EmptyPayload = Schema.recordsToPayload(emptyColBase.meta, {}, {}, {});
-        S.appPayload = A.ensurePayloadIntegrity(v2EmptyPayload);
+        var v3EmptyPayload = Schema.recordsToPayload(emptyColBase.meta, {}, {}, {}, {}, {});
+        S.appPayload = A.ensurePayloadIntegrity(v3EmptyPayload);
         reconcilePayloadAiUsage(S.appPayload, null, uid, initialMetaData.aiUsage);
         if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
         refreshTrashRecordsFromBaseline();
@@ -1211,6 +1363,10 @@
         finishHydration();
         if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: !allListenersServerConfirmed() });
         else if (A.renderAll) A.renderAll();
+        if (Number(initialMetaData.schemaVersion) === 2 && allListenersServerConfirmed() && !S.migrationInProgress && !v3MigrationAttempted) {
+          v3MigrationAttempted = true;
+          runSafeV2ToV3Migration(user, emptyColBase);
+        }
         return;
       }
 
@@ -1308,14 +1464,18 @@
           }
         }
 
-        var baselineMeta = (S.confirmedBaseline && S.confirmedBaseline.meta) || null;
+        var baselineMeta = (S.confirmedBaseline && S.confirmedBaseline.meta)
+          ? Schema.normalizeMetaToV3(S.confirmedBaseline.meta)
+          : null;
+        var remoteMetaV3 = Schema.normalizeMetaToV3(remoteMeta) || remoteMeta;
         var localMetaBundle = Schema.payloadToRecords(sanitizeForFirestore(S.appPayload), {
           deviceId: myCid,
           updatedAt: (S.writeBaseline && S.writeBaseline.meta && S.writeBaseline.meta.updatedAt) || S.appPayload.updatedAt,
-          rev: (S.writeBaseline && S.writeBaseline.meta && S.writeBaseline.meta.rev) || 1
+          rev: (S.writeBaseline && S.writeBaseline.meta && S.writeBaseline.meta.rev) || 1,
+          inputUnit: 'shekels'
         }).meta;
 
-        var metaMerge = Schema.mergeRemoteMeta(localMetaBundle, remoteMeta, baselineMeta, {
+        var metaMerge = Schema.mergeRemoteMeta(localMetaBundle, remoteMetaV3, baselineMeta, {
           deviceId: myCid,
           now: new Date().toISOString()
         });
@@ -1325,7 +1485,7 @@
           return;
         }
 
-        if (S.confirmedBaseline) S.confirmedBaseline.meta = A.clone(remoteMeta);
+        if (S.confirmedBaseline) S.confirmedBaseline.meta = A.clone(remoteMetaV3);
         if (S.writeBaseline) S.writeBaseline.meta = A.clone(metaMerge.winner);
 
         var needsUsagePush = applyMetaFieldsToPayload(metaMerge.winner, uid);
@@ -1407,9 +1567,10 @@
               return;
             }
 
-            var remoteRec = change.doc.data();
-            if (!remoteRec || typeof remoteRec !== 'object') return;
-            if (!remoteRec.id) remoteRec.id = docId;
+            var remoteRecRaw = change.doc.data();
+            if (!remoteRecRaw || typeof remoteRecRaw !== 'object') return;
+            if (!remoteRecRaw.id) remoteRecRaw.id = docId;
+            var remoteRec = Schema.normalizeRecordToV3(colName, remoteRecRaw) || remoteRecRaw;
 
             if (isOwnSentRecordEcho(colName, remoteRec)) {
               S.confirmedBaseline[colName][remoteRec.id] = A.clone(remoteRec);
@@ -1422,7 +1583,8 @@
             }
 
             var localRec = getLocalRecordFromPayload(colName, remoteRec.id);
-            var baselineRec = S.confirmedBaseline[colName][remoteRec.id] || null;
+            var baselineRecRaw = S.confirmedBaseline[colName][remoteRec.id] || null;
+            var baselineRec = baselineRecRaw ? (Schema.normalizeRecordToV3(colName, baselineRecRaw) || baselineRecRaw) : null;
             var res = Schema.mergeRemoteRecord(localRec, remoteRec, baselineRec, {
               deviceId: myCid,
               now: nowIso
@@ -1495,8 +1657,10 @@
     var unsubMonths = attachCollectionListener('months', monthsRef);
     var unsubLoans = attachCollectionListener('loans', loansRef);
     var unsubNotes = attachCollectionListener('notes', notesRef);
+    var unsubRecurring = attachCollectionListener('recurring', recurringRef);
+    var unsubRecurringInstances = attachCollectionListener('recurringInstances', recurringInstancesRef);
 
-    S.firestoreUnsubscribes = [unsubMeta, unsubMonths, unsubLoans, unsubNotes];
+    S.firestoreUnsubscribes = [unsubMeta, unsubMonths, unsubLoans, unsubNotes, unsubRecurring, unsubRecurringInstances];
     S.firestoreUnsubscribe = detachFirestoreListener;
   }
 
@@ -1509,7 +1673,7 @@
     S.localSentRecordRevs = {};
     S.confirmedBaseline = null;
     S.writeBaseline = null;
-    S.trashRecords = { months: [], loans: [], notes: [], all: [] };
+    S.trashRecords = { months: [], loans: [], notes: [], recurring: [], recurringInstances: [], all: [] };
     S.cloudInFlightCount = 0;
     S.isCloudRequestInFlight = false;
     S.hasPendingCloudWrites = false;
@@ -1519,21 +1683,39 @@
   }
 
   // ==================== PERSIST STATE (DIFF WRITES) ====================
-  function writeLocalV2Payload(payload, baselineForTrash) {
-    var localCopy = A.clone(payload);
-    localCopy.schemaVersion = 2;
+  function writeLocalV3Payload(payload, baselineForTrash) {
+    var Schema = getSchema();
+    var trashSrc = baselineForTrash || S.writeBaseline || emptyBaseline();
+    var localCopy;
+    if (Schema && typeof Schema.payloadToRecords === 'function' && typeof Schema.recordsToStoragePayload === 'function') {
+      var bundle = Schema.payloadToRecords(sanitizeForFirestore(payload), {
+        deviceId: getClientId(),
+        updatedAt: payload.updatedAt || new Date().toISOString(),
+        inputUnit: 'shekels'
+      });
+      var trashObj = Schema.trashFromRecords(trashSrc.months, trashSrc.loans, trashSrc.notes, trashSrc.recurring, trashSrc.recurringInstances);
+      localCopy = Schema.recordsToStoragePayload(
+        bundle.meta,
+        bundle.months,
+        bundle.loans,
+        bundle.notes,
+        bundle.recurring,
+        bundle.recurringInstances,
+        {
+          months: trashObj.months,
+          loans: trashObj.loans,
+          notes: trashObj.notes,
+          recurring: trashObj.recurring,
+          recurringInstances: trashObj.recurringInstances
+        }
+      );
+    } else {
+      localCopy = A.clone(payload);
+      localCopy.schemaVersion = 3;
+      localCopy.moneyUnit = 'agorot';
+    }
     if (localCopy && localCopy.aiSettings && 'apiKey' in localCopy.aiSettings) {
       delete localCopy.aiSettings.apiKey;
-    }
-    var trashSrc = baselineForTrash || S.writeBaseline || emptyBaseline();
-    var Schema = getSchema();
-    if (Schema) {
-      var trashObj = Schema.trashFromRecords(trashSrc.months, trashSrc.loans, trashSrc.notes);
-      localCopy.trash = {
-        months: trashObj.months,
-        loans: trashObj.loans,
-        notes: trashObj.notes
-      };
     }
     if (A.saveLocalAiUsageBackup) {
       A.saveLocalAiUsageBackup('', localCopy.aiUsage);
@@ -1550,7 +1732,8 @@
     var nowIso = new Date().toISOString();
     var nextRev = Math.max(Number(payload.syncRev) || 0, S.lastLocalSentRev || 0) + 1;
     var tok = cid + ':' + nextRev;
-    payload.schemaVersion = 2;
+    payload.schemaVersion = 3;
+    payload.moneyUnit = 'shekels';
     payload.updatedAt = nowIso;
     payload.syncClientId = cid;
     payload.syncRev = nextRev;
@@ -1563,7 +1746,8 @@
           ensureLocalBaselineSeeded();
           var localBundle = Schema.payloadToRecords(sanitizeForFirestore(payload), {
             deviceId: cid,
-            updatedAt: nowIso
+            updatedAt: nowIso,
+            inputUnit: 'shekels'
           });
           var localDiff = Schema.diffAllRecords(S.writeBaseline || emptyBaseline(), localBundle, {
             deviceId: cid,
@@ -1574,7 +1758,7 @@
           S.writeBaseline = cloneBaseline(updatedLocalBase);
           refreshTrashRecordsFromBaseline();
         }
-        var savedOk = writeLocalV2Payload(payload, S.writeBaseline);
+        var savedOk = writeLocalV3Payload(payload, S.writeBaseline);
         if (savedOk) {
           updateAggregateSyncStatus();
           setSaveStatus('saved', (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'מצב מקומי (לא מקוון)' : 'נשמר מקומית');
@@ -1639,13 +1823,14 @@
         return;
       }
 
-      // Normal v2 per-record diff write
+      // Normal v3 per-record diff write
       var prevWriteBase = S.writeBaseline || emptyBaseline();
       var nextBundle = Schema.payloadToRecords(cleanPayload, {
         deviceId: cid,
         updatedAt: writeNow,
         migratedAt: prevWriteBase.meta ? prevWriteBase.meta.migratedAt : null,
-        legacyBackupAt: prevWriteBase.meta ? prevWriteBase.meta.legacyBackupAt : null
+        legacyBackupAt: prevWriteBase.meta ? prevWriteBase.meta.legacyBackupAt : null,
+        inputUnit: 'shekels'
       });
       var diff = Schema.diffAllRecords(prevWriteBase, nextBundle, {
         deviceId: cid,
@@ -1747,7 +1932,9 @@
     var monthsRef = getUserCollectionRef(uid, 'months');
     var loansRef = getUserCollectionRef(uid, 'loans');
     var notesRef = getUserCollectionRef(uid, 'notes');
-    if (!docRef || !monthsRef || !loansRef || !notesRef || !Schema) return;
+    var recurringRef = getUserCollectionRef(uid, 'recurring');
+    var recurringInstancesRef = getUserCollectionRef(uid, 'recurringInstances');
+    if (!docRef || !monthsRef || !loansRef || !notesRef || !recurringRef || !recurringInstancesRef || !Schema) return;
 
     if (S.cloudSaveTimer) {
       clearTimeout(S.cloudSaveTimer);
@@ -1758,13 +1945,15 @@
       docRef.get({ source: 'server' }),
       monthsRef.get({ source: 'server' }),
       loansRef.get({ source: 'server' }),
-      notesRef.get({ source: 'server' })
+      notesRef.get({ source: 'server' }),
+      recurringRef.get({ source: 'server' }),
+      recurringInstancesRef.get({ source: 'server' })
     ])
       .then(function (snaps) {
         if (!S.currentUser || S.currentUser.uid !== uid) return;
         var metaSnap = snaps[0];
-        var maps = { months: {}, loans: {}, notes: {} };
-        [snaps[1], snaps[2], snaps[3]].forEach(function (colSnap, idx) {
+        var maps = { months: {}, loans: {}, notes: {}, recurring: {}, recurringInstances: {} };
+        [snaps[1], snaps[2], snaps[3], snaps[4], snaps[5]].forEach(function (colSnap, idx) {
           var cname = RECORD_COLLECTIONS[idx];
           colSnap.forEach(function (d) {
             var data = d.data();
@@ -1775,7 +1964,7 @@
           });
         });
 
-        var hasAnyRec = Object.keys(maps.months).length > 0 || Object.keys(maps.loans).length > 0 || Object.keys(maps.notes).length > 0;
+        var hasAnyRec = RECORD_COLLECTIONS.some(function (c) { return Object.keys(maps[c]).length > 0; });
         var metaData = metaSnap.exists ? metaSnap.data() : null;
 
         if (!hasAnyRec && metaData && Schema.isLegacyBlobDoc(metaData)) {
@@ -1785,15 +1974,22 @@
           if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
           saveCloudPreviewCache(user, S.appPayload, computePayloadSig(metaData));
           if (A.renderAll) A.renderAll();
-        } else if (hasAnyRec || (metaData && metaData.schemaVersion === Schema.SCHEMA_VERSION)) {
-          var metaObj = (metaData && metaData.schemaVersion === Schema.SCHEMA_VERSION)
+        } else if (hasAnyRec || (metaData && (Number(metaData.schemaVersion) === 2 || Number(metaData.schemaVersion) === Schema.SCHEMA_VERSION))) {
+          var metaObj = (metaData && (Number(metaData.schemaVersion) === 2 || Number(metaData.schemaVersion) === Schema.SCHEMA_VERSION))
             ? metaData
             : Schema.payloadToRecords(metaData || A.createDefaultPayload(), { deviceId: getClientId() }).meta;
-          var base = { meta: metaObj, months: maps.months, loans: maps.loans, notes: maps.notes };
+          var base = {
+            meta: metaObj,
+            months: maps.months,
+            loans: maps.loans,
+            notes: maps.notes,
+            recurring: maps.recurring,
+            recurringInstances: maps.recurringInstances
+          };
           S.confirmedBaseline = cloneBaseline(base);
           S.writeBaseline = cloneBaseline(base);
           S.legacyFallbackMode = false;
-          var rebuilt = Schema.recordsToPayload(base.meta, base.months, base.loans, base.notes);
+          var rebuilt = Schema.recordsToPayload(base.meta, base.months, base.loans, base.notes, base.recurring, base.recurringInstances);
           var prevUsage = S.appPayload && S.appPayload.aiUsage;
           S.appPayload = A.ensurePayloadIntegrity(rebuilt);
           var pushUsage = reconcilePayloadAiUsage(S.appPayload, prevUsage, uid, metaObj.aiUsage);
@@ -1828,7 +2024,7 @@
     if (!isCloudConfigured()) {
       ensureLocalBaselineSeeded();
     }
-    var trash = S.trashRecords || { months: [], loans: [], notes: [], all: [] };
+    var trash = S.trashRecords || { months: [], loans: [], notes: [], recurring: [], recurringInstances: [], all: [] };
     var items = Array.isArray(trash.all) ? trash.all : [];
 
     if (countBadge) {
@@ -1840,7 +2036,13 @@
       return;
     }
 
-    var typeLabels = { months: 'חודש', loans: 'הלוואה', notes: 'הערה' };
+    var typeLabels = {
+      months: 'חודש',
+      loans: 'הלוואה',
+      notes: 'הערה',
+      recurring: 'תנועה קבועה',
+      recurringInstances: 'מופע קבוע'
+    };
     container.innerHTML = items.map(function (entry) {
       var typeLbl = typeLabels[entry.collection] || 'פריט';
       var conflictBadge = entry.conflictOf
@@ -1940,7 +2142,7 @@
           if (S.confirmedBaseline && S.confirmedBaseline[col]) delete S.confirmedBaseline[col][id];
           if (S.writeBaseline && S.writeBaseline[col]) delete S.writeBaseline[col][id];
           refreshTrashRecordsFromBaseline();
-          writeLocalV2Payload(S.appPayload, S.writeBaseline);
+          writeLocalV3Payload(S.appPayload, S.writeBaseline);
           renderTrashInModal();
           A.showToast('הפריט נמחק לצמיתות');
         }
@@ -2135,6 +2337,7 @@
           if (isLocalOnlyMode()) {
             S.appPayload = A.loadLocalPayload();
             ensureLocalBaselineSeeded();
+            writeLocalV3Payload(S.appPayload, S.writeBaseline);
             if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: false });
             else {
               updateHeaderConnectionSubtitle();
@@ -2177,6 +2380,7 @@
       hideBootLoader();
       S.appPayload = A.loadLocalPayload();
       ensureLocalBaselineSeeded();
+      writeLocalV3Payload(S.appPayload, S.writeBaseline);
       unlockAndStartApp({ optimisticCloud: false });
       return;
     }
@@ -2427,6 +2631,7 @@
       A.safeLocSet(C.LOCAL_ONLY_KEY, '1');
       S.appPayload = A.loadLocalPayload();
       ensureLocalBaselineSeeded();
+      writeLocalV3Payload(S.appPayload, S.writeBaseline);
       if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
       unlockAndStartApp({ optimisticCloud: false });
       A.showToast('נפתח במצב מקומי בלבד');
@@ -2532,23 +2737,43 @@
       A.showToast(nextVal > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(nextVal)) : 'כרית הביטחון כובתה');
     });
 
-    // JSON Export v2 (includes schemaVersion: 2, full payload, and trash records; never apiKey)
+    // JSON Export v3 (integer agorot, includes schemaVersion: 3, moneyUnit: 'agorot', recurring, and trash for all 5 collections; never apiKey)
     document.getElementById('downloadBackupBtn').addEventListener('click', function () {
       if (!isCloudConfigured()) {
         ensureLocalBaselineSeeded();
       }
-      var safeExport = A.clone(S.appPayload);
-      safeExport.schemaVersion = 2;
+      var Schema = getSchema();
+      var trash = S.trashRecords || { months: [], loans: [], notes: [], recurring: [], recurringInstances: [] };
+      var safeExport;
+      if (Schema && typeof Schema.payloadToRecords === 'function' && typeof Schema.recordsToStoragePayload === 'function') {
+        var bundle = Schema.payloadToRecords(sanitizeForFirestore(S.appPayload), {
+          deviceId: getClientId(),
+          updatedAt: new Date().toISOString(),
+          inputUnit: 'shekels'
+        });
+        safeExport = Schema.recordsToStoragePayload(
+          bundle.meta,
+          bundle.months,
+          bundle.loans,
+          bundle.notes,
+          bundle.recurring,
+          bundle.recurringInstances,
+          {
+            months: A.clone(trash.months || []),
+            loans: A.clone(trash.loans || []),
+            notes: A.clone(trash.notes || []),
+            recurring: A.clone(trash.recurring || []),
+            recurringInstances: A.clone(trash.recurringInstances || [])
+          }
+        );
+      } else {
+        safeExport = A.clone(S.appPayload);
+        safeExport.schemaVersion = 3;
+      }
       safeExport.exportedAt = new Date().toISOString();
       if (safeExport && safeExport.aiSettings && 'apiKey' in safeExport.aiSettings) {
         delete safeExport.aiSettings.apiKey;
       }
-      var trash = S.trashRecords || { months: [], loans: [], notes: [] };
-      safeExport.trash = {
-        months: A.clone(trash.months || []),
-        loans: A.clone(trash.loans || []),
-        notes: A.clone(trash.notes || [])
-      };
       var blob = new Blob([JSON.stringify(safeExport, null, 2)], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
@@ -2591,17 +2816,19 @@
               A.showToast('קובץ הגיבוי אינו תקין');
               return;
             }
-            var importedTrash = (migrated && migrated.trash) ? migrated.trash : { months: [], loans: [], notes: [], all: [] };
+            var importedTrash = (migrated && migrated.trash) ? migrated.trash : { months: [], loans: [], notes: [], recurring: [], recurringInstances: [], all: [] };
             var rowsCount = (sanitized.mainData && Array.isArray(sanitized.mainData.v2Rows)) ? sanitized.mainData.v2Rows.length : 0;
             var loansCount = (sanitized.mainData && Array.isArray(sanitized.mainData.v2Loans)) ? sanitized.mainData.v2Loans.length : 0;
             var gnItemsCount = (sanitized.generalNotes && Array.isArray(sanitized.generalNotes.items)) ? sanitized.generalNotes.items.length : 0;
+            var recCount = Array.isArray(sanitized.recurring) ? sanitized.recurring.length : 0;
             var trashCount = Array.isArray(importedTrash.all) ? importedTrash.all.length : 0;
             var hasFreeText = !!(sanitized.generalNotes && typeof sanitized.generalNotes.freeText === 'string' && sanitized.generalNotes.freeText.trim());
 
             var curRowsCount = (S.appPayload && S.appPayload.mainData && Array.isArray(S.appPayload.mainData.v2Rows)) ? S.appPayload.mainData.v2Rows.length : 0;
             var curLoansCount = (S.appPayload && S.appPayload.mainData && Array.isArray(S.appPayload.mainData.v2Loans)) ? S.appPayload.mainData.v2Loans.length : 0;
             var curNotesCount = (S.appPayload && S.appPayload.generalNotes && Array.isArray(S.appPayload.generalNotes.items)) ? S.appPayload.generalNotes.items.length : 0;
-            var countsDiffer = (rowsCount !== curRowsCount || loansCount !== curLoansCount || gnItemsCount !== curNotesCount);
+            var curRecCount = Array.isArray(S.appPayload && S.appPayload.recurring) ? S.appPayload.recurring.length : 0;
+            var countsDiffer = (rowsCount !== curRowsCount || loansCount !== curLoansCount || gnItemsCount !== curNotesCount || recCount !== curRecCount);
 
             var rawDate = (parsed && (parsed.exportedAt || parsed.updatedAt || (parsed.mainData && parsed.mainData.lastModifiedAt))) || '';
             var formattedDate = rawDate ? formatTrashDate(rawDate) : '';
@@ -2613,6 +2840,7 @@
                   '<li>חודשים בטבלה: <strong>' + rowsCount + '</strong> (כיום: ' + curRowsCount + ')</li>' +
                   '<li>הלוואות: <strong>' + loansCount + '</strong> (כיום: ' + curLoansCount + ')</li>' +
                   '<li>הערות כלליות: <strong>' + A.esc(notesLabel) + '</strong> (כיום: ' + curNotesCount + ')</li>' +
+                  '<li>תנועות קבועות: <strong>' + recCount + '</strong> (כיום: ' + curRecCount + ')</li>' +
                   '<li>פריטים בסל המחזור: <strong>' + trashCount + '</strong></li>' +
                   (formattedDate ? ('<li>תאריך גיבוי: <strong>' + A.esc(formattedDate) + '</strong></li>') : '') +
                 '</ul>' +
