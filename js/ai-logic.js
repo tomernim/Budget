@@ -503,7 +503,14 @@
       return model.generateContent({ contents: params.contents }, callOpts);
     }).then(function (result) {
       cleanup();
-      return (result && result.response) ? result.response : result;
+      var resp = (result && result.response) ? result.response : result;
+      try {
+        if (A.recordAiUsage && typeof A.recordAiUsage === 'function') {
+          var usageMeta = (resp && resp.usageMetadata) || (result && result.usageMetadata) || null;
+          A.recordAiUsage(params.model, usageMeta);
+        }
+      } catch (uErr) {}
+      return resp;
     }, function (err) {
       var wasTimedOut = timedOut;
       cleanup();
