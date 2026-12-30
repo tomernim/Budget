@@ -46,6 +46,7 @@
     GEMINI_MODEL_STORAGE: 'budget_v2_gemini_model',
     AI_INSIGHTS_CACHE_KEY: 'budget_v2_ai_insights_cache',
     AI_USAGE_STORAGE_KEY: 'budget_v2_ai_usage_v1',
+    FORM_DRAFTS_KEY: 'budget_v2_form_drafts_v1',
     PALETTES: [
       { id: 'pink', name: 'ורוד', colors: ['#C21872', '#FFD8EA', '#0E6E58'], themeLight: '#c21872', themeDark: '#181015' },
       { id: 'mediterranean', name: 'ים-תיכון', colors: ['#006B5E', '#8CF5E1', '#B34B24'], themeLight: '#006b5e', themeDark: '#0e1513' },
@@ -100,6 +101,42 @@
   function safeLocGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
   function safeLocSet(k, v) { try { window.localStorage.setItem(k, v); return true; } catch (e) { return false; } }
   function safeLocDel(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
+
+  function saveFormDraft(formKey, data) {
+    if (!formKey) return;
+    try {
+      var raw = safeLocGet(CONSTANTS.FORM_DRAFTS_KEY);
+      var all = raw ? JSON.parse(raw) : {};
+      if (!all || typeof all !== 'object') all = {};
+      all[formKey] = data;
+      safeLocSet(CONSTANTS.FORM_DRAFTS_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+
+  function loadFormDraft(formKey) {
+    if (!formKey) return null;
+    try {
+      var raw = safeLocGet(CONSTANTS.FORM_DRAFTS_KEY);
+      if (!raw) return null;
+      var all = JSON.parse(raw);
+      return (all && typeof all === 'object' && all[formKey]) ? all[formKey] : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearFormDraft(formKey) {
+    if (!formKey) return;
+    try {
+      var raw = safeLocGet(CONSTANTS.FORM_DRAFTS_KEY);
+      if (!raw) return;
+      var all = JSON.parse(raw);
+      if (all && typeof all === 'object' && (formKey in all)) {
+        delete all[formKey];
+        safeLocSet(CONSTANTS.FORM_DRAFTS_KEY, JSON.stringify(all));
+      }
+    } catch (e) {}
+  }
 
   // One-time legacy cleanup: remove any previously stored BYOK Gemini API key
   safeLocDel('budget_v2_gemini_key');
@@ -219,18 +256,36 @@
     return Object.is(r, -0) ? 0 : r;
   }
 
+  var pctIntlFmt = null;
   function formatPct(n) {
     var v = roundPct1(n);
-    return (v % 1 === 0 ? String(Math.round(v)) : v.toFixed(1)) + '%';
+    try {
+      if (!pctIntlFmt) {
+        pctIntlFmt = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 });
+      }
+      return pctIntlFmt.format(v) + '%';
+    } catch (e) {
+      return (v % 1 === 0 ? String(Math.round(v)) : v.toFixed(1)) + '%';
+    }
   }
 
   function esc(str) {
+    if (window.BudgetEscape && typeof window.BudgetEscape.escapeHtml === 'function') {
+      return window.BudgetEscape.escapeHtml(str);
+    }
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function escapeAttr(str) {
+    if (window.BudgetEscape && typeof window.BudgetEscape.escapeAttr === 'function') {
+      return window.BudgetEscape.escapeAttr(str);
+    }
+    return esc(str).replace(/`/g, '&#96;');
   }
 
   function safeHttpsUrl(url) {
@@ -466,11 +521,17 @@
     }
   }
 
-  function showToast(message, actionLabel, onAction, durationMs) {
+  var ERROR_TOAST_RE = /^(שגיאה|אין הרשאת|לא תקין|סכום לא תקין|נא להזין|תאריך הסיום|חודש ההחזר|אחד החודשים|סך אחוזי|קובץ הגיבוי אינו תקין|לא ניתן|שמירה מקומית נכשלה)/;
+
+  function showToast(message, actionLabel, onAction, durationMs, options) {
     var bar = document.getElementById('toastBar');
     var msgEl = document.getElementById('toastMessage');
     var btnEl = document.getElementById('toastActionBtn');
     if (!bar || !msgEl || !btnEl) return;
+
+    var isErr = !!(options && options.tone === 'error') || ERROR_TOAST_RE.test(String(message || ''));
+    bar.setAttribute('role', isErr ? 'alert' : 'status');
+    bar.setAttribute('aria-live', isErr ? 'assertive' : 'polite');
 
     if (state.toastTimer) clearTimeout(state.toastTimer);
     msgEl.textContent = message;
@@ -483,7 +544,7 @@
       state.toastActionCallback = null;
     }
     bar.classList.remove('hidden');
-    state.toastTimer = setTimeout(hideToast, durationMs || (actionLabel ? 6000 : 3200));
+    state.toastTimer = setTimeout(hideToast, durationMs || (actionLabel ? 6000 : (isErr ? 4500 : 3200)));
   }
 
   // ==================== ACCESSIBLE MODAL MANAGER (FOCUS TRAP + SCROLL LOCK) ====================
@@ -491,7 +552,7 @@
   var FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
   function getOpenModals() {
-    var ids = ['confirmModal', 'monthCloseModal', 'recurringModal', 'cloudModal'];
+    var ids = ['confirmModal', 'quickAddModal', 'monthCloseModal', 'recurringModal', 'cloudModal'];
     var open = [];
     for (var i = 0; i < ids.length; i++) {
       var el = document.getElementById(ids[i]);
@@ -2379,7 +2440,7 @@
       if (!val) return '';
       return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
         '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
-        '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
+        '<span class="note-text-preview"><bdi>' + highlightMatch(val, query) + '</bdi></span>' +
       '</div>';
     }).filter(Boolean).join('');
 
@@ -2409,7 +2470,7 @@
       if (!val) return '';
       return '<div class="note-chip-line">' +
         '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
-        '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
+        '<span class="note-text-preview"><bdi>' + highlightMatch(val, query) + '</bdi></span>' +
       '</div>';
     }).filter(Boolean).join('');
     var catMiniHtml = scope === 'main' ? renderCategoryMiniSummaryHtml(r) : '';
@@ -2431,8 +2492,8 @@
       var itemsHtml = items.length
         ? '<div class="subitems-list">' + items.map(function (it, itIdx) {
             return '<div class="subitem-row">' +
-              '<input class="subitem-input" type="text" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="label" value="' + esc(it.label || '') + '" placeholder="תיאור"' + disAttr + '/>' +
-              '<input class="subitem-input num" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="amount" value="' + (Number(it.amount) || 0) + '" placeholder="₪"' + disAttr + '/>' +
+              '<input class="subitem-input" type="text" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="label" value="' + esc(it.label || '') + '" placeholder="תיאור" aria-label="' + esc('תיאור פריט ב' + cat.label) + '"' + disAttr + '/>' +
+              '<input class="subitem-input num" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" data-subitem-prop="amount" value="' + (Number(it.amount) || 0) + '" placeholder="₪" aria-label="' + esc('סכום פריט ב' + cat.label) + '"' + disAttr + '/>' +
               (r.locked ? '' : '<button type="button" class="btn subitem-btn" data-subitem-del="1" data-subitem-scope="' + scope + '" data-subitem-row="' + idx + '" data-subitem-cat="' + cat.valueField + '" data-subitem-idx="' + itIdx + '" aria-label="מחק פריט">✕</button>') +
             '</div>';
           }).join('') + '</div>'
@@ -2440,9 +2501,9 @@
 
       var addRowHtml = r.locked ? '' :
         '<div class="subitem-add-row">' +
-          '<input class="subitem-input" type="text" data-subadd-label="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="' + esc(cat.itemPlaceholder) + '"/>' +
-          '<input class="subitem-input num" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-subadd-amount="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="₪ / חישוב"/>' +
-          '<button type="button" class="btn btn-outlined subitem-btn" data-subadd-btn="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" title="הוסף שורה לחישוב אוטומטי">+</button>' +
+          '<input class="subitem-input" type="text" enterkeyhint="next" data-subadd-label="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="' + esc(cat.itemPlaceholder) + '" aria-label="' + esc('הוספת תיאור פריט ב' + cat.label) + '"/>' +
+          '<input class="subitem-input num" dir="ltr" type="text" inputmode="decimal" enterkeyhint="done" data-math-cell="1" data-subadd-amount="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" placeholder="₪ / חישוב" aria-label="' + esc('הוספת סכום פריט ב' + cat.label) + '"/>' +
+          '<button type="button" class="btn btn-outlined subitem-btn" data-subadd-btn="1" data-subadd-scope="' + scope + '" data-subadd-row="' + idx + '" data-subadd-cat="' + cat.valueField + '" aria-label="' + esc('הוסף פריט ל' + cat.label) + '" title="הוסף שורה לחישוב אוטומטי">+</button>' +
         '</div>';
 
       var parseBtnHtml = canParse
@@ -2453,14 +2514,14 @@
         '<div class="note-editor-head">' +
           '<span class="note-editor-head-title">' +
             '<span class="dot" style="background:' + cat.dot + ';"></span>' +
-            '<span>' + cat.label + '</span>' +
+            '<span>' + esc(cat.label) + '</span>' +
           '</span>' +
           (items.length > 0 ? '<span class="muted num" style="font-weight:700;">סה״כ ' + fmt(subTotal) + '</span>' : '') +
         '</div>' +
         itemsHtml +
         addRowHtml +
         parseBtnHtml +
-        '<textarea class="note-textarea" rows="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + cat.field + '" placeholder="' + cat.placeholder + '"' + disAttr + '>' + esc(val) + '</textarea>' +
+        '<textarea class="note-textarea" rows="1" ' + idxAttr + '="' + idx + '" ' + fieldAttr + '="' + cat.field + '" placeholder="' + esc(cat.placeholder) + '" aria-label="' + esc('הערה חופשית ל' + cat.label) + '"' + disAttr + '>' + esc(val) + '</textarea>' +
       '</div>';
     }).join('');
   }
@@ -2476,7 +2537,7 @@
       if (!val) return '';
       return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
         '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
-        '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
+        '<span class="note-text-preview"><bdi>' + highlightMatch(val, query) + '</bdi></span>' +
       '</div>';
     }).filter(Boolean).join('') : '';
 
@@ -2502,7 +2563,7 @@
       if (!val) return '';
       return '<div class="note-chip-line" ' + attrToggle + ' data-focus-subcat="' + cat.valueField + '" data-row-idx="' + idx + '">' +
         '<span class="note-tag"><span class="dot" style="width:6px;height:6px;background:' + cat.dot + ';"></span>' + cat.short + '</span>' +
-        '<span class="note-text-preview">' + highlightMatch(val, query) + '</span>' +
+        '<span class="note-text-preview"><bdi>' + highlightMatch(val, query) + '</bdi></span>' +
       '</div>';
     }).filter(Boolean).join('');
 
@@ -2597,14 +2658,17 @@
   function renderDesktopCatCell(scope, r, idx, valueField, itemsField, extraRightHtml) {
     var items = getRowSubItems(r, itemsField);
     var key = getRowKey(r, idx);
+    var catMeta = getCategoryByValueField(valueField);
+    var catLabel = (catMeta && catMeta.label) ? catMeta.label : valueField;
+    var ariaLbl = esc(catLabel + ' לחודש ' + (r.month || ''));
     if (items.length > 0) {
       var title = 'מחושב אוטומטית מ-' + items.length + ' פריטים — לחץ לעריכת הפירוט';
       return '<div>' +
-        '<input class="cell-input cell-input-auto" dir="ltr" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '" title="' + esc(title) + '"/>' +
+        '<input class="cell-input cell-input-auto" dir="ltr" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '" aria-label="' + ariaLbl + '" title="' + esc(title) + '"/>' +
         '<button type="button" class="subitems-pill-btn" data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '">' + items.length + ' פריטים</button>' +
       '</div>';
     }
-    var inp = '<input class="cell-input" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '" title="ניתן להקליד גם חישוב (למשל 1200+500)"/>';
+    var inp = '<input class="cell-input" dir="ltr" type="text" inputmode="decimal" enterkeyhint="done" data-math-cell="1" data-idx="' + idx + '" data-field="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '" aria-label="' + ariaLbl + '" title="ניתן להקליד גם חישוב (למשל 1200+500)"/>';
     if (extraRightHtml) {
       return '<div class="row" style="flex-wrap:nowrap;">' + inp + extraRightHtml + '</div>';
     }
@@ -2614,16 +2678,17 @@
   function renderMobileCatField(scope, r, idx, label, valueField, itemsField) {
     var items = getRowSubItems(r, itemsField);
     var key = getRowKey(r, idx);
+    var ariaLbl = esc(label + ' לחודש ' + (r.month || ''));
     if (items.length > 0) {
       return '<div class="m-field">' +
-        '<div class="between" style="gap:4px;"><label class="m-field-label">' + label + '</label>' +
+        '<div class="between" style="gap:4px;"><label class="m-field-label">' + esc(label) + '</label>' +
           '<button type="button" class="subitems-pill-btn" style="margin-top:0;" data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '">' + items.length + ' פריטים</button>' +
         '</div>' +
-        '<input class="m-field-input m-field-input-auto" dir="ltr" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
+        '<input class="m-field-input m-field-input-auto" dir="ltr" type="text" readonly data-open-subitems="' + scope + '" data-row-key="' + esc(key) + '" data-subcat="' + valueField + '" data-row-idx="' + idx + '" value="' + (Number(r[valueField]) || 0) + '" aria-label="' + ariaLbl + '"/>' +
       '</div>';
     }
-    return '<div class="m-field"><label class="m-field-label">' + label + '</label>' +
-      '<input class="m-field-input" dir="ltr" type="text" inputmode="decimal" data-math-cell="1" data-idx="' + idx + '" data-field="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '"/>' +
+    return '<div class="m-field"><label class="m-field-label">' + esc(label) + '</label>' +
+      '<input class="m-field-input" dir="ltr" type="text" inputmode="decimal" enterkeyhint="done" data-math-cell="1" data-idx="' + idx + '" data-field="' + valueField + '" value="' + (Number(r[valueField]) || 0) + '" aria-label="' + ariaLbl + '"/>' +
     '</div>';
   }
 
@@ -2962,6 +3027,9 @@
   BudgetApp.safeLocGet = safeLocGet;
   BudgetApp.safeLocSet = safeLocSet;
   BudgetApp.safeLocDel = safeLocDel;
+  BudgetApp.saveFormDraft = saveFormDraft;
+  BudgetApp.loadFormDraft = loadFormDraft;
+  BudgetApp.clearFormDraft = clearFormDraft;
   BudgetApp.clone = clone;
   BudgetApp.fmt = fmt;
   BudgetApp.fmtSigned = fmtSigned;
@@ -2970,6 +3038,8 @@
   BudgetApp.formatIsraelDateYmd = formatIsraelDateYmd;
   BudgetApp.formatPacificDateYmd = formatPacificDateYmd;
   BudgetApp.esc = esc;
+  BudgetApp.escapeHtml = esc;
+  BudgetApp.escapeAttr = escapeAttr;
   BudgetApp.safeHttpsUrl = safeHttpsUrl;
   BudgetApp.cssEscapeValue = cssEscapeValue;
   BudgetApp.highlightMatch = highlightMatch;

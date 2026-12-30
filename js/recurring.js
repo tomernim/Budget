@@ -29,11 +29,24 @@
     };
   }
 
+  var dateDisplayFmt = null;
   function formatYmdDisplay(ymd) {
     var M = getMoney();
     if (!M || !ymd) return String(ymd || '');
     var p = M.parseYMD(ymd);
     if (!p) return String(ymd);
+    try {
+      if (!dateDisplayFmt) {
+        dateDisplayFmt = new Intl.DateTimeFormat('he-IL', {
+          timeZone: 'Asia/Jerusalem',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric'
+        });
+      }
+      var dt = new Date(Date.UTC(p.y, p.m - 1, p.d, 12, 0, 0));
+      if (!isNaN(dt.getTime())) return dateDisplayFmt.format(dt);
+    } catch (e) {}
     var dd = p.d < 10 ? '0' + p.d : String(p.d);
     var mm = p.m < 10 ? '0' + p.m : String(p.m);
     return dd + '.' + mm + '.' + p.y;
@@ -308,7 +321,7 @@
           ? '<span class="trash-badge trash-badge-conflict">סכום מותאם</span>'
           : '';
         var catPill = occ.category
-          ? '<span class="trash-badge">' + A.esc(occ.category) + '</span>'
+          ? '<span class="trash-badge"><bdi>' + A.esc(occ.category) + '</bdi></span>'
           : '';
         var signPrefix = occ.kind === 'income' ? '+' : '-';
         var amtDisplay = signPrefix + formatMoneyAgorot(occ.amountAgorot);
@@ -332,7 +345,7 @@
           '<div class="recurring-occ-main">' +
             '<div class="recurring-occ-info">' +
               '<div class="recurring-occ-title-row">' +
-                '<strong class="recurring-occ-name">' + A.esc(occ.name || 'תנועה קבועה') + '</strong>' +
+                '<strong class="recurring-occ-name"><bdi>' + A.esc(occ.name || 'תנועה קבועה') + '</bdi></strong>' +
                 '<span class="' + statusCls + '">' + statusLabel + '</span>' +
                 catPill +
                 overridePill +
@@ -340,7 +353,7 @@
               '<div class="recurring-occ-meta">' +
                 '<span class="num">' + A.esc(formatYmdDisplay(occ.dateYMD)) + '</span>' +
                 urgencyHtml +
-                (occ.note ? ('<span>· ' + A.esc(occ.note) + '</span>') : '') +
+                (occ.note ? ('<span>· <bdi>' + A.esc(occ.note) + '</bdi></span>') : '') +
               '</div>' +
             '</div>' +
             '<div class="recurring-occ-amount num ' + kindCls + '"><bdi dir="ltr">' + amtDisplay + '</bdi></div>' +
@@ -364,7 +377,7 @@
     }
 
     if (!data.templates.length) {
-      tmplListEl.innerHTML = '<div class="trash-empty">עדיין לא נוספו תנועות קבועות — לחץ על "תבנית חדשה" כדי להתחיל לעקוב אחר שכירות, מינויים או משכורת.</div>';
+      tmplListEl.innerHTML = '<div class="empty-state-cta-wrap"><span>עדיין לא נוספו תנועות קבועות — הוסף תבנית כדי לעקוב אחר שכירות, מינויים או משכורת.</span><button type="button" class="btn btn-primary" data-rec-empty-add="1">הוסף תבנית ראשונה</button></div>';
     } else {
       tmplListEl.innerHTML = data.templates.map(function (tmpl) {
         var isActive = tmpl.active !== false;
@@ -375,15 +388,15 @@
           '<div class="recurring-card-top">' +
             '<div class="recurring-card-info">' +
               '<div class="recurring-occ-title-row">' +
-                '<strong class="recurring-occ-name">' + A.esc(tmpl.name || 'תנועה קבועה') + '</strong>' +
+                '<strong class="recurring-occ-name"><bdi>' + A.esc(tmpl.name || 'תנועה קבועה') + '</bdi></strong>' +
                 '<span class="trash-badge">' + kindLbl + '</span>' +
-                (tmpl.category ? ('<span class="trash-badge">' + A.esc(tmpl.category) + '</span>') : '') +
+                (tmpl.category ? ('<span class="trash-badge"><bdi>' + A.esc(tmpl.category) + '</bdi></span>') : '') +
                 (!isActive ? '<span class="trash-badge">מושהה</span>' : '') +
               '</div>' +
               '<div class="recurring-occ-meta">' +
                 '<span>' + A.esc(describeSchedule(tmpl)) + '</span>' +
                 '<span>· ' + A.esc(rangeText) + '</span>' +
-                (tmpl.note ? ('<span>· ' + A.esc(tmpl.note) + '</span>') : '') +
+                (tmpl.note ? ('<span>· <bdi>' + A.esc(tmpl.note) + '</bdi></span>') : '') +
               '</div>' +
             '</div>' +
             '<div class="recurring-occ-amount num ' + kindCls + '"><bdi dir="ltr">' + (tmpl.kind === 'income' ? '+' : '-') + formatMoneyAgorot(tmpl.amountAgorot) + '</bdi></div>' +
@@ -418,14 +431,58 @@
     else if (modal) modal.classList.add('hidden');
   }
 
+  var recSaving = false;
+
+  function setRecFormError(msg) {
+    var box = document.getElementById('recFormErrorBox');
+    if (!box) return;
+    if (!msg) {
+      box.textContent = '';
+      box.classList.add('hidden');
+    } else {
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+  }
+
+  function saveRecAddDraft() {
+    if (recurringUiState.editingTemplateId || !A.saveFormDraft) return;
+    A.saveFormDraft('recAdd', {
+      name: (document.getElementById('recFormName') || {}).value || '',
+      kind: (document.getElementById('recFormKind') || {}).value || 'expense',
+      amount: (document.getElementById('recFormAmount') || {}).value || '',
+      category: (document.getElementById('recFormCategory') || {}).value || '',
+      frequency: (document.getElementById('recFormFreq') || {}).value || 'monthly',
+      note: (document.getElementById('recFormNote') || {}).value || ''
+    });
+  }
+
+  function restoreRecAddDraft() {
+    if (recurringUiState.editingTemplateId || !A.loadFormDraft) return;
+    var draft = A.loadFormDraft('recAdd');
+    if (!draft || typeof draft !== 'object') return;
+    if (draft.name) document.getElementById('recFormName').value = draft.name;
+    if (draft.kind === 'income' || draft.kind === 'expense') document.getElementById('recFormKind').value = draft.kind;
+    if (draft.amount) document.getElementById('recFormAmount').value = draft.amount;
+    if (draft.category) document.getElementById('recFormCategory').value = draft.category;
+    if (draft.frequency === 'monthly' || draft.frequency === 'yearly' || draft.frequency === 'weekly') {
+      document.getElementById('recFormFreq').value = draft.frequency;
+    }
+    if (draft.note) document.getElementById('recFormNote').value = draft.note;
+    syncFormFrequencyFields();
+  }
+
   function saveTemplateFromForm() {
+    if (recSaving) return;
     var M = getMoney();
     if (!M) return;
     if (S.isBootSyncPending) {
+      setRecFormError('ממתין להשלמת הסנכרון מהענן...');
       A.showToast('ממתין להשלמת הסנכרון מהענן...');
       return;
     }
 
+    var saveBtn = document.getElementById('recFormSaveBtn');
     var name = String(document.getElementById('recFormName').value || '').trim();
     var kind = document.getElementById('recFormKind').value === 'income' ? 'income' : 'expense';
     var rawAmt = String(document.getElementById('recFormAmount').value || '').trim();
@@ -440,6 +497,7 @@
     var note = String(document.getElementById('recFormNote').value || '').trim();
 
     if (!name) {
+      setRecFormError('נא להזין שם לתנועה הקבועה (לדוגמה: שכירות או ספוטיפיי).');
       document.getElementById('recFormName').focus();
       A.showToast('נא להזין שם לתנועה הקבועה');
       return;
@@ -448,6 +506,7 @@
     var parsedMath = A.parseMathAmount ? A.parseMathAmount(rawAmt, { decimals: 2, commaAsDecimal: false }) : null;
     var amountAgorot = parsedMath ? M.toAgorot(parsedMath.value) : M.toAgorotOrNull(rawAmt);
     if (amountAgorot === null || amountAgorot < 0) {
+      setRecFormError('נא להזין סכום תקין בשקלים (לדוגמה: 3500).');
       document.getElementById('recFormAmount').focus();
       A.showToast('נא להזין סכום תקין');
       return;
@@ -458,52 +517,64 @@
     }
     var endDate = endDateRaw ? (M.parseYMD(endDateRaw) ? endDateRaw : null) : null;
     if (endDate && endDate < startDate) {
+      setRecFormError('תאריך הסיום לא יכול להיות לפני תאריך ההתחלה.');
       document.getElementById('recFormEndDate').focus();
       A.showToast('תאריך הסיום לא יכול להיות לפני תאריך ההתחלה');
       return;
     }
 
-    var data = ensureRecurringArrays();
-    var editingId = recurringUiState.editingTemplateId;
+    recSaving = true;
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      setRecFormError('');
+      var data = ensureRecurringArrays();
+      var editingId = recurringUiState.editingTemplateId;
 
-    A.pushUndo('main', editingId ? 'עריכת תנועה קבועה' : 'הוספת תנועה קבועה');
+      A.pushUndo('main', editingId ? 'עריכת תנועה קבועה' : 'הוספת תנועה קבועה');
 
-    var tmplObj = {
-      id: editingId || ('rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)),
-      name: name,
-      kind: kind,
-      amountAgorot: Math.max(0, amountAgorot),
-      category: category,
-      frequency: (frequency === 'yearly' || frequency === 'weekly' || frequency === 'monthly') ? frequency : 'monthly',
-      dayOfMonth: dayOfMonth,
-      monthOfYear: monthOfYear,
-      intervalWeeks: intervalWeeks,
-      startDate: startDate,
-      endDate: endDate,
-      active: active,
-      note: note
-    };
+      var tmplObj = {
+        id: editingId || ('rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)),
+        name: name,
+        kind: kind,
+        amountAgorot: Math.max(0, amountAgorot),
+        category: category,
+        frequency: (frequency === 'yearly' || frequency === 'weekly' || frequency === 'monthly') ? frequency : 'monthly',
+        dayOfMonth: dayOfMonth,
+        monthOfYear: monthOfYear,
+        intervalWeeks: intervalWeeks,
+        startDate: startDate,
+        endDate: endDate,
+        active: active,
+        note: note
+      };
 
-    if (editingId) {
-      var foundIdx = -1;
-      for (var i = 0; i < data.templates.length; i++) {
-        if (data.templates[i] && data.templates[i].id === editingId) { foundIdx = i; break; }
+      if (editingId) {
+        var foundIdx = -1;
+        for (var i = 0; i < data.templates.length; i++) {
+          if (data.templates[i] && data.templates[i].id === editingId) { foundIdx = i; break; }
+        }
+        if (foundIdx >= 0) data.templates[foundIdx] = tmplObj;
+        else data.templates.push(tmplObj);
+      } else {
+        data.templates.push(tmplObj);
+        if (A.clearFormDraft) A.clearFormDraft('recAdd');
       }
-      if (foundIdx >= 0) data.templates[foundIdx] = tmplObj;
-      else data.templates.push(tmplObj);
-    } else {
-      data.templates.push(tmplObj);
-    }
 
-    recurringUiState.formOpen = false;
-    resetRecurringForm();
-    if (A.renderAll) A.renderAll();
-    else {
-      renderRecurringAlertsBanner();
-      renderRecurringModal();
+      recurringUiState.formOpen = false;
+      resetRecurringForm();
+      if (A.renderAll) A.renderAll();
+      else {
+        renderRecurringAlertsBanner();
+        renderRecurringModal();
+      }
+      if (A.persistState) A.persistState();
+      A.showToast(editingId ? 'התבנית עודכנה' : 'התבנית נוספה', 'בטל', A.performUndo);
+    } finally {
+      setTimeout(function () {
+        recSaving = false;
+        if (saveBtn) saveBtn.disabled = false;
+      }, 250);
     }
-    if (A.persistState) A.persistState();
-    A.showToast(editingId ? 'התבנית עודכנה' : 'התבנית נוספה', 'בטל', A.performUndo);
   }
 
   function setupRecurringHandlers() {
@@ -553,12 +624,14 @@
     var toggleAddBtn = document.getElementById('recToggleAddFormBtn');
     if (toggleAddBtn) {
       toggleAddBtn.addEventListener('click', function () {
+        setRecFormError('');
         if (recurringUiState.formOpen) {
           recurringUiState.formOpen = false;
           resetRecurringForm();
         } else {
           recurringUiState.formOpen = true;
           resetRecurringForm();
+          restoreRecAddDraft();
         }
         renderRecurringModal();
         if (recurringUiState.formOpen) {
@@ -571,11 +644,20 @@
     var cancelFormBtn = document.getElementById('recFormCancelBtn');
     if (cancelFormBtn) {
       cancelFormBtn.addEventListener('click', function () {
+        setRecFormError('');
+        if (!recurringUiState.editingTemplateId && A.clearFormDraft) A.clearFormDraft('recAdd');
         recurringUiState.formOpen = false;
         resetRecurringForm();
         renderRecurringModal();
       });
     }
+
+    ['recFormName', 'recFormKind', 'recFormAmount', 'recFormCategory', 'recFormFreq', 'recFormNote'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () { setRecFormError(''); saveRecAddDraft(); });
+      el.addEventListener('change', function () { setRecFormError(''); saveRecAddDraft(); });
+    });
 
     var freqSel = document.getElementById('recFormFreq');
     if (freqSel) {
@@ -684,6 +766,17 @@
     var tmplListEl = document.getElementById('recTemplatesList');
     if (tmplListEl) {
       tmplListEl.addEventListener('click', function (e) {
+        var emptyAddBtn = e.target.closest ? e.target.closest('[data-rec-empty-add]') : null;
+        if (emptyAddBtn) {
+          setRecFormError('');
+          recurringUiState.formOpen = true;
+          resetRecurringForm();
+          restoreRecAddDraft();
+          renderRecurringModal();
+          var nameFocus = document.getElementById('recFormName');
+          if (nameFocus) nameFocus.focus();
+          return;
+        }
         var data = ensureRecurringArrays();
         var editBtn = e.target.closest ? e.target.closest('[data-rec-tmpl-edit]') : null;
         if (editBtn) {

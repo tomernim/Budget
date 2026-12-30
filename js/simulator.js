@@ -1094,7 +1094,7 @@
           var isUser = msg.role === 'user';
           return '<div class="ai-thread-msg ' + (isUser ? 'is-user' : 'is-model') + '">' +
             '<span class="ai-thread-role">' + (isUser ? 'אתה' : (geminiIcon + '<span>Gemini</span>')) + '</span>' +
-            '<div class="ai-thread-text">' + A.esc(msg.text) + '</div>' +
+            '<div class="ai-thread-text"><bdi>' + A.esc(msg.text) + '</bdi></div>' +
           '</div>';
         }).join('') +
         (simState.followupLoading
@@ -1189,7 +1189,11 @@
     var plan = simState.currentPlan;
     if (!plan) {
       if (chartCard) chartCard.classList.add('hidden');
-      outEl.innerHTML = '';
+      outEl.innerHTML =
+        '<div class="card empty-state-cta-wrap">' +
+          '<span class="muted">תאר יעד חיסכון למעלה או בחר דוגמה מוכנה כדי לקבל 3 מסלולי חיסכון מותאמים לתקציב שלך.</span>' +
+          '<button type="button" class="btn btn-outlined" data-ai-example="0">נסה דוגמה מוכנה</button>' +
+        '</div>';
       return;
     }
 
@@ -1210,12 +1214,12 @@
         '<div class="between" style="gap:10px;flex-wrap:wrap;">' +
           '<div class="stack" style="gap:4px;">' +
             '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
-              '<h2 style="margin:0;">' + A.esc(plan.goalTitle) + '</h2>' +
+              '<h2 style="margin:0;"><bdi>' + A.esc(plan.goalTitle) + '</bdi></h2>' +
               feasPill +
               sourceBadge +
             '</div>' +
-            '<div class="ai-goal-headline">' + A.esc(plan.feasibilityHeadline) + '</div>' +
-            (plan.extraContextNote ? '<div class="muted" style="font-size:12.5px;">' + A.esc(plan.extraContextNote) + '</div>' : '') +
+            '<div class="ai-goal-headline"><bdi>' + A.esc(plan.feasibilityHeadline) + '</bdi></div>' +
+            (plan.extraContextNote ? '<div class="muted" style="font-size:12.5px;"><bdi>' + A.esc(plan.extraContextNote) + '</bdi></div>' : '') +
           '</div>' +
         '</div>' +
         '<div class="ai-goal-metrics">' +
@@ -1253,7 +1257,7 @@
             '<div class="ai-sub-lbl">איפה מקצצים בחודש:</div>' +
             opt.categoryCuts.map(function (cut) {
               return '<div class="ai-cut-row">' +
-                '<div class="ai-cut-info"><strong>' + A.esc(cut.label) + '</strong>' + (cut.note ? ('<span class="muted">' + A.esc(cut.note) + '</span>') : '') + '</div>' +
+                '<div class="ai-cut-info"><strong><bdi>' + A.esc(cut.label) + '</bdi></strong>' + (cut.note ? ('<span class="muted"><bdi>' + A.esc(cut.note) + '</bdi></span>') : '') + '</div>' +
                 '<span class="ai-cut-amt num">−' + A.fmt(cut.monthlyCut) + '/ח׳</span>' +
               '</div>';
             }).join('') +
@@ -1314,8 +1318,8 @@
             '</div>' +
             (opt.badge ? '<span class="muted">' + A.esc(opt.badge) + '</span>' : '') +
           '</div>' +
-          '<h3 class="ai-opt-title">' + A.esc(opt.title) + '</h3>' +
-          '<p class="ai-opt-summary">' + A.esc(opt.summary) + '</p>' +
+          '<h3 class="ai-opt-title"><bdi>' + A.esc(opt.title) + '</bdi></h3>' +
+          '<p class="ai-opt-summary"><bdi>' + A.esc(opt.summary) + '</bdi></p>' +
         '</div>' +
         '<div class="ai-opt-kpis">' +
           '<div class="ai-opt-kpi">' +
@@ -1433,8 +1437,16 @@
     }
 
     if (promptInp) {
+      if (!simState.promptText && A.loadFormDraft) {
+        var savedPrompt = A.loadFormDraft('simPrompt');
+        if (savedPrompt && typeof savedPrompt === 'string') {
+          simState.promptText = savedPrompt;
+          promptInp.value = savedPrompt;
+        }
+      }
       promptInp.addEventListener('input', function () {
         simState.promptText = promptInp.value;
+        if (A.saveFormDraft) A.saveFormDraft('simPrompt', promptInp.value);
       });
       promptInp.addEventListener('keydown', function (e) {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -1531,6 +1543,7 @@
 
       var resetBtn = e.target.closest ? e.target.closest('[data-ai-sim-reset]') : null;
       if (resetBtn) {
+        if (A.clearFormDraft) A.clearFormDraft('simPrompt');
         resetGoalConversation();
         return;
       }

@@ -1023,7 +1023,12 @@
           .then(function (res) {
             testBtn.disabled = false;
             testBtn.textContent = prevTxt;
-            var sec = (res.latencyMs / 1000).toFixed(1);
+            var sec;
+            try {
+              sec = new Intl.NumberFormat('he-IL', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(res.latencyMs / 1000);
+            } catch (e) {
+              sec = (res.latencyMs / 1000).toFixed(1);
+            }
             setFeedback('החיבור תקין! מודל פעיל: ' + getGeminiModelLabel(res.modelUsed) + ' (' + sec + ' שנ׳)', 'good');
             A.showToast('חיבור ל-Gemini AI אומת');
           })

@@ -298,8 +298,8 @@
             '<option value="income"' + (kind === 'income' ? ' selected' : '') + '>הכנסה אפשרית</option>' +
             '<option value="expense"' + (kind === 'expense' ? ' selected' : '') + '>הוצאה אפשרית</option>' +
           '</select>' +
-          '<input class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + A.esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..."/>' +
-          '<input class="input num gn-item-amount" dir="ltr" type="text" inputmode="decimal" data-gn-math="1" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + A.esc(amt) + '" placeholder="₪ / חישוב" title="ניתן להקליד גם חישוב (למשל 650+630)"/>' +
+          '<input class="input gn-item-text" type="text" data-gn-idx="' + idx + '" data-gn-field="text" value="' + A.esc(it.text || '') + '" placeholder="תיאור הפריט או ההערה..." aria-label="תיאור הערה או פריט"/>' +
+          '<input class="input num gn-item-amount" dir="ltr" type="text" inputmode="decimal" data-gn-math="1" data-gn-idx="' + idx + '" data-gn-field="amount" value="' + A.esc(amt) + '" placeholder="₪ / חישוב" aria-label="סכום בשקלים" title="ניתן להקליד גם חישוב (למשל 650+630)"/>' +
           '<button type="button" class="btn btn-outlined gn-schedule-btn' + (isSchedOpen ? ' is-open' : '') + '" data-gn-schedule-toggle="' + A.esc(it.id) + '" title="שבץ פריט זה לחודש בטבלה">' + (isSchedOpen ? 'סגור' : 'שבץ בחודש') + '</button>' +
           '<button type="button" class="btn btn-outlined gn-item-del" data-gn-del="' + idx + '" aria-label="מחק הערה">✕</button>' +
         '</div>' +
@@ -370,19 +370,69 @@
       if (A.renderAll) A.renderAll();
     });
 
+    var gnAdding = false;
+
+    function setGnFormError(msg) {
+      var box = document.getElementById('gnFormErrorBox');
+      if (!box) return;
+      if (!msg) {
+        box.textContent = '';
+        box.classList.add('hidden');
+      } else {
+        box.textContent = msg;
+        box.classList.remove('hidden');
+      }
+    }
+
+    function saveGnDraft() {
+      if (!A.saveFormDraft) return;
+      var kEl = document.getElementById('gnNewKind');
+      var tEl = document.getElementById('gnNewText');
+      var aEl = document.getElementById('gnNewAmount');
+      A.saveFormDraft('gnAdd', {
+        kind: kEl ? kEl.value : 'note',
+        text: tEl ? tEl.value : '',
+        amount: aEl ? aEl.value : ''
+      });
+    }
+
+    var gnDraft = A.loadFormDraft ? A.loadFormDraft('gnAdd') : null;
+    if (gnDraft && typeof gnDraft === 'object') {
+      var kInit = document.getElementById('gnNewKind');
+      var tInit = document.getElementById('gnNewText');
+      var aInit = document.getElementById('gnNewAmount');
+      if (kInit && (gnDraft.kind === 'note' || gnDraft.kind === 'income' || gnDraft.kind === 'expense')) kInit.value = gnDraft.kind;
+      if (tInit && gnDraft.text) tInit.value = gnDraft.text;
+      if (aInit && gnDraft.amount) aInit.value = gnDraft.amount;
+    }
+
+    ['gnNewKind', 'gnNewText', 'gnNewAmount'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () { setGnFormError(''); saveGnDraft(); });
+      el.addEventListener('change', function () { setGnFormError(''); saveGnDraft(); });
+    });
+
     function addGeneralNoteFromInputs() {
+      if (gnAdding) return;
       A.ensurePayloadIntegrity(S.appPayload);
       var kindEl = document.getElementById('gnNewKind');
       var textEl = document.getElementById('gnNewText');
       var amountEl = document.getElementById('gnNewAmount');
+      var addBtn = document.getElementById('gnAddBtn');
       var text = textEl.value.trim();
       var rawAmt = amountEl.value.trim();
-      if (!text && !rawAmt) { textEl.focus(); return; }
+      if (!text && !rawAmt) {
+        setGnFormError('נא להזין תיאור או סכום לפני ההוספה.');
+        textEl.focus();
+        return;
+      }
       var parsedAmt = '';
       var calcToast = null;
       if (rawAmt !== '') {
         var res = A.parseMathAmount(rawAmt);
         if (!res || res.value < 0) {
+          setGnFormError('סכום לא תקין — הזן מספר חיובי או חישוב (למשל 650+630).');
           amountEl.focus();
           A.showToast('סכום לא תקין');
           return;
@@ -390,20 +440,31 @@
         parsedAmt = res.value;
         if (res.wasExpression) calcToast = 'חושב ונוסף: ' + A.fmt(res.value);
       }
-      A.pushUndo('main', 'הוספת הערה כללית');
-      S.appPayload.generalNotes.items.push({
-        id: 'gn-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
-        kind: kindEl.value || 'note',
-        text: text,
-        amount: parsedAmt
-      });
-      textEl.value = '';
-      amountEl.value = '';
-      if (S.gnWhatIfEnabled && A.renderAll) A.renderAll();
-      else renderGeneralNotes();
-      if (A.persistState) A.persistState();
-      if (calcToast) A.showToast(calcToast);
-      textEl.focus();
+      gnAdding = true;
+      if (addBtn) addBtn.disabled = true;
+      try {
+        setGnFormError('');
+        A.pushUndo('main', 'הוספת הערה כללית');
+        S.appPayload.generalNotes.items.push({
+          id: 'gn-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          kind: kindEl.value || 'note',
+          text: text,
+          amount: parsedAmt
+        });
+        textEl.value = '';
+        amountEl.value = '';
+        if (A.clearFormDraft) A.clearFormDraft('gnAdd');
+        if (S.gnWhatIfEnabled && A.renderAll) A.renderAll();
+        else renderGeneralNotes();
+        if (A.persistState) A.persistState();
+        if (calcToast) A.showToast(calcToast);
+        textEl.focus();
+      } finally {
+        setTimeout(function () {
+          gnAdding = false;
+          if (addBtn) addBtn.disabled = false;
+        }, 250);
+      }
     }
 
     document.getElementById('gnAddBtn').addEventListener('click', addGeneralNoteFromInputs);

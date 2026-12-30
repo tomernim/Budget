@@ -238,7 +238,7 @@
       if (chipAvatar) {
         var safeChipPhoto = A.safeHttpsUrl ? A.safeHttpsUrl(S.currentUser.photoURL) : '';
         if (safeChipPhoto) {
-          chipAvatar.innerHTML = '<img src="' + A.esc(safeChipPhoto) + '" alt="" referrerpolicy="no-referrer" />';
+          chipAvatar.innerHTML = '<img src="' + A.esc(safeChipPhoto) + '" width="28" height="28" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" />';
         } else {
           chipAvatar.textContent = who.charAt(0).toUpperCase();
         }
@@ -541,13 +541,40 @@
     return ls;
   }
 
+  function updateSyncStatusBanner(stateType, message, showRetry) {
+    var banner = document.getElementById('syncStatusBanner');
+    var txtEl = document.getElementById('syncStatusBannerText');
+    var retryBtn = document.getElementById('syncStatusRetryBtn');
+    if (!banner || !txtEl) return;
+    if (!stateType || !message) {
+      banner.classList.add('hidden');
+      banner.classList.remove('is-error', 'is-offline');
+      txtEl.textContent = '';
+      if (retryBtn) retryBtn.classList.add('hidden');
+      return;
+    }
+    banner.setAttribute('role', stateType === 'error' ? 'alert' : 'status');
+    banner.setAttribute('aria-live', stateType === 'error' ? 'assertive' : 'polite');
+    banner.classList.toggle('is-error', stateType === 'error');
+    banner.classList.toggle('is-offline', stateType === 'offline');
+    txtEl.textContent = message;
+    if (retryBtn) retryBtn.classList.toggle('hidden', !showRetry);
+    banner.classList.remove('hidden');
+  }
+
   function updateAggregateSyncStatus() {
     if (!isCloudConfigured()) {
       if (S.isBootSyncPending) {
         setSaveStatus('saving', 'מתחבר לענן...');
+        updateSyncStatusBanner('', '', false);
       } else {
         var offlineLocal = typeof navigator !== 'undefined' && navigator.onLine === false;
         setSaveStatus('saved', offlineLocal ? 'מצב מקומי (לא מקוון)' : 'מצב מקומי');
+        if (offlineLocal) {
+          updateSyncStatusBanner('offline', 'מצב לא מקוון — השינויים נשמרים מקומית במכשיר.', false);
+        } else {
+          updateSyncStatusBanner('', '', false);
+        }
       }
       return;
     }
@@ -579,16 +606,21 @@
     if (anyError) {
       if (anyError === 'permission-denied') {
         setSaveStatus('error', 'אין הרשאת גישה לענן');
+        updateSyncStatusBanner('error', 'אין הרשאת גישה לסנכרון בענן — בדוק את החשבון המחובר.', true);
       } else {
         setSaveStatus('error', 'שגיאת סנכרון בענן');
+        updateSyncStatusBanner('error', 'שגיאה בסנכרון מול הענן — השינויים שלך שמורים מקומית.', true);
       }
       return;
     }
 
     if (isOfflineNow) {
       setSaveStatus('saving', (anyPending || localQueued) ? 'לא מקוון — ממתין לסנכרון' : 'לא מקוון');
+      updateSyncStatusBanner('offline', 'מצב לא מקוון — השינויים נשמרים מקומית ויסתנכרנו כשהחיבור יחזור.', false);
       return;
     }
+
+    updateSyncStatusBanner('', '', false);
 
     if (anyPending || localQueued) {
       setSaveStatus('saving', 'ממתין לסנכרון');
@@ -2054,7 +2086,7 @@
           '<div class="trash-item-title-row">' +
             '<span class="trash-badge">' + A.esc(typeLbl) + '</span>' +
             conflictBadge +
-            '<span class="trash-item-title">' + A.esc(entry.label) + '</span>' +
+            '<span class="trash-item-title"><bdi>' + A.esc(entry.label) + '</bdi></span>' +
           '</div>' +
           (dateStr ? '<span class="trash-item-date">נמחק: ' + A.esc(dateStr) + '</span>' : '') +
         '</div>' +
@@ -2485,10 +2517,10 @@
       var email = S.currentUser.email || '';
       var safePhoto = A.safeHttpsUrl ? A.safeHttpsUrl(S.currentUser.photoURL) : '';
       var avatarHtml = safePhoto
-        ? '<img src="' + A.esc(safePhoto) + '" alt="" class="account-avatar" referrerpolicy="no-referrer" />'
+        ? '<img src="' + A.esc(safePhoto) + '" width="40" height="40" loading="lazy" decoding="async" alt="" class="account-avatar" referrerpolicy="no-referrer" />'
         : '<span class="account-avatar">' + A.esc((name || email || 'G').charAt(0).toUpperCase()) + '</span>';
       box.innerHTML = avatarHtml +
-        '<div class="account-meta"><strong>' + A.esc(name) + '</strong><span>' + A.esc(email) + '</span></div>';
+        '<div class="account-meta"><strong><bdi>' + A.esc(name) + '</bdi></strong><span><bdi dir="ltr">' + A.esc(email) + '</bdi></span></div>';
       if (signInBtn) signInBtn.classList.add('hidden');
       if (signOutBtn) signOutBtn.classList.remove('hidden');
     } else if (getFirebaseConfig()) {
@@ -2541,6 +2573,9 @@
     if (!(opts && opts.optimisticCloud) && !isCloudConfigured() && !S.isBootSyncPending) {
       var isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
       setSaveStatus('saved', isOfflineNow ? 'מצב מקומי (לא מקוון)' : 'מצב מקומי');
+    }
+    if (A.consumePendingLaunchAction) {
+      setTimeout(A.consumePendingLaunchAction, 60);
     }
   }
 
@@ -2638,6 +2673,22 @@
     });
 
     document.getElementById('refreshCloudBtn').addEventListener('click', refreshFromFirebaseServer);
+    var syncRetryBtn = document.getElementById('syncStatusRetryBtn');
+    if (syncRetryBtn) {
+      syncRetryBtn.addEventListener('click', function () {
+        if (pendingOfflineBootCtx && !firebaseAuthInitialized) {
+          var retryCtx = pendingOfflineBootCtx;
+          loadFirebaseSdksAsync(function (ok) {
+            if (ok && initFirebaseRuntime(retryCtx)) {
+              pendingOfflineBootCtx = null;
+              updateAggregateSyncStatus();
+            }
+          });
+        } else {
+          refreshFromFirebaseServer();
+        }
+      });
+    }
     document.getElementById('lockNowBtn').addEventListener('click', signOutFromFirebase);
     document.getElementById('exportCsvBtn').addEventListener('click', exportBudgetCsv);
 
@@ -2703,42 +2754,71 @@
       signOutFromFirebase();
     });
 
-    document.getElementById('savePresetsBtn').addEventListener('click', function () {
+    var presetsSaving = false;
+    document.getElementById('savePresetsBtn').addEventListener('click', function (e) {
+      if (presetsSaving) return;
       if (S.isBootSyncPending) {
         A.showToast('ממתין להשלמת הסנכרון מהענן...');
         return;
       }
+      var btn = e.currentTarget;
+      var p1Raw = document.getElementById('preset1Amount').value;
+      var p2Raw = document.getElementById('preset2Amount').value;
+      var p1Parsed = A.parseMathAmount ? A.parseMathAmount(p1Raw) : null;
+      var p2Parsed = A.parseMathAmount ? A.parseMathAmount(p2Raw) : null;
       var p1Lbl = document.getElementById('preset1Label').value.trim() || C.DEFAULT_ONGOING_PRESETS[0].label;
-      var p1Amt = Math.max(0, Number(document.getElementById('preset1Amount').value) || 0);
+      var p1Amt = Math.max(0, p1Parsed ? p1Parsed.value : (Number(p1Raw) || 0));
       var p2Lbl = document.getElementById('preset2Label').value.trim() || C.DEFAULT_ONGOING_PRESETS[1].label;
-      var p2Amt = Math.max(0, Number(document.getElementById('preset2Amount').value) || 0);
-      A.pushUndo('main', 'עדכון מפתחות הוצאות שוטפות');
-      S.appPayload.mainData.ongoingPresets = [
-        { label: p1Lbl, amount: p1Amt },
-        { label: p2Lbl, amount: p2Amt }
-      ];
-      if (A.renderAll) A.renderAll();
-      persistState();
-      A.showToast('מפתחות ההוצאות עודכנו');
+      var p2Amt = Math.max(0, p2Parsed ? p2Parsed.value : (Number(p2Raw) || 0));
+      presetsSaving = true;
+      if (btn) btn.disabled = true;
+      try {
+        A.pushUndo('main', 'עדכון מפתחות הוצאות שוטפות');
+        S.appPayload.mainData.ongoingPresets = [
+          { label: p1Lbl, amount: p1Amt },
+          { label: p2Lbl, amount: p2Amt }
+        ];
+        if (A.renderAll) A.renderAll();
+        persistState();
+        A.showToast('מפתחות ההוצאות עודכנו');
+      } finally {
+        setTimeout(function () {
+          presetsSaving = false;
+          if (btn) btn.disabled = false;
+        }, 250);
+      }
     });
 
-    document.getElementById('saveSafetyCushionBtn').addEventListener('click', function () {
+    var cushionSaving = false;
+    document.getElementById('saveSafetyCushionBtn').addEventListener('click', function (e) {
+      if (cushionSaving) return;
       if (S.isBootSyncPending) {
         A.showToast('ממתין להשלמת הסנכרון מהענן...');
         return;
       }
+      var btn = e.currentTarget;
       var inp = document.getElementById('safetyCushionSettingInput');
       if (!inp) return;
-      var nextVal = Math.max(0, Math.round(Number(inp.value) || 0));
-      A.pushUndo('main', 'עדכון כרית ביטחון');
-      S.appPayload.mainData.v2SafetyCushion = nextVal;
-      if (A.renderAll) A.renderAll();
-      persistState();
-      A.showToast(nextVal > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(nextVal)) : 'כרית הביטחון כובתה');
+      var parsed = A.parseMathAmount ? A.parseMathAmount(inp.value) : null;
+      var nextVal = Math.max(0, Math.round(parsed ? parsed.value : (Number(inp.value) || 0)));
+      cushionSaving = true;
+      if (btn) btn.disabled = true;
+      try {
+        A.pushUndo('main', 'עדכון כרית ביטחון');
+        S.appPayload.mainData.v2SafetyCushion = nextVal;
+        if (A.renderAll) A.renderAll();
+        persistState();
+        A.showToast(nextVal > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(nextVal)) : 'כרית הביטחון כובתה');
+      } finally {
+        setTimeout(function () {
+          cushionSaving = false;
+          if (btn) btn.disabled = false;
+        }, 250);
+      }
     });
 
     // JSON Export v3 (integer agorot, includes schemaVersion: 3, moneyUnit: 'agorot', recurring, and trash for all 5 collections; never apiKey)
-    document.getElementById('downloadBackupBtn').addEventListener('click', function () {
+    function exportBackupJson() {
       if (!isCloudConfigured()) {
         ensureLocalBaselineSeeded();
       }
@@ -2782,7 +2862,10 @@
       a.click();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
       A.showToast('קובץ הגיבוי הורד');
-    });
+    }
+    A.exportBackupJson = exportBackupJson;
+
+    document.getElementById('downloadBackupBtn').addEventListener('click', exportBackupJson);
 
     var uploadJsonBtn = document.getElementById('uploadJsonBackupBtn');
     var uploadJsonInp = document.getElementById('uploadJsonBackupInput');

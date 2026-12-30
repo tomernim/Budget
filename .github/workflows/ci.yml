@@ -7,9 +7,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,15 +24,14 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Syntax check all JS files
-        run: |
-          while IFS= read -r file; do
-            echo "Checking $file"
-            node --check "$file"
-          done < <(git ls-files '*.js')
+      - name: Run lint checks
+        run: node scripts/lint.mjs
 
-      - name: Run unit tests
+      - name: Run unit and smoke tests
         run: node --test 'tests/*.test.mjs'
+
+      - name: Check performance budget
+        run: node scripts/perf-budget.mjs
 
       - name: Scan tracked files for leaked Google/Gemini API keys
         run: |

@@ -23,6 +23,12 @@
         var sInp = document.getElementById('mainSearchInput');
         if (sInp) sInp.value = urlSearch;
       }
+      var urlAction = params.get('action');
+      var hashAction = String(window.location.hash || '').replace(/^#/, '');
+      var candidateAction = urlAction || hashAction;
+      if (candidateAction === 'quick-add' || candidateAction === 'recurring' || candidateAction === 'month-close' || candidateAction === 'notes') {
+        S.pendingLaunchAction = candidateAction;
+      }
     } catch (e) {}
   }
 
@@ -30,6 +36,7 @@
     if (!window.history || typeof window.history.replaceState !== 'function') return;
     try {
       var params = new URLSearchParams(window.location.search);
+      params.delete('action');
       if (S.activeTab && S.activeTab !== 'main') params.set('tab', S.activeTab);
       else params.delete('tab');
       if (S.rangeFilters.main && S.rangeFilters.main !== 'all') params.set('range', S.rangeFilters.main);
@@ -41,6 +48,28 @@
       var nextUrl = window.location.pathname + (qs ? ('?' + qs) : '') + window.location.hash;
       window.history.replaceState(null, '', nextUrl);
     } catch (e) {}
+  }
+
+  function consumePendingLaunchAction() {
+    var action = S.pendingLaunchAction;
+    if (!action) return;
+    S.pendingLaunchAction = '';
+    try {
+      if (window.location.hash === ('#' + action) && window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    } catch (e) {}
+    syncUrlState();
+    if (action === 'quick-add') {
+      openQuickAddModal();
+    } else if (action === 'recurring') {
+      if (A.openRecurringModal) A.openRecurringModal(false);
+    } else if (action === 'month-close') {
+      if (A.openMonthCloseModal) A.openMonthCloseModal();
+    } else if (action === 'notes') {
+      var notesBtn = document.getElementById('railNotesBtn');
+      if (notesBtn) notesBtn.click();
+    }
   }
 
   // ==================== MAIN RANGE FILTER & JUMP TO CURRENT ====================
@@ -164,13 +193,13 @@
     if (negRows.length) {
       var minNeg = negRows.reduce(function (best, cur) { return cur.r.endBalance < best.r.endBalance ? cur : best; }, negRows[0]);
       var negChips = negRows.map(function (entry) {
-        return '<button type="button" class="alert-month-chip num" data-jump-row="' + entry.idx + '">' + A.esc(entry.r.month) + ': <bdi dir="ltr" style="color:var(--error);">' + A.fmt(entry.r.endBalance) + '</bdi></button>';
+        return '<button type="button" class="alert-month-chip num" data-jump-row="' + entry.idx + '"><bdi>' + A.esc(entry.r.month) + '</bdi>: <bdi dir="ltr" style="color:var(--error);">' + A.fmt(entry.r.endBalance) + '</bdi></button>';
       }).join('');
       banners.push(
         '<div class="alert-banner alert-danger">' +
           '<div class="alert-main">' +
             '<span class="alert-title">התראת יתרה שלילית:</span>' +
-            '<span>צפויה ירידה למינוס ' + (negRows.length === 1 ? 'בחודש אחד' : ('ב-' + negRows.length + ' חודשים')) + ' (שפל: <strong class="num" style="color:var(--error);"><bdi dir="ltr">' + A.fmt(minNeg.r.endBalance) + '</bdi></strong> ב' + A.esc(minNeg.r.month) + ')</span>' +
+            '<span>צפויה ירידה למינוס ' + (negRows.length === 1 ? 'בחודש אחד' : ('ב-' + negRows.length + ' חודשים')) + ' (שפל: <strong class="num" style="color:var(--error);"><bdi dir="ltr">' + A.fmt(minNeg.r.endBalance) + '</bdi></strong> ב<bdi>' + A.esc(minNeg.r.month) + '</bdi>)</span>' +
           '</div>' +
           '<div class="alert-chips">' + negChips + '</div>' +
         '</div>'
@@ -180,7 +209,7 @@
     if (warnRows.length) {
       var warnChips = warnRows.map(function (entry) {
         var shortBy = Math.round(safetyCushion - entry.r.endBalance);
-        return '<button type="button" class="alert-month-chip num" data-jump-row="' + entry.idx + '" title="חסר ' + A.fmt(shortBy) + ' לכרית הביטחון">' + A.esc(entry.r.month) + ': ' + A.fmt(entry.r.endBalance) + '</button>';
+        return '<button type="button" class="alert-month-chip num" data-jump-row="' + entry.idx + '" title="חסר ' + A.fmt(shortBy) + ' לכרית הביטחון"><bdi>' + A.esc(entry.r.month) + '</bdi>: ' + A.fmt(entry.r.endBalance) + '</button>';
       }).join('');
       var warnShield = A.ICONS ? '<span class="icon icon-sm">' + A.ICONS.shield + '</span>' : '';
       banners.push(
@@ -327,7 +356,7 @@
           if (!existingInp) {
             editorWrap.innerHTML =
               '<div class="start-bal-inline">' +
-                '<input id="mainSafetyCushionInput" type="number" inputmode="numeric" dir="ltr" step="500" min="0" class="input num" value="' + cushion + '" placeholder="כרית ביטחון ₪" aria-label="כרית ביטחון בשקלים" />' +
+                '<input id="mainSafetyCushionInput" type="text" inputmode="decimal" dir="ltr" enterkeyhint="done" class="input num" value="' + cushion + '" placeholder="כרית ביטחון ₪" aria-label="כרית ביטחון בשקלים" />' +
                 '<button type="button" class="btn btn-outlined" data-save-safety-cushion title="שמור">שמור</button>' +
                 '<button type="button" class="btn btn-outlined" data-cancel-safety-cushion title="ביטול">✕</button>' +
               '</div>';
@@ -367,7 +396,7 @@
         legendParts.push(
           '<span class="legend-item">' +
             '<span class="legend-swatch" style="background:' + def.color + '"></span>' +
-            '<span>' + def.label + ' (' + roundedPct + '%)</span>' +
+            '<span>' + A.esc(def.label) + ' (' + roundedPct + '%)</span>' +
           '</span>'
         );
       }
@@ -515,14 +544,14 @@
     var totalNetInvCol = totalNetWithInvest >= 0 ? 'var(--net-pos)' : 'var(--net-neg)';
     var footEndCol = data.endBalance < 0 ? 'var(--error)' : 'var(--success)';
     var footLabel = data.isFiltered ? ('סה״כ בטווח (' + data.rows.length + ')') : 'סה״כ';
-    var emptyTableMsg = hasSearch
-      ? ('לא נמצאו חודשים התואמים לחיפוש "' + A.esc(q) + '"')
-      : 'אין עדיין חודשים בתקציב — לחץ על "הוסף חודש" כדי להתחיל';
+    var emptyTableHtml = hasSearch
+      ? ('<div class="empty-state-cta-wrap"><span>לא נמצאו חודשים התואמים לחיפוש "<bdi>' + A.esc(q) + '</bdi>"</span><button type="button" class="btn btn-outlined" data-empty-clear-search="1">נקה חיפוש</button></div>')
+      : '<div class="empty-state-cta-wrap"><span>אין עדיין חודשים בתקציב — הוסף חודש ראשון כדי להתחיל</span><button type="button" class="btn btn-primary" data-empty-add-month="1">הוסף חודש ראשון</button></div>';
 
     if (!isMobile) {
       if (mobileList && mobileList.childNodes.length) mobileList.innerHTML = '';
       if (!visibleEntries.length) {
-        tbody.innerHTML = '<tr><td colspan="' + colCount + '" style="text-align:center;padding:24px;" class="muted">' + emptyTableMsg + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="' + colCount + '" style="text-align:center;padding:24px;" class="muted">' + emptyTableHtml + '</td></tr>';
       } else {
         tbody.innerHTML = visibleEntries.map(function (entry) {
           var r = entry.r;
@@ -551,7 +580,7 @@
           if (r.locked) {
             var lockedEndCol = r.endBalance < 0 ? 'color:var(--error);' : (cushion > 0 && r.endBalance < cushion ? 'color:var(--c-loan-out);' : '');
             rowHtml = '<tr class="row-locked' + timeCls + '" data-main-row-idx="' + idx + '">' +
-              '<td class="nowrap" style="font-weight:700;"><div>' + A.highlightMatch(r.month, q) + '</div>' + (isCurrent ? '<span class="current-month-pill">החודש</span>' : '') + '</td>' +
+              '<td class="nowrap" style="font-weight:700;"><div><bdi>' + A.highlightMatch(r.month, q) + '</bdi></div>' + (isCurrent ? '<span class="current-month-pill">החודש</span>' : '') + '</td>' +
               '<td class="locked-cell-val">' + A.fmt(r.income) + '</td>' +
               (hasLoans ? '<td class="locked-cell-val" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);' : '') + '">' + (r.loanReturn > 0 ? '+' + A.fmt(r.loanReturn) : A.fmt(0)) + '</td>' : '') +
               '<td class="locked-cell-val">' + A.fmt(r.invest) + (r.investPct > 0 ? ' <span class="muted" style="font-size:11px;">(' + r.investPct + '%)</span>' : '') + '</td>' +
@@ -567,15 +596,15 @@
           } else {
             var modeBtnHtml = '<button type="button" class="btn row-mode-btn" data-main-mode="' + idx + '">' + A.esc(modeLbl) + '</button>';
             rowHtml = '<tr class="' + timeCls.trim() + '" data-main-row-idx="' + idx + '">' +
-              '<td><div><input class="cell-input" style="text-align:right;font-weight:600;min-width:78px;" type="text" data-idx="' + idx + '" data-field="month" value="' + A.esc(r.month) + '"/>' + monthBadge + '</div></td>' +
+              '<td><div><input class="cell-input" style="text-align:right;font-weight:600;min-width:78px;" type="text" data-idx="' + idx + '" data-field="month" value="' + A.esc(r.month) + '" aria-label="שם חודש"/>' + monthBadge + '</div></td>' +
               '<td>' + A.renderDesktopCatCell('main', r, idx, 'income', 'incomeItems') + '</td>' +
               (hasLoans
-                ? '<td><div><input class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" title="' + A.esc(retTitle) + '"/>' +
+                ? '<td><div><input class="cell-input" style="' + (r.loanReturn > 0 ? 'color:var(--c-loan-in);font-weight:700;' : '') + '" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" aria-label="' + A.esc('הלוואה נכנסת לחודש ' + (r.month || '')) + '" title="' + A.esc(retTitle) + '"/>' +
                     (r.linkedLoanReturn > 0 ? '<span class="loan-sub-pill" style="color:var(--c-loan-in);">מהלוואות: +' + A.fmt(r.linkedLoanReturn) + '</span>' : '') +
                   '</div></td>'
                 : '') +
               '<td><div class="invest-cell-wrap">' +
-                '<input class="cell-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '" title="ניתן להקליד גם חישוב"/>' +
+                '<input class="cell-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '" aria-label="' + A.esc('הפרשה להשקעה לחודש ' + (r.month || '')) + '" title="ניתן להקליד גם חישוב"/>' +
                 '<div class="invest-slider-row">' +
                   '<input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + A.esc(r.month) + '"/>' +
                   '<span class="muted num invest-pct-pill" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span>' +
@@ -584,13 +613,13 @@
               '<td>' + A.renderDesktopCatCell('main', r, idx, 'special', 'specialItems') + '</td>' +
               '<td>' + A.renderDesktopCatCell('main', r, idx, 'ongoing', 'ongoingItems', modeBtnHtml) + '</td>' +
               (hasLoans
-                ? '<td><div><input class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" title="' + A.esc(giveTitle) + '"/>' +
+                ? '<td><div><input class="cell-input" style="' + (r.loanGiven > 0 ? 'color:var(--c-loan-out);font-weight:700;' : '') + '" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" aria-label="' + A.esc('הלוואה יוצאת לחודש ' + (r.month || '')) + '" title="' + A.esc(giveTitle) + '"/>' +
                     (r.linkedLoanGiven > 0 ? '<span class="loan-sub-pill" style="color:var(--c-loan-out);">הלוואה: ' + A.fmt(r.linkedLoanGiven) + '</span>' : '') +
                   '</div></td>'
                 : '') +
               '<td class="num nowrap" data-net-cell="' + idx + '" style="font-weight:700;color:' + netCol + '">' + A.fmtSignedPlain(r.net) + '</td>' +
               '<td class="num nowrap" data-net-invest-cell="' + idx + '" style="font-weight:700;color:' + netInvCol + '">' + A.fmtSignedPlain(netWithInv) + '</td>' +
-              '<td><div><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="font-weight:700;min-width:64px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" title="' + A.esc(endTitle) + '"/>' +
+              '<td><div><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="cell-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="font-weight:700;min-width:64px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" aria-label="' + A.esc('יתרה בסוף חודש ' + (r.month || '')) + '" title="' + A.esc(endTitle) + '"/>' +
                 (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" title="חזרה לחישוב אוטומטי (' + A.esc(A.fmt(r.calcEndBalance)) + ')" aria-label="חזרה לחישוב אוטומטי">' + resetIconHtml + '</button>' : '') +
               '</div>' + endMetaHtml + '</div></td>' +
               '<td>' + A.renderNotesPreviewCell('main', r, idx, isOpen) + '</td>' +
@@ -629,7 +658,7 @@
 
     if (mobileList) {
       if (!visibleEntries.length) {
-        mobileList.innerHTML = '<div class="gn-empty">' + emptyTableMsg + '</div>';
+        mobileList.innerHTML = '<div class="gn-empty">' + emptyTableHtml + '</div>';
       } else {
         mobileList.innerHTML = visibleEntries.map(function (entry) {
           var r = entry.r;
@@ -681,7 +710,7 @@
           return '<div class="m-row-card' + timeCls + '" data-main-row-idx="' + idx + '">' +
             mobileTimeBadge +
             '<div class="m-row-head">' +
-              '<input class="m-month-input" type="text" data-idx="' + idx + '" data-field="month" value="' + A.esc(r.month) + '"/>' +
+              '<input class="m-month-input" type="text" data-idx="' + idx + '" data-field="month" value="' + A.esc(r.month) + '" aria-label="שם חודש"/>' +
               '<button type="button" class="btn btn-outlined" data-main-move="' + idx + '" data-dir="-1" aria-label="הזז למעלה"' + (canMoveUp ? '' : ' disabled') + '>' + upIconHtml + '</button>' +
               '<button type="button" class="btn btn-outlined" data-main-move="' + idx + '" data-dir="1" aria-label="הזז למטה"' + (canMoveDown ? '' : ' disabled') + '>' + downIconHtml + '</button>' +
               (hasOngoingItems ? '' : '<button type="button" class="btn btn-outlined" data-main-mode="' + idx + '">' + A.esc(modeLbl) + '</button>') +
@@ -692,15 +721,15 @@
             '<div class="m-summary-strip">' +
               '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו</span><strong class="num" data-net-cell="' + idx + '" style="color:' + netCol + '">' + A.fmtSignedPlain(r.net) + '</strong></div>' +
               '<div class="m-summary-cell"><span class="m-field-label">תזרים נטו + השקעות</span><strong class="num" data-net-invest-cell="' + idx + '" style="color:' + netInvCol + '">' + A.fmtSignedPlain(netWithInv) + '</strong></div>' +
-              '<div class="m-summary-cell m-summary-cell-full"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="padding:6px 8px;font-size:15px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">' + resetIconHtml + '</button>' : '') + '</div>' + endMetaHtml + '</div>' +
+              '<div class="m-summary-cell m-summary-cell-full"><span class="m-field-label">יתרה בסוף חודש' + (r.isManualEndBalance ? ' (ידני)' : '') + '</span><div class="row" style="flex-wrap:nowrap;gap:4px;"><input class="m-field-input num' + (r.isManualEndBalance ? ' cell-input-manual' : '') + endStateCls + '" style="padding:6px 8px;" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="endBalance" value="' + r.endBalance + '" aria-label="' + A.esc('יתרה בסוף חודש ' + (r.month || '')) + '"/>' + (r.isManualEndBalance ? '<button type="button" class="btn btn-outlined end-balance-reset-btn" data-main-reset-end="' + idx + '" aria-label="חזרה לחישוב אוטומטי">' + resetIconHtml + '</button>' : '') + '</div>' + endMetaHtml + '</div>' +
             '</div>' +
             '<div class="m-fields-grid">' +
               A.renderMobileCatField('main', r, idx, 'הכנסות צפויות', 'income', 'incomeItems') +
-              (hasLoans ? '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">הלוואה נכנסת</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + A.fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '"/></div>' : '') +
-              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">הפרשה להשקעה</label><span class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + A.esc(r.month) + '"/></div>' +
+              (hasLoans ? '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-in);">הלוואה נכנסת</label>' + (r.linkedLoanReturn > 0 ? '<span class="note-tag" style="color:var(--c-loan-in);">מהלוואות: +' + A.fmt(r.linkedLoanReturn) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanReturn" value="' + r.loanReturn + '" aria-label="' + A.esc('הלוואה נכנסת לחודש ' + (r.month || '')) + '"/></div>' : '') +
+              '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label">הפרשה להשקעה</label><span class="note-tag num" data-invest-pct-label="' + idx + '">' + r.investPct + '%</span></div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="invest" value="' + r.invest + '" aria-label="' + A.esc('הפרשה להשקעה לחודש ' + (r.month || '')) + '"/><input class="invest-mini-range" type="range" min="0" max="100" step="5" value="' + r.investPct + '" data-main-invest-slider="' + idx + '" aria-label="אחוז השקעה לחודש ' + A.esc(r.month) + '"/></div>' +
               A.renderMobileCatField('main', r, idx, 'הוצאות מיוחדות', 'special', 'specialItems') +
               A.renderMobileCatField('main', r, idx, 'הוצאות שוטפות', 'ongoing', 'ongoingItems') +
-              (hasLoans ? '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">הלוואה יוצאת</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + A.fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '"/></div>' : '') +
+              (hasLoans ? '<div class="m-field"><div class="between" style="gap:4px;"><label class="m-field-label" style="color:var(--c-loan-out);">הלוואה יוצאת</label>' + (r.linkedLoanGiven > 0 ? '<span class="note-tag" style="color:var(--c-loan-out);">הלוואה: ' + A.fmt(r.linkedLoanGiven) + '</span>' : '') + '</div><input class="m-field-input" type="text" inputmode="decimal" dir="ltr" data-math-cell="1" data-idx="' + idx + '" data-field="loanGiven" value="' + r.loanGiven + '" aria-label="' + A.esc('הלוואה יוצאת לחודש ' + (r.month || '')) + '"/></div>' : '') +
             '</div>' +
             A.renderMobileNotesBox('main', r, idx, isOpen) +
           '</div>';
@@ -740,6 +769,9 @@
 
   function switchTab(name) {
     S.activeTab = name === 'simulator' ? 'simulator' : 'main';
+    if (window.BudgetDiagnostics && typeof window.BudgetDiagnostics.logEvent === 'function') {
+      window.BudgetDiagnostics.logEvent('tab', S.activeTab);
+    }
     var isMain = S.activeTab === 'main';
 
     [['railTabMain', 'railTabSim'], ['mobileTabMain', 'mobileTabSim']].forEach(function (pair) {
@@ -951,7 +983,7 @@
       var tip = isLocked
         ? (it.bankClosed ? 'חודש סגור מול הבנק ונעול — לחץ לקפיצה לשורה' : 'חודש נעול — לחץ לקפיצה לשורה')
         : 'שורה עם פירוט סעיפים — לחץ לקפיצה לשורה';
-      return '<button type="button" class="propagate-month-chip' + (isLocked ? ' is-locked' : '') + '" data-propagate-jump="' + it.idx + '" title="' + tip + '">' + lockSvg + A.esc(it.month) + '</button>';
+      return '<button type="button" class="propagate-month-chip' + (isLocked ? ' is-locked' : '') + '" data-propagate-jump="' + it.idx + '" title="' + tip + '">' + lockSvg + '<bdi>' + A.esc(it.month) + '</bdi></button>';
     }).join('');
     if (rest.length > 0) {
       var restNames = rest.map(function (it) { return it.month; }).join(', ');
@@ -1398,6 +1430,23 @@
   }
 
   function handleMainClick(e) {
+    var emptyAddBtn = e.target.closest ? e.target.closest('[data-empty-add-month]') : null;
+    if (emptyAddBtn) {
+      var addBtn = document.getElementById('addMainRowBtn');
+      if (addBtn) addBtn.click();
+      return;
+    }
+
+    var emptyClearBtn = e.target.closest ? e.target.closest('[data-empty-clear-search]') : null;
+    if (emptyClearBtn) {
+      S.searchQueries.main = '';
+      var sInp = document.getElementById('mainSearchInput');
+      if (sInp) sInp.value = '';
+      syncUrlState();
+      renderMain();
+      return;
+    }
+
     if (A.handleSharedSubItemClick(e)) return;
 
     var gapBtn = e.target.closest ? e.target.closest('[data-reconcile-gap]') : null;
@@ -1496,6 +1545,181 @@
     }
   }
 
+  // ==================== QUICK-ADD MODAL (<= 3 TAPS) ====================
+  var qaSelectedCat = 'special';
+  var qaSaving = false;
+
+  function setQuickAddError(msg) {
+    var box = document.getElementById('qaErrorBox');
+    if (!box) return;
+    if (!msg) {
+      box.textContent = '';
+      box.classList.add('hidden');
+    } else {
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+  }
+
+  function syncQuickAddCatButtons() {
+    var group = document.getElementById('qaCategoryGroup');
+    if (!group) return;
+    group.querySelectorAll('[data-qa-cat]').forEach(function (btn) {
+      var isAct = btn.dataset.qaCat === qaSelectedCat;
+      btn.classList.toggle('is-active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+    });
+  }
+
+  function saveQuickAddDraft() {
+    if (!A.saveFormDraft) return;
+    var amtEl = document.getElementById('qaAmountInput');
+    var lblEl = document.getElementById('qaLabelInput');
+    var monEl = document.getElementById('qaMonthSelect');
+    A.saveFormDraft('quickAdd', {
+      amount: amtEl ? amtEl.value : '',
+      label: lblEl ? lblEl.value : '',
+      cat: qaSelectedCat,
+      rowId: monEl ? monEl.value : ''
+    });
+  }
+
+  function openQuickAddModal() {
+    if (S.isBootSyncPending) {
+      A.showToast('ממתין להשלמת הסנכרון מהענן...');
+      return;
+    }
+    A.ensureMainSettings(S.appPayload.mainData);
+    var rows = S.appPayload.mainData.v2Rows || [];
+    var unlocked = rows.filter(function (r) { return r && !r.locked; });
+    if (!unlocked.length) {
+      A.showToast('אין חודש פתוח — הוסף חודש או בטל נעילה של חודש בטבלה');
+      return;
+    }
+
+    var monEl = document.getElementById('qaMonthSelect');
+    var curIdx = A.findCurrentMonthIndex(rows);
+    var defaultRow = (curIdx >= 0 && rows[curIdx] && !rows[curIdx].locked) ? rows[curIdx] : unlocked[0];
+    if (monEl) {
+      monEl.innerHTML = unlocked.map(function (r) {
+        return '<option value="' + A.esc(r.id) + '">' + A.esc(r.month || 'חודש') + '</option>';
+      }).join('');
+      monEl.value = defaultRow.id;
+    }
+
+    var draft = A.loadFormDraft ? A.loadFormDraft('quickAdd') : null;
+    var amtEl = document.getElementById('qaAmountInput');
+    var lblEl = document.getElementById('qaLabelInput');
+    if (draft && typeof draft === 'object') {
+      if (amtEl) amtEl.value = draft.amount || '';
+      if (lblEl) lblEl.value = draft.label || '';
+      qaSelectedCat = (draft.cat === 'income' || draft.cat === 'ongoing' || draft.cat === 'special') ? draft.cat : 'special';
+      if (monEl && draft.rowId && unlocked.some(function (r) { return r.id === draft.rowId; })) {
+        monEl.value = draft.rowId;
+      }
+    } else {
+      if (amtEl) amtEl.value = '';
+      if (lblEl) lblEl.value = '';
+      qaSelectedCat = 'special';
+    }
+
+    syncQuickAddCatButtons();
+    setQuickAddError('');
+    var modal = document.getElementById('quickAddModal');
+    if (A.openModalA11y) A.openModalA11y(modal, amtEl);
+    else if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeQuickAddModal() {
+    var modal = document.getElementById('quickAddModal');
+    setQuickAddError('');
+    if (A.closeModalA11y) A.closeModalA11y(modal);
+    else if (modal) modal.classList.add('hidden');
+  }
+
+  function saveQuickAddForm() {
+    if (qaSaving) return;
+    if (S.isBootSyncPending) {
+      setQuickAddError('ממתין לסיום הסנכרון מהענן — נסה שוב בעוד רגע.');
+      return;
+    }
+    var amtEl = document.getElementById('qaAmountInput');
+    var lblEl = document.getElementById('qaLabelInput');
+    var monEl = document.getElementById('qaMonthSelect');
+    var saveBtn = document.getElementById('qaSaveBtn');
+
+    var rawAmt = amtEl ? String(amtEl.value || '').trim() : '';
+    var parsed = A.parseMathAmount ? A.parseMathAmount(rawAmt) : null;
+    if (!rawAmt || !parsed || !isFinite(parsed.value) || parsed.value <= 0) {
+      setQuickAddError('נא להזין סכום חיובי גדול מ-0 (לדוגמה: 150 או 80+70).');
+      if (amtEl) amtEl.focus();
+      return;
+    }
+
+    var rowId = monEl ? monEl.value : '';
+    var rows = (S.appPayload && S.appPayload.mainData && S.appPayload.mainData.v2Rows) || [];
+    var rowIdx = -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i] && rows[i].id === rowId) { rowIdx = i; break; }
+    }
+    var row = rowIdx >= 0 ? rows[rowIdx] : null;
+    if (!row || row.locked) {
+      setQuickAddError('החודש שנבחר אינו זמין או נעול — בחר חודש פתוח אחר.');
+      if (monEl) monEl.focus();
+      return;
+    }
+
+    var cat = A.getCategoryByValueField(qaSelectedCat);
+    if (!cat) return;
+
+    qaSaving = true;
+    if (saveBtn) saveBtn.disabled = true;
+
+    try {
+      var label = (lblEl && lblEl.value.trim()) ? lblEl.value.trim() : cat.short;
+      var amt = parsed.value;
+      A.pushUndo('main', 'הוספה מהירה: ' + label);
+
+      var existingItems = A.getRowSubItems(row, cat.itemsField);
+      var existingVal = Number(row[cat.valueField]) || 0;
+      if (!Array.isArray(row[cat.itemsField])) row[cat.itemsField] = [];
+      if (existingItems.length === 0 && existingVal > 0) {
+        var existingComment = String(row[cat.field] || '').trim();
+        var prevLabel = (existingComment && existingComment.length <= 42)
+          ? existingComment
+          : (cat.valueField === 'income' ? 'הכנסה קיימת' : 'סכום קודם');
+        if (existingComment && existingComment.length <= 42) row[cat.field] = '';
+        row[cat.itemsField].push({
+          id: 'it-' + Date.now() + '-prev-' + Math.random().toString(36).slice(2, 5),
+          label: prevLabel,
+          amount: existingVal
+        });
+      }
+      row[cat.itemsField].push({
+        id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+        label: label,
+        amount: amt
+      });
+      A.syncRowCategoryFromSubItems(row, cat, 'main', rowIdx);
+
+      if (A.clearFormDraft) A.clearFormDraft('quickAdd');
+      if (amtEl) amtEl.value = '';
+      if (lblEl) lblEl.value = '';
+      setQuickAddError('');
+
+      A.onMainDataChanged();
+      renderMain();
+      if (A.persistState) A.persistState();
+      closeQuickAddModal();
+      A.showToast('נוסף "' + label + '" (' + A.fmt(amt) + ') ל' + (row.month || 'חודש'), 'בטל', A.performUndo);
+    } finally {
+      setTimeout(function () {
+        qaSaving = false;
+        if (saveBtn) saveBtn.disabled = false;
+      }, 250);
+    }
+  }
+
   // ==================== EVENT WIRING & BOOTSTRAP ====================
   function setupEventListeners() {
     function toggleThemeHandler() {
@@ -1520,9 +1744,53 @@
 
     function triggerAddRowForActiveTab() {
       if (S.activeTab !== 'main') switchTab('main');
-      var targetBtn = document.getElementById('addMainRowBtn');
-      if (targetBtn) targetBtn.click();
+      openQuickAddModal();
     }
+
+    var openQuickAddBtn = document.getElementById('openQuickAddBtn');
+    if (openQuickAddBtn) openQuickAddBtn.addEventListener('click', openQuickAddModal);
+    var closeQuickAddBtn = document.getElementById('closeQuickAddModalBtn');
+    if (closeQuickAddBtn) closeQuickAddBtn.addEventListener('click', closeQuickAddModal);
+    var qaCancelBtn = document.getElementById('qaCancelBtn');
+    if (qaCancelBtn) qaCancelBtn.addEventListener('click', closeQuickAddModal);
+    var qaSaveBtn = document.getElementById('qaSaveBtn');
+    if (qaSaveBtn) qaSaveBtn.addEventListener('click', saveQuickAddForm);
+    var qaModalEl = document.getElementById('quickAddModal');
+    if (qaModalEl) {
+      qaModalEl.addEventListener('click', function (e) {
+        if (e.target === e.currentTarget) closeQuickAddModal();
+      });
+    }
+    var qaCatGroup = document.getElementById('qaCategoryGroup');
+    if (qaCatGroup) {
+      qaCatGroup.addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('[data-qa-cat]') : null;
+        if (!btn) return;
+        qaSelectedCat = btn.dataset.qaCat || 'special';
+        syncQuickAddCatButtons();
+        saveQuickAddDraft();
+      });
+    }
+    ['qaAmountInput', 'qaLabelInput', 'qaMonthSelect'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        setQuickAddError('');
+        saveQuickAddDraft();
+      });
+      el.addEventListener('change', saveQuickAddDraft);
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && el.id !== 'qaMonthSelect') {
+          e.preventDefault();
+          if (el.id === 'qaAmountInput') {
+            var lbl = document.getElementById('qaLabelInput');
+            if (lbl) lbl.focus();
+          } else {
+            saveQuickAddForm();
+          }
+        }
+      });
+    });
 
     // Header, Rail & Theme / Dynamic Palette Controls (Theme & Palette live in Settings modal)
     document.getElementById('undoBtn').addEventListener('click', A.performUndo);
@@ -1625,7 +1893,8 @@
         var cInp = document.getElementById('mainSafetyCushionInput');
         if (cInp) {
           A.pushUndo('main', 'עדכון כרית ביטחון');
-          S.appPayload.mainData.v2SafetyCushion = Math.max(0, Math.round(Number(cInp.value) || 0));
+          var parsedCushion = A.parseMathAmount ? A.parseMathAmount(cInp.value) : null;
+          S.appPayload.mainData.v2SafetyCushion = Math.max(0, Math.round(parsedCushion ? parsedCushion.value : (Number(cInp.value) || 0)));
           S.isEditingSafetyCushion = false;
           renderMain();
           if (A.persistState) A.persistState();
@@ -1650,7 +1919,8 @@
       if (e.key === 'Enter') {
         e.preventDefault();
         A.pushUndo('main', 'עדכון כרית ביטחון');
-        S.appPayload.mainData.v2SafetyCushion = Math.max(0, Math.round(Number(e.target.value) || 0));
+        var parsedCushionK = A.parseMathAmount ? A.parseMathAmount(e.target.value) : null;
+        S.appPayload.mainData.v2SafetyCushion = Math.max(0, Math.round(parsedCushionK ? parsedCushionK.value : (Number(e.target.value) || 0)));
         S.isEditingSafetyCushion = false;
         renderMain();
         if (A.persistState) A.persistState();
@@ -1836,6 +2106,11 @@
           A.closeConfirmModal();
           return;
         }
+        var qaModalEsc = document.getElementById('quickAddModal');
+        if (qaModalEsc && !qaModalEsc.classList.contains('hidden')) {
+          closeQuickAddModal();
+          return;
+        }
         var mcModalEl = document.getElementById('monthCloseModal');
         if (mcModalEl && !mcModalEl.classList.contains('hidden')) {
           if (A.closeMonthCloseModal) A.closeMonthCloseModal();
@@ -1955,6 +2230,9 @@
   A.readUrlStateOnInit = readUrlStateOnInit;
   A.jumpToRow = jumpToRow;
   A.jumpToCurrentMonth = jumpToCurrentMonth;
+  A.openQuickAddModal = openQuickAddModal;
+  A.closeQuickAddModal = closeQuickAddModal;
+  A.consumePendingLaunchAction = consumePendingLaunchAction;
 
   // ==================== BOOTSTRAP ====================
   readUrlStateOnInit();

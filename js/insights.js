@@ -68,11 +68,17 @@
   };
 
   // ==================== HELPERS ====================
+  var monthsFmt = null;
   function formatMonths(val) {
     if (!isFinite(val) || val <= 0) return '0';
     if (val >= 24) return '24+';
     var rounded = Math.round(val * 10) / 10;
-    return rounded % 1 === 0 ? String(rounded) : rounded.toFixed(1);
+    try {
+      if (!monthsFmt) monthsFmt = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 });
+      return monthsFmt.format(rounded);
+    } catch (e) {
+      return rounded % 1 === 0 ? String(rounded) : rounded.toFixed(1);
+    }
   }
 
   function getCachedAiInsights() {
@@ -459,7 +465,7 @@
 
     var metaChips = [];
     if (cached && cached.lensLabel) {
-      metaChips.push('<span class="muted">' + A.esc(cached.lensLabel) + '</span>');
+      metaChips.push('<span class="muted"><bdi>' + A.esc(cached.lensLabel) + '</bdi></span>');
     }
     if (isOldVersion) {
       metaChips.push('<span class="insight-pill is-warn">עדכון מנוע זמין — לחץ לרענון</span>');
@@ -524,12 +530,12 @@
         var proofTxt = c.mathProof || '';
         return '<div class="insight-tile' + (isAlert ? ' is-alert' : '') + '">' +
           '<div class="insight-tile-top">' +
-            '<span class="insight-tile-title">' + A.esc(c.title || '') + '</span>' +
+            '<span class="insight-tile-title"><bdi>' + A.esc(c.title || '') + '</bdi></span>' +
             (pillTxt ? '<span class="insight-pill ' + toneCls + ' num">' + A.esc(pillTxt) + '</span>' : '') +
           '</div>' +
-          '<div class="insight-explain">' + A.esc(mainTxt) + '</div>' +
-          (proofTxt ? '<div class="ai-math-proof num">' + A.esc(proofTxt) + '</div>' : '') +
-          (moveTxt ? '<div class="insight-tip-box"><strong>מהלך מומלץ:</strong> ' + A.esc(moveTxt) + '</div>' : '') +
+          '<div class="insight-explain"><bdi>' + A.esc(mainTxt) + '</bdi></div>' +
+          (proofTxt ? '<div class="ai-math-proof num"><bdi>' + A.esc(proofTxt) + '</bdi></div>' : '') +
+          (moveTxt ? '<div class="insight-tip-box"><strong>מהלך מומלץ:</strong> <bdi>' + A.esc(moveTxt) + '</bdi></div>' : '') +
         '</div>';
       }).join('');
 
@@ -537,7 +543,7 @@
         (d.headline
           ? '<div class="ai-insights-headline-bar">' +
               '<span class="insight-pill ' + stTone + '">' + A.esc(d.statusLabel || 'ממצא מרכזי') + '</span>' +
-              '<span>' + A.esc(d.headline) + '</span>' +
+              '<span><bdi>' + A.esc(d.headline) + '</bdi></span>' +
             '</div>'
           : '') +
         '<div class="insights-extra-grid">' + cardsHtml + '</div>';

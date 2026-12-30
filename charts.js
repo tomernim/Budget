@@ -5,23 +5,46 @@
   var isTooltipPinned = false;
 
   function fmt(n) {
+    var M = window.BudgetMoney;
+    if (M && typeof M.formatAgorot === 'function') {
+      var ag = M.toAgorot(n);
+      var absStr = M.formatAgorot(Math.abs(ag), { currency: false });
+      if (ag < 0) return '\u200E-' + absStr + '\u00A0₪\u200E';
+      return absStr + '\u00A0₪';
+    }
     var val = Math.round(Number(n) || 0);
     if (val < 0) return '\u200E-' + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\u200E';
     return val.toLocaleString('he-IL') + '\u00A0₪';
   }
 
   function fmtSigned(n) {
+    var M = window.BudgetMoney;
+    if (M && typeof M.formatAgorot === 'function') {
+      var ag = M.toAgorot(n);
+      var absStr = M.formatAgorot(Math.abs(ag), { currency: false });
+      return '<bdi dir="ltr" class="num nowrap">' + (ag >= 0 ? '+' : '-') + absStr + '\u00A0₪</bdi>';
+    }
     var val = Math.round(Number(n) || 0);
     return '<bdi dir="ltr" class="num nowrap">' + (val >= 0 ? '+' : '-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪</bdi>';
   }
 
+  var axisFmtDec = null;
   function fmtAxisK(val, allowDec) {
     var num = Number(val) || 0;
     if (Math.abs(num) < 50) return '0';
     var k = num / 1000;
-    var str = allowDec
-      ? k.toFixed(Math.abs(k % 1) < 0.05 ? 0 : 1).replace(/\.0$/, '')
-      : String(Math.round(k));
+    var str;
+    if (allowDec) {
+      var rounded = Math.abs(k % 1) < 0.05 ? Math.round(k) : (Math.round(k * 10) / 10);
+      try {
+        if (!axisFmtDec) axisFmtDec = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 });
+        str = axisFmtDec.format(rounded);
+      } catch (e) {
+        str = k.toFixed(Math.abs(k % 1) < 0.05 ? 0 : 1).replace(/\.0$/, '');
+      }
+    } else {
+      str = String(Math.round(k));
+    }
     if (str === '-0' || str === '0') return '0';
     return str + 'k';
   }
@@ -40,6 +63,9 @@
   }
 
   function esc(str) {
+    if (window.BudgetEscape && typeof window.BudgetEscape.escapeHtml === 'function') {
+      return window.BudgetEscape.escapeHtml(str);
+    }
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -222,7 +248,7 @@
     items.push({ label: 'יתרה', col: 'var(--success)' });
 
     var html = items.map(function (it) {
-      return '<span class="legend-item"><span class="legend-swatch" style="background:' + it.col + ';"></span><span>' + it.label + '</span></span>';
+      return '<span class="legend-item"><span class="legend-swatch" style="background:' + it.col + ';"></span><span>' + esc(it.label) + '</span></span>';
     }).join('');
     if (mode === 'stacked') {
       html += '<span style="opacity:0.75;">(נכנסות מול יציאות מוערמות)</span>';
@@ -406,7 +432,15 @@
       svg += '<rect class="chart-hit-col" tabindex="0" role="button" aria-label="' + esc(ariaLbl) + '" data-chart-idx="' + idx + '" x="' + colX + '" y="' + pad.t + '" width="' + stepX + '" height="' + (h - pad.t - pad.b + 24) + '"/>';
     });
 
-    c.innerHTML = '<svg direction="ltr" viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:auto;min-width:560px;direction:ltr;">' + svg + '</svg>';
+    var firstBal = rows[0].endBalance;
+    var lastBal = rows[rows.length - 1].endBalance;
+    var mainAria = 'גרף תזרים חודשי עבור ' + rows.length + ' חודשים. יתרה ראשונה ' + fmt(firstBal) + ', יתרה אחרונה ' + fmt(lastBal) + ', טווח יתרות מ-' + fmt(minV) + ' עד ' + fmt(maxV) + '.';
+    var mainSrItems = rows.map(function (r) {
+      return '<li>' + esc(r.month || '') + ': הכנסות ' + fmt(r.income) + ', שוטפות ' + fmt(r.ongoing) + ', מיוחדות ' + fmt(r.special) + ', השקעה ' + fmt(r.invest) + ', יתרה ' + fmt(r.endBalance) + '</li>';
+    }).join('');
+    c.innerHTML =
+      '<svg role="img" aria-label="' + esc(mainAria) + '" direction="ltr" viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:auto;min-width:560px;direction:ltr;">' + svg + '</svg>' +
+      '<div class="sr-only"><p>' + esc(mainAria) + '</p><ul>' + mainSrItems + '</ul></div>';
     bindInteractiveColumns(c, tooltips);
   }
 
@@ -525,7 +559,22 @@
       svg += '<rect class="chart-hit-col" tabindex="0" role="button" aria-label="' + esc(ariaSim) + '" data-chart-idx="' + idx + '" x="' + (cx - hitW / 2) + '" y="' + pad.t + '" width="' + hitW + '" height="' + (ih + 24) + '"/>';
     }
 
-    c.innerHTML = '<svg direction="ltr" viewBox="0 0 ' + cw + ' ' + ch + '" style="width:100%;height:auto;min-width:' + Math.min(cw, 540) + 'px;direction:ltr;">' + svg + '</svg>';
+    var simAria = 'גרף השוואת יתרה בין תוכנית נוכחית למסלול החיסכון עבור ' + count + ' חודשים.';
+    var simSrItems = [];
+    for (var si = 0; si < count; si++) {
+      var smRow = mList[si];
+      var ssRow = sList[si];
+      var sLbl = (ssRow && ssRow.month) || (smRow && smRow.month) || ('חודש ' + (si + 1));
+      simSrItems.push(
+        '<li>' + esc(sLbl) +
+        (smRow ? (': תוכנית נוכחית ' + fmt(smRow.endBalance)) : '') +
+        (ssRow ? (', מסלול החיסכון ' + fmt(ssRow.endBalance)) : '') +
+        '</li>'
+      );
+    }
+    c.innerHTML =
+      '<svg role="img" aria-label="' + esc(simAria) + '" direction="ltr" viewBox="0 0 ' + cw + ' ' + ch + '" style="width:100%;height:auto;min-width:' + Math.min(cw, 540) + 'px;direction:ltr;">' + svg + '</svg>' +
+      '<div class="sr-only"><p>' + esc(simAria) + '</p><ul>' + simSrItems.join('') + '</ul></div>';
     bindInteractiveColumns(c, tooltips);
   }
 

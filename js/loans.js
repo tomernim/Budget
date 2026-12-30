@@ -205,8 +205,8 @@
             '<option value="lent"' + (!isBorrowed ? ' selected' : '') + '>נתתי</option>' +
             '<option value="borrowed"' + (isBorrowed ? ' selected' : '') + '>לקחתי</option>' +
           '</select>' +
-          '<input class="input num loan-item-amount" dir="ltr" type="text" inputmode="decimal" data-loan-math="1" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + A.esc(loan.amount) + '" placeholder="סכום ₪" title="' + A.esc(amtTitle) + '"' + (anyLocked ? ' disabled' : '') + '/>' +
-          '<input class="input loan-item-note" type="text" data-loan-idx="' + idx + '" data-loan-field="note" value="' + A.esc(loan.note || '') + '" placeholder="תיאור (למי / ממי / על מה)"' + (allLocked ? ' disabled' : '') + '/>' +
+          '<input class="input num loan-item-amount" dir="ltr" type="text" inputmode="decimal" data-loan-math="1" data-loan-idx="' + idx + '" data-loan-field="amount" value="' + A.esc(loan.amount) + '" placeholder="סכום ₪" aria-label="סכום הלוואה בשקלים" title="' + A.esc(amtTitle) + '"' + (anyLocked ? ' disabled' : '') + '/>' +
+          '<input class="input loan-item-note" type="text" data-loan-idx="' + idx + '" data-loan-field="note" value="' + A.esc(loan.note || '') + '" placeholder="תיאור (למי / ממי / על מה)" aria-label="תיאור הלוואה"' + (allLocked ? ' disabled' : '') + '/>' +
           '<button type="button" class="btn btn-outlined loan-repaid-btn' + (isRepaid ? ' is-repaid' : '') + '" data-loan-toggle-repaid="' + idx + '" aria-pressed="' + (isRepaid ? 'true' : 'false') + '" title="' + (isRepaid ? 'לחץ להחזרה לסטטוס פתוח' : 'סמן כהלוואה שהוחזרה (שומר על היסטוריית התזרים בטבלה)') + '">' + repaidText + '</button>' +
           (anyLocked
             ? '<span class="note-tag loan-item-end" title="' + A.esc(giveLocked && !retLocked ? 'חודש המתן/קבלה נעול — עדיין ניתן לעדכן תיאור, חודש החזר, תשלומים וסטטוס' : 'אחד החודשים המקושרים נעול') + '">' + lockIconHtml + (allLocked ? 'נעול' : 'חלקי') + '</span>'
@@ -258,7 +258,36 @@
     listEl.innerHTML = outHtml;
   }
 
+  var loanAdding = false;
+
+  function setLoanFormError(msg) {
+    var box = document.getElementById('loanFormErrorBox');
+    if (!box) return;
+    if (!msg) {
+      box.textContent = '';
+      box.classList.add('hidden');
+    } else {
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+  }
+
+  function saveLoanFormDraft() {
+    if (!A.saveFormDraft) return;
+    var dirEl = document.getElementById('mainLoanNewDirection');
+    var amtEl = document.getElementById('mainLoanNewAmount');
+    var noteEl = document.getElementById('mainLoanNewNote');
+    var instEl = document.getElementById('mainLoanNewInstallments');
+    A.saveFormDraft('loanAdd', {
+      direction: dirEl ? dirEl.value : 'lent',
+      amount: amtEl ? amtEl.value : '',
+      note: noteEl ? noteEl.value : '',
+      installments: instEl ? instEl.value : '1'
+    });
+  }
+
   function addLoanFromForm() {
+    if (loanAdding) return;
     var ctx = getLoanCtx();
     var dirEl = document.getElementById('mainLoanNewDirection');
     var amtEl = document.getElementById('mainLoanNewAmount');
@@ -266,6 +295,7 @@
     var giveEl = document.getElementById('mainLoanNewGiveMonth');
     var retEl = document.getElementById('mainLoanNewReturnMonth');
     var instEl = document.getElementById('mainLoanNewInstallments');
+    var addBtn = document.getElementById('mainLoanAddBtn');
 
     var direction = (dirEl && dirEl.value === 'borrowed') ? 'borrowed' : 'lent';
     var parsedAmt = A.parseMathAmount(amtEl.value);
@@ -275,11 +305,13 @@
     var installments = Math.min(24, Math.max(1, Math.round(Number(instEl && instEl.value) || 1)));
 
     if (amount <= 0) {
+      setLoanFormError('נא להזין סכום הלוואה תקין הגדול מ-0 (לדוגמה: 1500).');
       amtEl.focus();
       A.showToast('נא להזין סכום הלוואה תקין (גדול מ-0)');
       return;
     }
     if (!returnMonthId) {
+      setLoanFormError('אין חודש פתוח להחזר — בטל נעילה של חודש או הוסף חודש בטבלה.');
       retEl.focus();
       A.showToast('אין חודש פתוח להחזר — בטל נעילה של חודש או הוסף חודש בטבלה');
       return;
@@ -288,12 +320,14 @@
     var rowMap = {};
     ctx.rows.forEach(function (r) { rowMap[r.id] = r; });
     if (giveMonthId && rowMap[giveMonthId] && rowMap[giveMonthId].locked) {
+      setLoanFormError('החודש שנבחר נעול — בטל נעילה או בחר חודש פתוח אחר.');
       A.showToast('החודש שנבחר נעול — בטל נעילה או בחר חודש אחר');
       return;
     }
     var gIdx = findRowIdxById(ctx.rows, giveMonthId);
     var rIdx = findRowIdxById(ctx.rows, returnMonthId);
     if (gIdx >= 0 && rIdx >= 0 && rIdx < gIdx) {
+      setLoanFormError('חודש ההחזר לא יכול להיות לפני חודש המתן/קבלה.');
       retEl.focus();
       A.showToast('חודש ההחזר לא יכול להיות לפני חודש המתן/קבלה');
       return;
@@ -302,31 +336,43 @@
     var candidate = { amount: amount, returnMonthId: returnMonthId, installments: installments };
     var candSched = A.getLoanInstallmentSchedule(candidate, ctx.rows);
     if ((rowMap[returnMonthId] && rowMap[returnMonthId].locked) || candSched.parts.some(function (pt) { return pt.locked; })) {
+      setLoanFormError('אחד החודשים בפריסת התשלומים נעול — בחר חודש התחלה אחר.');
       A.showToast('אחד החודשים בפריסת התשלומים נעול — בחר חודש התחלה אחר');
       return;
     }
 
-    A.pushUndo('main', direction === 'borrowed' ? 'הוספת הלוואה שנלקחה' : 'הוספת הלוואה');
-    ctx.loans.push({
-      id: 'loan-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-      direction: direction,
-      amount: amount,
-      note: noteEl.value.trim(),
-      giveMonthId: giveMonthId,
-      returnMonthId: returnMonthId,
-      installments: installments,
-      repaid: false
-    });
-    amtEl.value = '';
-    noteEl.value = '';
-    if (instEl) instEl.value = '1';
-    S.loansFormOpen = false;
-    A.onMainDataChanged();
-    if (A.renderMain) A.renderMain();
-    if (A.persistState) A.persistState();
-    var msg = direction === 'borrowed' ? 'הלוואה שנלקחה נוספה' : 'הלוואה נוספה';
-    if (installments > 1) msg += ' (' + installments + ' תשלומים)';
-    A.showToast(msg);
+    loanAdding = true;
+    if (addBtn) addBtn.disabled = true;
+    try {
+      setLoanFormError('');
+      A.pushUndo('main', direction === 'borrowed' ? 'הוספת הלוואה שנלקחה' : 'הוספת הלוואה');
+      ctx.loans.push({
+        id: 'loan-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        direction: direction,
+        amount: amount,
+        note: noteEl.value.trim(),
+        giveMonthId: giveMonthId,
+        returnMonthId: returnMonthId,
+        installments: installments,
+        repaid: false
+      });
+      amtEl.value = '';
+      noteEl.value = '';
+      if (instEl) instEl.value = '1';
+      if (A.clearFormDraft) A.clearFormDraft('loanAdd');
+      S.loansFormOpen = false;
+      A.onMainDataChanged();
+      if (A.renderMain) A.renderMain();
+      if (A.persistState) A.persistState();
+      var msg = direction === 'borrowed' ? 'הלוואה שנלקחה נוספה' : 'הלוואה נוספה';
+      if (installments > 1) msg += ' (' + installments + ' תשלומים)';
+      A.showToast(msg);
+    } finally {
+      setTimeout(function () {
+        loanAdding = false;
+        if (addBtn) addBtn.disabled = false;
+      }, 250);
+    }
   }
 
   function setupLoanScopeHandlers() {
@@ -392,6 +438,27 @@
           if (!c.rows[j].locked) { retEl.value = c.rows[j].id; break; }
         }
       }
+    });
+
+    var loanDraft = A.loadFormDraft ? A.loadFormDraft('loanAdd') : null;
+    if (loanDraft && typeof loanDraft === 'object') {
+      if (dirEl && (loanDraft.direction === 'lent' || loanDraft.direction === 'borrowed')) dirEl.value = loanDraft.direction;
+      if (amtEl && loanDraft.amount) amtEl.value = loanDraft.amount;
+      if (noteEl && loanDraft.note) noteEl.value = loanDraft.note;
+      var instRestore = document.getElementById('mainLoanNewInstallments');
+      if (instRestore && loanDraft.installments) instRestore.value = loanDraft.installments;
+    }
+
+    [dirEl, amtEl, noteEl, document.getElementById('mainLoanNewInstallments')].forEach(function (inp) {
+      if (!inp) return;
+      inp.addEventListener('input', function () {
+        setLoanFormError('');
+        saveLoanFormDraft();
+      });
+      inp.addEventListener('change', function () {
+        setLoanFormError('');
+        saveLoanFormDraft();
+      });
     });
 
     addBtn.addEventListener('click', function () { addLoanFromForm(); });

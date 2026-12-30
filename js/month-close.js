@@ -941,21 +941,47 @@
     }
 
     syncMonthCloseModeCards();
+    if (d && d.hasBankInput && !(catState && catState.isOverflow)) setMcFormError('');
     if (applyBtn) applyBtn.disabled = !!(catState && catState.isOverflow);
   }
 
+  var mcApplying = false;
+
+  function setMcFormError(msg) {
+    var box = document.getElementById('mcFormErrorBox');
+    if (!box) return;
+    if (!msg) {
+      box.textContent = '';
+      box.classList.add('hidden');
+    } else {
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+  }
+
   function applyMonthClose() {
+    if (mcApplying) return;
     var d = computeMonthCloseData();
     if (!d || !d.hasBankInput) {
+      setMcFormError('נא להזין את היתרה הנוכחית בעו״ש כדי לסגור את החודש.');
+      var bankInp = document.getElementById('mcBankBalanceInput');
+      if (bankInp) bankInp.focus();
       A.showToast('הזן יתרה נוכחית בעו״ש');
       return;
     }
 
     var catState = readCategoryInputsState();
     if (catState.isOverflow) {
+      setMcFormError('סך אחוזי הקטגוריות חורג מ-100% — תקן את האחוזים או לחץ "נרמל ל-100%".');
       A.showToast('סך אחוזי הקטגוריות חורג מ-100% — תקן או לחץ "נרמל ל-100%"');
       return;
     }
+
+    var applyBtn = document.getElementById('mcApplyBtn');
+    mcApplying = true;
+    if (applyBtn) applyBtn.disabled = true;
+    setMcFormError('');
+    try {
 
     var row = d.row;
     var modeOngoing = document.getElementById('mcModeOngoing');
@@ -1038,6 +1064,12 @@
       ? ('חודש ' + (row.month || '') + ' נסגר — הוצאות: ' + A.fmt(d.actualTotalExpenses) + invToast + catSuffix)
       : ('יתרת סוף ' + (row.month || '') + ' עודכנה ל-' + A.fmt(d.finalEndBalance) + invToast + catSuffix);
     A.showToast(toastMsg, 'בטל', A.performUndo);
+    } finally {
+      setTimeout(function () {
+        mcApplying = false;
+        if (applyBtn) applyBtn.disabled = false;
+      }, 300);
+    }
   }
 
   function setupMonthCloseHandlers() {
