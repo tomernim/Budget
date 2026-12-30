@@ -729,6 +729,11 @@
     if (S.activeTab === 'main') renderMain();
     else if (A.renderSimulator) A.renderSimulator();
     if (A.renderGeneralNotes) A.renderGeneralNotes();
+    if (A.renderRecurringAlertsBanner) A.renderRecurringAlertsBanner();
+    var recModal = document.getElementById('recurringModal');
+    if (recModal && !recModal.classList.contains('hidden') && A.renderRecurringModal) {
+      A.renderRecurringModal();
+    }
     A.updateHistoryButtons();
     if (A.updateHeaderConnectionSubtitle) A.updateHeaderConnectionSubtitle();
   }
@@ -1803,6 +1808,7 @@
     }
     if (A.setupGeneralNotesHandlers) A.setupGeneralNotesHandlers();
     if (A.setupSimulatorHandlers) A.setupSimulatorHandlers();
+    if (A.setupRecurringHandlers) A.setupRecurringHandlers();
 
     // Confirm modal actions
     document.getElementById('confirmCancelBtn').addEventListener('click', A.closeConfirmModal);
@@ -1833,6 +1839,11 @@
         var mcModalEl = document.getElementById('monthCloseModal');
         if (mcModalEl && !mcModalEl.classList.contains('hidden')) {
           if (A.closeMonthCloseModal) A.closeMonthCloseModal();
+          return;
+        }
+        var recModalEl = document.getElementById('recurringModal');
+        if (recModalEl && !recModalEl.classList.contains('hidden')) {
+          if (A.closeRecurringModal) A.closeRecurringModal();
           return;
         }
         var cloudModalEl = document.getElementById('cloudModal');
