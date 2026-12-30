@@ -14,7 +14,6 @@
     CHART_MODE_KEY: 'budget_v2_chart_mode',
     CLIENT_ID_KEY: 'budget_v2_client_id',
     RANGE_FILTER_MAIN_KEY: 'budget_v2_range_filter_main',
-    GEMINI_KEY_STORAGE: 'budget_v2_gemini_key',
     GEMINI_MODEL_STORAGE: 'budget_v2_gemini_model',
     AI_INSIGHTS_CACHE_KEY: 'budget_v2_ai_insights_cache',
     PALETTES: [
@@ -72,6 +71,9 @@
   function safeLocSet(k, v) { try { window.localStorage.setItem(k, v); return true; } catch (e) { return false; } }
   function safeLocDel(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
 
+  // One-time legacy cleanup: remove any previously stored BYOK Gemini API key
+  safeLocDel('budget_v2_gemini_key');
+
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   function isMobileViewport() {
@@ -92,6 +94,30 @@
   function fmtSignedPlain(n) {
     var val = Math.round(Number(n) || 0);
     return (val >= 0 ? '\u200E+' : '\u200E-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\u200E';
+  }
+
+  function formatIsraelDateYmd(date) {
+    var d = date instanceof Date ? date : new Date(date == null ? Date.now() : date);
+    if (isNaN(d.getTime())) d = new Date();
+    try {
+      var parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jerusalem',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(d);
+      var y = '', m = '', day = '';
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].type === 'year') y = parts[i].value;
+        else if (parts[i].type === 'month') m = parts[i].value;
+        else if (parts[i].type === 'day') day = parts[i].value;
+      }
+      if (y && m && day) return y + '-' + m + '-' + day;
+    } catch (e) {}
+    var yr = d.getFullYear();
+    var mo = String(d.getMonth() + 1).padStart(2, '0');
+    var dy = String(d.getDate()).padStart(2, '0');
+    return yr + '-' + mo + '-' + dy;
   }
 
   function roundPct1(n) {
@@ -204,6 +230,7 @@
     isCloudRequestInFlight: false,
     cloudInFlightCount: 0,
     isCloudHydrated: false,
+    hasPendingCloudWrites: false,
     lastLocalSentToken: '',
     localSentTokens: [],
     lastLocalSentRev: 0,
@@ -588,9 +615,10 @@
     if (typeof payload.generalNotes.collapsed !== 'boolean') payload.generalNotes.collapsed = false;
 
     if (!payload.aiSettings || typeof payload.aiSettings !== 'object') {
-      payload.aiSettings = { apiKey: '', model: 'gemini-helium' };
+      payload.aiSettings = { model: 'gemini-helium' };
     } else {
-      if (typeof payload.aiSettings.apiKey !== 'string') payload.aiSettings.apiKey = '';
+      // AI runs via Firebase AI Logic; strip any legacy apiKey field
+      if ('apiKey' in payload.aiSettings) delete payload.aiSettings.apiKey;
       if (typeof payload.aiSettings.model !== 'string' || !payload.aiSettings.model.trim()) {
         payload.aiSettings.model = 'gemini-helium';
       }
@@ -646,9 +674,8 @@
         freeText: typeof srcGn.freeText === 'string' ? srcGn.freeText.slice(0, 50000) : '',
         items: cleanGnItems
       },
-      // Never import apiKey from an untrusted backup JSON file
+      // Ignore any legacy apiKey from old backup JSON files
       aiSettings: {
-        apiKey: '',
         model: (raw.aiSettings && typeof raw.aiSettings.model === 'string' && raw.aiSettings.model.trim())
           ? raw.aiSettings.model.trim().slice(0, 100)
           : 'gemini-helium'
@@ -669,7 +696,7 @@
       updatedAt: now,
       mainData: mainCopy,
       generalNotes: createDefaultGeneralNotes(),
-      aiSettings: { apiKey: '', model: 'gemini-helium' },
+      aiSettings: { model: 'gemini-helium' },
       aiGoalHistory: [],
       aiInsightsCache: null
     };
@@ -2234,6 +2261,7 @@
   BudgetApp.fmt = fmt;
   BudgetApp.fmtSigned = fmtSigned;
   BudgetApp.fmtSignedPlain = fmtSignedPlain;
+  BudgetApp.formatIsraelDateYmd = formatIsraelDateYmd;
   BudgetApp.esc = esc;
   BudgetApp.safeHttpsUrl = safeHttpsUrl;
   BudgetApp.cssEscapeValue = cssEscapeValue;
