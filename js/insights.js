@@ -354,10 +354,6 @@
 
   function refreshGeminiInsights(lensOverride, customQuestionOverride) {
     if (aiInsightsState.loading) return;
-    if (!A.hasGeminiApiKey || !A.hasGeminiApiKey()) {
-      if (A.openGeminiSettingsModal) A.openGeminiSettingsModal();
-      return;
-    }
 
     if (lensOverride) aiInsightsState.activeLens = lensOverride;
     var customInp = document.getElementById('aiInsightsCustomInput');
@@ -444,7 +440,6 @@
 
   // ==================== RENDERING ====================
   function renderAiInsightsSection(currentDataHash) {
-    var hasKey = A.hasGeminiApiKey && A.hasGeminiApiKey();
     var cached = getCachedAiInsights();
     if (!aiInsightsState.lensSyncedFromCache && cached && cached.lensId && cached.lensId !== 'custom') {
       aiInsightsState.activeLens = cached.lensId;
@@ -454,9 +449,7 @@
     var isOldVersion = !!(cached && Number(cached.promptVersion || 1) < INSIGHTS_PROMPT_VERSION);
 
     var headerActionHtml = '';
-    if (!hasKey) {
-      headerActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-gemini="1">הגדר מפתח Gemini</button>';
-    } else if (aiInsightsState.loading) {
+    if (aiInsightsState.loading) {
       headerActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-cancel-gemini="1">ביטול</button>';
     } else {
       headerActionHtml = '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-run-gemini="1">' +
@@ -474,20 +467,19 @@
       metaChips.push('<span class="insight-pill is-warn">התקציב עודכן מאז הניתוח האחרון</span>');
     }
 
-    var lensBarHtml = hasKey
-      ? '<div class="ai-lens-controls">' +
-          '<div class="ai-lens-chips" role="group" aria-label="בחר זווית ניתוח עומק">' +
-            FOCUS_LENSES.map(function (l) {
-              var isAct = aiInsightsState.activeLens === l.id && !aiInsightsState.customFocus;
-              return '<button type="button" class="ai-lens-chip' + (isAct ? ' is-active' : '') + '" data-insight-lens="' + l.id + '"' + (aiInsightsState.loading ? ' disabled' : '') + '>' + A.esc(l.label) + '</button>';
-            }).join('') +
-          '</div>' +
-          '<div class="ai-lens-ask-row">' +
-            '<input id="aiInsightsCustomInput" type="text" class="input ai-lens-input" value="' + A.esc(aiInsightsState.customFocus || '') + '" placeholder="או שאל שאלה חופשית על המספרים שלך (למשל: איפה אני מדמם כסף בלי לשים לב?)" aria-label="שאלה חופשית לניתוח התקציב"' + (aiInsightsState.loading ? ' disabled' : '') + ' />' +
-            '<button type="button" class="btn btn-outlined ai-lens-ask-btn" data-insight-ask-custom="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>חקור</button>' +
-          '</div>' +
-        '</div>'
-      : '';
+    var lensBarHtml =
+      '<div class="ai-lens-controls">' +
+        '<div class="ai-lens-chips" role="group" aria-label="בחר זווית ניתוח עומק">' +
+          FOCUS_LENSES.map(function (l) {
+            var isAct = aiInsightsState.activeLens === l.id && !aiInsightsState.customFocus;
+            return '<button type="button" class="ai-lens-chip' + (isAct ? ' is-active' : '') + '" data-insight-lens="' + l.id + '"' + (aiInsightsState.loading ? ' disabled' : '') + '>' + A.esc(l.label) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="ai-lens-ask-row">' +
+          '<input id="aiInsightsCustomInput" type="text" class="input ai-lens-input" value="' + A.esc(aiInsightsState.customFocus || '') + '" placeholder="או שאל שאלה חופשית על המספרים שלך (למשל: איפה אני מדמם כסף בלי לשים לב?)" aria-label="שאלה חופשית לניתוח התקציב"' + (aiInsightsState.loading ? ' disabled' : '') + ' />' +
+          '<button type="button" class="btn btn-outlined ai-lens-ask-btn" data-insight-ask-custom="1"' + (aiInsightsState.loading ? ' disabled' : '') + '>חקור</button>' +
+        '</div>' +
+      '</div>';
 
     var geminiIcon = A.ICONS && A.ICONS.gemini ? '<span class="icon icon-sm">' + A.ICONS.gemini + '</span>' : '';
     var innerHtml = '';
@@ -507,17 +499,8 @@
           '<div><strong>שגיאה בקבלת תובנות:</strong> ' + A.esc(aiInsightsState.error) + '</div>' +
           '<div class="row" style="gap:8px;">' +
             '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-run-gemini="1">נסה שוב</button>' +
-            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-gemini="1">בדוק מפתח</button>' +
+            '<button type="button" class="btn btn-outlined insight-action-btn" data-insight-open-gemini="1">הגדרות AI</button>' +
           '</div>' +
-        '</div>';
-    } else if (!hasKey && !cached) {
-      innerHtml =
-        '<div class="ai-setup-callout">' +
-          '<div class="stack" style="gap:4px;">' +
-            '<strong class="row" style="gap:6px;">' + geminiIcon + '<span>ניתוח עומק עם Gemini</span></strong>' +
-            '<div class="muted" style="font-size:13px;">חבר מפתח Gemini חינמי כדי לגלות פערי תכנון, עלות מזומן רדום בריבית דריבית, דליפות דביט/ביט והצלבות בין הלוואות לקטגוריות.</div>' +
-          '</div>' +
-          '<button type="button" class="btn btn-outlined" data-insight-open-gemini="1">חבר מפתח Gemini</button>' +
         '</div>';
     } else if (!cached) {
       innerHtml =
