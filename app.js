@@ -1874,19 +1874,67 @@
     }
   }
 
+  function requestPersistentStorage() {
+    try {
+      if (navigator && navigator.storage && typeof navigator.storage.persist === 'function') {
+        navigator.storage.persist().catch(function () {});
+      }
+    } catch (e) {}
+  }
+
   function registerServiceWorker() {
-    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-      var hadController = !!navigator.serviceWorker.controller;
-      var updateNotified = false;
-      navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (!hadController || updateNotified) return;
-        updateNotified = true;
-        A.showToast('גרסה חדשה של האתר מוכנה', 'רענן', function () {
-          window.location.reload();
-        }, 9000);
-      });
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    if (!('serviceWorker' in navigator)) return;
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') return;
+
+    var refreshing = false;
+    var reloadOnControllerChange = false;
+    var promptedWorker = null;
+
+    function promptUpdate(waitingWorker) {
+      if (!waitingWorker || !navigator.serviceWorker.controller) return;
+      if (promptedWorker === waitingWorker) return;
+      promptedWorker = waitingWorker;
+      A.showToast('גרסה חדשה זמינה', 'רענן עכשיו', function () {
+        if (waitingWorker.state === 'activated') {
+          if (!refreshing) {
+            refreshing = true;
+            window.location.reload();
+          }
+          return;
+        }
+        reloadOnControllerChange = true;
+        try {
+          waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+        } catch (e) {
+          if (!refreshing) {
+            refreshing = true;
+            window.location.reload();
+          }
+        }
+      }, 20000);
     }
+
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!reloadOnControllerChange || refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+
+    navigator.serviceWorker.register('./sw.js').then(function (reg) {
+      if (!reg) return;
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        promptUpdate(reg.waiting);
+      }
+      reg.addEventListener('updatefound', function () {
+        var installing = reg.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', function () {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            promptUpdate(reg.waiting || installing);
+          }
+        });
+      });
+    }).catch(function () {});
   }
 
   A.renderMain = renderMain;
@@ -1902,6 +1950,7 @@
   if (A.applyPalette) A.applyPalette(A.getEffectivePalette(), false, false);
   A.applyTheme(A.safeLocGet(C.THEME_KEY));
   setupEventListeners();
+  requestPersistentStorage();
   registerServiceWorker();
 
   if (A.bootstrapStartup) {
