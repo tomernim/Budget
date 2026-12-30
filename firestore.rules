@@ -1,12 +1,12 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model (Stage 2: Per-Record + Schema v2, Backward-Compatible with Legacy Blob)
+// Assumed Data Model (Stage 3: Integer Agorot v3 + Recurring B1, Backward-Compatible with v2 & Legacy)
 // ===============================================================
 //
-// Legacy blob & v2 Meta doc path: /users/{userId}/budget/main
-//   - v2 Meta doc (schemaVersion == 2):
-//       - schemaVersion: int == 2 (required)
+// Legacy blob & v2/v3 Meta doc path: /users/{userId}/budget/main
+//   - Meta doc (schemaVersion == 2 or 3):
+//       - schemaVersion: int (2 for old clients, 3 for integer-agorot clients)
 //       - version: int 0..100 (optional)
 //       - rev: int >= 1 (required)
 //       - updatedAt: string <= 64 (required)
@@ -14,19 +14,21 @@ rules_version = '2';
 //       - migratedAt: string <= 64 or null (optional)
 //       - legacyBackupAt: string <= 64 or null (optional)
 //       - mainMeta: map (required) - v2StartBalance, ongoingPresets, collapsed flags,
-//           v2SafetyCushion, v2NovRoundingAdj, lastModifiedAt
+//           v2SafetyCushion, v2NovRoundingAdj, lastModifiedAt (int agorot in v3, number in v2)
 //       - generalNotes: map (optional) - freeText, collapsed (items moved to /notes)
 //       - aiSettings: map (optional) - model (apiKey absent or '')
 //       - aiGoalHistory: list <= 50 (optional)
 //       - aiInsightsCache: map or null (optional)
 //       - aiUsage: map or null (optional)
-//   - Legacy blob doc (no schemaVersion == 2): still accepted during migration / old clients.
+//   - Legacy blob doc: still accepted during migration / old clients.
 //
-// Per-record collections (shared envelope: id, schemaVersion==2, rev int>=1, updatedAt,
+// Per-record collections (shared envelope: id, schemaVersion 2|3, rev int>=1, updatedAt,
 //   deviceId, deletedAt null|string, sortIndex int>=0, optional conflictOf, conflictAt):
 //   - /users/{userId}/months/{docId}
 //   - /users/{userId}/loans/{docId}
 //   - /users/{userId}/notes/{docId}
+//   - /users/{userId}/recurring/{docId}          (amountAgorot int >= 0)
+//   - /users/{userId}/recurringInstances/{docId} (amountAgorot null | int >= 0)
 //
 // Pre-migration backups (immutable):
 //   - /users/{userId}/backups/{backupId}
@@ -37,13 +39,17 @@ rules_version = '2';
 // ===============================================================
 //
 //   - /users/{userId}/budget/main:
-//       get: verified owner; list: false; create/update: owner + v2 meta OR legacy blob; delete: false
+//       get: verified owner; list: false; create/update: owner + v2/v3 meta OR legacy blob; delete: false
 //   - /users/{userId}/months/{docId}:
 //       get/list/delete: verified owner; create/update: owner + isValidMonthRecord
 //   - /users/{userId}/loans/{docId}:
 //       get/list/delete: verified owner; create/update: owner + isValidLoanRecord
 //   - /users/{userId}/notes/{docId}:
 //       get/list/delete: verified owner; create/update: owner + isValidNoteRecord
+//   - /users/{userId}/recurring/{docId}:
+//       get/list/delete: verified owner; create/update: owner + isValidRecurringRecord
+//   - /users/{userId}/recurringInstances/{docId}:
+//       get/list/delete: verified owner; create/update: owner + isValidRecurringInstanceRecord
 //   - /users/{userId}/backups/{backupId}:
 //       get/list: verified owner; create: owner + isValidBackupDoc; update/delete: false
 //   - All other paths: denied by default
@@ -76,11 +82,19 @@ service cloud.firestore {
       return val is list && val.size() <= maxSize;
     }
 
+    function isValidMoney(val, schemaVer) {
+      return schemaVer == 3 ? (val is int) : (val is number);
+    }
+
+    function isValidNonNegMoney(val, schemaVer) {
+      return isValidMoney(val, schemaVer) && val >= 0;
+    }
+
     function isValidRecordEnvelope(data, docId) {
       return data is map
         && data.keys().hasAll(['id', 'schemaVersion', 'rev', 'updatedAt', 'deviceId', 'deletedAt', 'sortIndex'])
         && data.id is string && data.id == docId && data.id.size() <= 120
-        && data.schemaVersion is int && data.schemaVersion == 2
+        && data.schemaVersion is int && (data.schemaVersion == 2 || data.schemaVersion == 3)
         && data.rev is int && data.rev >= 1 && data.rev <= 10000000
         && isValidString(data.updatedAt, 64)
         && isValidString(data.deviceId, 128)
@@ -146,8 +160,8 @@ service cloud.firestore {
           && (!('months' in u) || (u.months is map && u.months.size() <= 48)));
     }
 
-    // ==================== V2 META DOC & PER-RECORD VALIDATORS ====================
-    function isValidMainMetaV2(m) {
+    // ==================== V2/V3 META DOC & PER-RECORD VALIDATORS ====================
+    function isValidMainMeta(m, schemaVer) {
       return m is map
         && m.keys().hasOnly([
           'v2StartBalance',
@@ -158,16 +172,16 @@ service cloud.firestore {
           'v2NovRoundingAdj',
           'lastModifiedAt'
         ])
-        && (!('v2StartBalance' in m) || m.v2StartBalance is number)
-        && (!('v2SafetyCushion' in m) || (m.v2SafetyCushion is number && m.v2SafetyCushion >= 0))
-        && (!('v2NovRoundingAdj' in m) || m.v2NovRoundingAdj == null || m.v2NovRoundingAdj is number)
+        && (!('v2StartBalance' in m) || isValidMoney(m.v2StartBalance, schemaVer))
+        && (!('v2SafetyCushion' in m) || isValidNonNegMoney(m.v2SafetyCushion, schemaVer))
+        && (!('v2NovRoundingAdj' in m) || m.v2NovRoundingAdj == null || isValidMoney(m.v2NovRoundingAdj, schemaVer))
         && (!('v2LoansCollapsed' in m) || m.v2LoansCollapsed is bool)
         && (!('v2InsightsCollapsed' in m) || m.v2InsightsCollapsed is bool)
         && (!('lastModifiedAt' in m) || isValidString(m.lastModifiedAt, 64))
         && (!('ongoingPresets' in m) || isValidList(m.ongoingPresets, 20));
     }
 
-    function isValidMetaDocV2(data) {
+    function isValidMetaDoc(data) {
       return data is map
         && data.keys().hasAll(['schemaVersion', 'rev', 'updatedAt', 'deviceId', 'mainMeta'])
         && data.keys().hasOnly([
@@ -185,14 +199,14 @@ service cloud.firestore {
           'aiInsightsCache',
           'aiUsage'
         ])
-        && data.schemaVersion is int && data.schemaVersion == 2
+        && data.schemaVersion is int && (data.schemaVersion == 2 || data.schemaVersion == 3)
         && data.rev is int && data.rev >= 1 && data.rev <= 10000000
         && isValidString(data.updatedAt, 64)
         && isValidString(data.deviceId, 128)
         && (!('version' in data) || (data.version is number && data.version >= 0 && data.version <= 100))
         && (!('migratedAt' in data) || data.migratedAt == null || isValidString(data.migratedAt, 64))
         && (!('legacyBackupAt' in data) || data.legacyBackupAt == null || isValidString(data.legacyBackupAt, 64))
-        && isValidMainMetaV2(data.mainMeta)
+        && isValidMainMeta(data.mainMeta, data.schemaVersion)
         && (!('generalNotes' in data) || isValidGeneralNotes(data.generalNotes))
         && (!('aiSettings' in data) || isValidAiSettings(data.aiSettings))
         && (!('aiGoalHistory' in data) || isValidList(data.aiGoalHistory, 50))
@@ -211,20 +225,20 @@ service cloud.firestore {
           'manualEndBalance', 'locked', 'bankCloseMeta'
         ])
         && isValidString(data.month, 120)
-        && data.income is number
-        && data.invest is number
+        && isValidMoney(data.income, data.schemaVersion)
+        && isValidMoney(data.invest, data.schemaVersion)
         && data.investPct is number && data.investPct >= 0 && data.investPct <= 100
-        && data.special is number
-        && data.ongoing is number
-        && (!('loanReturn' in data) || data.loanReturn is number)
-        && (!('loanGiven' in data) || data.loanGiven is number)
+        && isValidMoney(data.special, data.schemaVersion)
+        && isValidMoney(data.ongoing, data.schemaVersion)
+        && (!('loanReturn' in data) || isValidMoney(data.loanReturn, data.schemaVersion))
+        && (!('loanGiven' in data) || isValidMoney(data.loanGiven, data.schemaVersion))
         && (!('incomeComment' in data) || isValidString(data.incomeComment, 10000))
         && (!('ongoingComment' in data) || isValidString(data.ongoingComment, 10000))
         && (!('specialComment' in data) || isValidString(data.specialComment, 10000))
         && (!('incomeItems' in data) || isValidList(data.incomeItems, 200))
         && (!('ongoingItems' in data) || isValidList(data.ongoingItems, 200))
         && (!('specialItems' in data) || isValidList(data.specialItems, 200))
-        && (!('manualEndBalance' in data) || data.manualEndBalance is number)
+        && (!('manualEndBalance' in data) || isValidMoney(data.manualEndBalance, data.schemaVersion))
         && (!('locked' in data) || data.locked is bool)
         && (!('bankCloseMeta' in data) || data.bankCloseMeta == null || data.bankCloseMeta is map);
     }
@@ -236,7 +250,7 @@ service cloud.firestore {
           'direction', 'amount', 'note', 'giveMonthId', 'returnMonthId', 'installments', 'repaid'
         ])
         && data.direction is string && data.direction in ['lent', 'borrowed']
-        && data.amount is number && data.amount >= 0
+        && isValidNonNegMoney(data.amount, data.schemaVersion)
         && (!('note' in data) || isValidString(data.note, 1000))
         && (!('giveMonthId' in data) || isValidString(data.giveMonthId, 128))
         && (!('returnMonthId' in data) || isValidString(data.returnMonthId, 128))
@@ -252,20 +266,60 @@ service cloud.firestore {
         ])
         && data.kind is string && data.kind in ['note', 'income', 'expense']
         && isValidString(data.text, 5000)
-        && ((data.amount is string && data.amount == '') || (data.amount is number && data.amount >= 0));
+        && ((data.amount is string && data.amount == '') || isValidNonNegMoney(data.amount, data.schemaVersion));
+    }
+
+    function isValidRecurringRecord(data, docId) {
+      return isValidRecordEnvelope(data, docId)
+        && data.keys().hasOnly([
+          'id', 'schemaVersion', 'rev', 'updatedAt', 'deviceId', 'deletedAt', 'sortIndex', 'conflictOf', 'conflictAt',
+          'name', 'kind', 'amountAgorot', 'category', 'frequency',
+          'dayOfMonth', 'monthOfYear', 'intervalWeeks', 'startDate', 'endDate', 'active', 'note'
+        ])
+        && isValidString(data.name, 200)
+        && data.kind is string && data.kind in ['income', 'expense']
+        && data.amountAgorot is int && data.amountAgorot >= 0
+        && (!('category' in data) || isValidString(data.category, 120))
+        && data.frequency is string && data.frequency in ['monthly', 'yearly', 'weekly']
+        && (!('dayOfMonth' in data) || (data.dayOfMonth is int && data.dayOfMonth >= 1 && data.dayOfMonth <= 31))
+        && (!('monthOfYear' in data) || (data.monthOfYear is int && data.monthOfYear >= 1 && data.monthOfYear <= 12))
+        && (!('intervalWeeks' in data) || (data.intervalWeeks is int && data.intervalWeeks >= 1 && data.intervalWeeks <= 52))
+        && isValidString(data.startDate, 16)
+        && (!('endDate' in data) || data.endDate == null || isValidString(data.endDate, 16))
+        && data.active is bool
+        && (!('note' in data) || isValidString(data.note, 1000));
+    }
+
+    function isValidRecurringInstanceRecord(data, docId) {
+      return isValidRecordEnvelope(data, docId)
+        && data.keys().hasOnly([
+          'id', 'schemaVersion', 'rev', 'updatedAt', 'deviceId', 'deletedAt', 'sortIndex', 'conflictOf', 'conflictAt',
+          'templateId', 'occurrenceDate', 'status', 'amountAgorot', 'note', 'paidAt'
+        ])
+        && isValidString(data.templateId, 120)
+        && isValidString(data.occurrenceDate, 16)
+        && data.status is string && data.status in ['pending', 'paid', 'skipped']
+        && (!('amountAgorot' in data) || data.amountAgorot == null || (data.amountAgorot is int && data.amountAgorot >= 0))
+        && (!('note' in data) || isValidString(data.note, 1000))
+        && (!('paidAt' in data) || data.paidAt == null || isValidString(data.paidAt, 64));
     }
 
     function isValidBackupDoc(data) {
       return data is map
         && data.keys().hasAll(['createdAt', 'reason', 'schemaVersion', 'payloadJson'])
-        && data.keys().hasOnly(['createdAt', 'reason', 'schemaVersion', 'payloadJson', 'monthsCount', 'loansCount', 'notesCount'])
+        && data.keys().hasOnly([
+          'createdAt', 'reason', 'schemaVersion', 'payloadJson',
+          'monthsCount', 'loansCount', 'notesCount', 'recurringCount', 'recurringInstancesCount'
+        ])
         && isValidString(data.createdAt, 64)
         && isValidString(data.reason, 64)
         && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
         && isValidString(data.payloadJson, 950000)
         && (!('monthsCount' in data) || (data.monthsCount is int && data.monthsCount >= 0))
         && (!('loansCount' in data) || (data.loansCount is int && data.loansCount >= 0))
-        && (!('notesCount' in data) || (data.notesCount is int && data.notesCount >= 0));
+        && (!('notesCount' in data) || (data.notesCount is int && data.notesCount >= 0))
+        && (!('recurringCount' in data) || (data.recurringCount is int && data.recurringCount >= 0))
+        && (!('recurringInstancesCount' in data) || (data.recurringInstancesCount is int && data.recurringInstancesCount >= 0));
     }
 
     // ==================== LEGACY BLOB VALIDATORS (OLD CLIENTS / PRE-MIGRATION) ====================
@@ -373,7 +427,7 @@ service cloud.firestore {
       allow get: if isOwner(userId);
       allow list: if false;
       allow create, update: if isOwner(userId) && (
-        isValidMetaDocV2(request.resource.data) ||
+        isValidMetaDoc(request.resource.data) ||
         isValidBudgetDoc(request.resource.data)
       );
       allow delete: if false;
@@ -394,6 +448,18 @@ service cloud.firestore {
     match /users/{userId}/notes/{docId} {
       allow get, list: if isOwner(userId);
       allow create, update: if isOwner(userId) && isValidNoteRecord(request.resource.data, docId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/recurring/{docId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidRecurringRecord(request.resource.data, docId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/recurringInstances/{docId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidRecurringInstanceRecord(request.resource.data, docId);
       allow delete: if isOwner(userId);
     }
 
