@@ -3995,6 +3995,126 @@ section:not(.hidden) {
   color: var(--md-on-error-container);
 }
 
+/* AI Usage / Self-Tracked Quota Card in Gemini Settings */
+.ai-usage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--md-surface-card);
+}
+
+.ai-usage-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-usage-title {
+  font-family: var(--md-font-display);
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--md-on-surface);
+}
+
+.ai-usage-reset-hint {
+  font-size: 0.72rem;
+}
+
+.ai-usage-subhead {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--md-on-surface-variant);
+  padding-top: 2px;
+}
+
+.ai-usage-table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: 0.78rem;
+}
+
+.ai-usage-table thead th {
+  position: static;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 6px 5px;
+  text-align: right;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent);
+  white-space: nowrap;
+}
+
+.ai-usage-table tbody th,
+.ai-usage-table tbody td {
+  padding: 6px;
+  text-align: right;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 22%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-usage-table tbody tr:last-child th,
+.ai-usage-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.ai-usage-table tbody tr:hover {
+  background: transparent;
+}
+
+.ai-usage-table tbody th {
+  font-weight: 700;
+  color: var(--md-on-surface);
+  white-space: nowrap;
+}
+
+.ai-usage-model-name {
+  max-width: 155px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-usage-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ai-usage-note {
+  font-size: 0.73rem;
+  line-height: 1.45;
+  padding-top: 2px;
+}
+
+.ai-usage-link {
+  color: var(--md-primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .ai-usage-card {
+    padding: 10px 12px;
+  }
+  .ai-usage-table {
+    font-size: 0.74rem;
+  }
+  .ai-usage-table thead th,
+  .ai-usage-table tbody th,
+  .ai-usage-table tbody td {
+    padding: 5px 4px;
+  }
+  .ai-usage-model-name {
+    max-width: 112px;
+  }
+}
+
 /* Month Close — End-of-Month Investment Percentage Slider */
 .mc-invest-card {
   background: var(--md-surface-low);
