@@ -8,16 +8,26 @@
   var DEFAULT_MODEL = 'gemini-helium';
   var FALLBACK_MODEL = 'gemini-3.5-flash-lite';
   var AVAILABLE_MODELS = [
-    { id: 'gemini-helium', label: 'Gemini Helium (מומלץ)' },
-    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (מהיר)' },
-    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (מאוזן)' }
+    { id: 'gemini-helium', label: 'Gemini Helium (מומלץ)', shortLabel: 'Gemini Helium' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (מהיר)', shortLabel: 'Gemini 3.5 Flash-Lite' },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (מאוזן)', shortLabel: 'Gemini 3.8 Flash' }
   ];
+
+  var AI_LOGIC_CONSOLE_URL = 'https://console.firebase.google.com/project/tomernimbudget/ailogic';
 
   function getGeminiModelLabel(id) {
     for (var i = 0; i < AVAILABLE_MODELS.length; i++) {
       if (AVAILABLE_MODELS[i].id === id) return AVAILABLE_MODELS[i].label;
     }
     return 'Gemini';
+  }
+
+  function getGeminiModelShortLabel(id) {
+    for (var i = 0; i < AVAILABLE_MODELS.length; i++) {
+      if (AVAILABLE_MODELS[i].id === id) return AVAILABLE_MODELS[i].shortLabel || AVAILABLE_MODELS[i].label;
+    }
+    var raw = String(id || '').trim();
+    return raw || 'Gemini';
   }
 
   // Defensive one-time cleanup of any legacy device-local Gemini key
@@ -54,6 +64,154 @@
     if (A.renderAll) A.renderAll();
   }
 
+  function getUsageScopeUid() {
+    if (S.currentUser && S.currentUser.uid) return S.currentUser.uid;
+    if (S.isBootSyncPending && A.safeLocGet) {
+      try {
+        var rawPreview = A.safeLocGet(C.CLOUD_PREVIEW_CACHE_KEY);
+        if (rawPreview) {
+          var parsed = JSON.parse(rawPreview);
+          if (parsed && typeof parsed.uid === 'string' && parsed.uid.trim()) {
+            return parsed.uid.trim();
+          }
+        }
+      } catch (e) {}
+    }
+    return '';
+  }
+
+  function resolveUsageDeviceId() {
+    if (A.getClientId && typeof A.getClientId === 'function') {
+      var cid = A.getClientId();
+      if (cid) return cid;
+    }
+    var stored = A.safeLocGet ? A.safeLocGet(C.CLIENT_ID_KEY) : '';
+    if (stored) return stored;
+    var gen = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    if (A.safeLocSet) A.safeLocSet(C.CLIENT_ID_KEY, gen);
+    return gen;
+  }
+
+  function recordAiUsage(modelId, usageMetadata, opts) {
+    if (!A.incrementAiUsageData) return null;
+    A.ensurePayloadIntegrity(S.appPayload);
+    var scopeUid = getUsageScopeUid();
+    var localBackup = A.loadLocalAiUsageBackup ? A.loadLocalAiUsageBackup(scopeUid) : null;
+    var baseUsage = localBackup
+      ? A.mergeAiUsage(S.appPayload.aiUsage, localBackup, opts && opts.now)
+      : S.appPayload.aiUsage;
+
+    var cleanModel = String(modelId || '').trim() || getGeminiModel() || DEFAULT_MODEL;
+    var nextUsage = A.incrementAiUsageData(baseUsage, {
+      model: cleanModel,
+      deviceId: resolveUsageDeviceId(),
+      usageMetadata: usageMetadata,
+      now: opts && opts.now
+    });
+
+    S.appPayload.aiUsage = nextUsage;
+    if (A.saveLocalAiUsageBackup) {
+      A.saveLocalAiUsageBackup(scopeUid, nextUsage);
+    }
+    renderGeminiUsageInModal();
+    if (A.persistState && !(opts && opts.skipPersist)) {
+      A.persistState();
+    }
+    return nextUsage;
+  }
+
+  function formatTokensTooltip(stats) {
+    if (!stats) return '';
+    var fmtNum = A.fmtInt || function (n) { return Math.round(Number(n) || 0).toLocaleString('he-IL'); };
+    return 'קלט: ' + fmtNum(stats.i) + ', פלט: ' + fmtNum(stats.o);
+  }
+
+  function renderGeminiUsageInModal() {
+    var box = document.getElementById('geminiUsageBox');
+    if (!box || !A.summarizeAiUsage) return;
+
+    A.ensurePayloadIntegrity(S.appPayload);
+    var scopeUid = getUsageScopeUid();
+    var localBackup = A.loadLocalAiUsageBackup ? A.loadLocalAiUsageBackup(scopeUid) : null;
+    var effectiveUsage = localBackup
+      ? A.mergeAiUsage(S.appPayload.aiUsage, localBackup)
+      : S.appPayload.aiUsage;
+
+    var sum = A.summarizeAiUsage(effectiveUsage);
+    var fmtNum = A.fmtInt || function (n) { return Math.round(Number(n) || 0).toLocaleString('he-IL'); };
+
+    var modelRows = sum.models.length
+      ? sum.models
+      : [{
+          modelId: getGeminiModel() || DEFAULT_MODEL,
+          today: { r: 0, i: 0, o: 0, t: 0 },
+          month: { r: 0, i: 0, o: 0, t: 0 }
+        }];
+
+    var modelsTbodyHtml = modelRows.map(function (entry) {
+      var label = getGeminiModelShortLabel(entry.modelId);
+      var todayTip = formatTokensTooltip(entry.today);
+      var monthTip = formatTokensTooltip(entry.month);
+      return '<tr data-ai-usage-model="' + A.esc(entry.modelId) + '">' +
+        '<th scope="row" class="ai-usage-model-name"><bdi dir="ltr">' + A.esc(label) + '</bdi></th>' +
+        '<td class="num ai-usage-num" data-ai-model-today-req="' + A.esc(entry.modelId) + '">' + fmtNum(entry.today.r) + '</td>' +
+        '<td class="num ai-usage-num" title="' + A.esc(todayTip) + '">' + fmtNum(entry.today.t) + '</td>' +
+        '<td class="num ai-usage-num" data-ai-model-month-req="' + A.esc(entry.modelId) + '">' + fmtNum(entry.month.r) + '</td>' +
+        '<td class="num ai-usage-num" title="' + A.esc(monthTip) + '">' + fmtNum(entry.month.t) + '</td>' +
+      '</tr>';
+    }).join('');
+
+    box.innerHTML =
+      '<div class="ai-usage-header">' +
+        '<span class="ai-usage-title">שימוש ב-AI</span>' +
+        '<span class="muted num ai-usage-reset-hint" title="תאריך נוכחי בשעון החוף המערבי (America/Los_Angeles): ' + A.esc(sum.todayKey) + '">מתאפס בחצות Pacific</span>' +
+      '</div>' +
+      '<table class="ai-usage-table" aria-label="סיכום שימוש ב-AI היום והחודש">' +
+        '<thead>' +
+          '<tr>' +
+            '<th scope="col">תקופה</th>' +
+            '<th scope="col" class="ai-usage-num">בקשות</th>' +
+            '<th scope="col" class="ai-usage-num">טוקני קלט</th>' +
+            '<th scope="col" class="ai-usage-num">טוקני פלט</th>' +
+            '<th scope="col" class="ai-usage-num">סה״כ טוקנים</th>' +
+          '</tr>' +
+        '</thead>' +
+        '<tbody>' +
+          '<tr>' +
+            '<th scope="row">היום</th>' +
+            '<td class="num ai-usage-num" data-ai-usage="today-requests">' + fmtNum(sum.today.r) + '</td>' +
+            '<td class="num ai-usage-num" data-ai-usage="today-input">' + fmtNum(sum.today.i) + '</td>' +
+            '<td class="num ai-usage-num" data-ai-usage="today-output">' + fmtNum(sum.today.o) + '</td>' +
+            '<td class="num ai-usage-num" data-ai-usage="today-total">' + fmtNum(sum.today.t) + '</td>' +
+          '</tr>' +
+          '<tr>' +
+            '<th scope="row">החודש</th>' +
+            '<td class="num ai-usage-num" data-ai-usage="month-requests">' + fmtNum(sum.month.r) + '</td>' +
+            '<td class="num ai-usage-num" data-ai-usage="month-input">' + fmtNum(sum.month.i) + '</td>' +
+            '<td class="num ai-usage-num" data-ai-usage="month-output">' + fmtNum(sum.month.o) + '</td>' +
+            '<td class="num ai-usage-num" data-ai-usage="month-total">' + fmtNum(sum.month.t) + '</td>' +
+          '</tr>' +
+        '</tbody>' +
+      '</table>' +
+      '<div class="ai-usage-subhead">לפי מודל</div>' +
+      '<table class="ai-usage-table ai-usage-models-table" aria-label="פילוח שימוש לפי מודל">' +
+        '<thead>' +
+          '<tr>' +
+            '<th scope="col">מודל</th>' +
+            '<th scope="col" class="ai-usage-num">בקשות היום</th>' +
+            '<th scope="col" class="ai-usage-num">טוקנים היום</th>' +
+            '<th scope="col" class="ai-usage-num">בקשות החודש</th>' +
+            '<th scope="col" class="ai-usage-num">טוקנים החודש</th>' +
+          '</tr>' +
+        '</thead>' +
+        '<tbody>' + modelsTbodyHtml + '</tbody>' +
+      '</table>' +
+      '<div class="ai-usage-note muted">' +
+        'ספירה עצמית של האתר בלבד — אינה המכסה הרשמית של Google. ' +
+        '<a href="' + A.esc(AI_LOGIC_CONSOLE_URL) + '" target="_blank" rel="noopener noreferrer" class="ai-usage-link">צפייה במכסה הרשמית בקונסולת Firebase AI Logic</a>' +
+      '</div>';
+  }
+
   function renderGeminiSettingsInModal() {
     var modelSel = document.getElementById('geminiModelSelect');
     var statusEl = document.getElementById('geminiStatusBadge');
@@ -69,6 +227,7 @@
       statusEl.textContent = 'Firebase AI Logic';
       statusEl.className = 'muted';
     }
+    renderGeminiUsageInModal();
   }
 
   function openGeminiSettingsModal() {
@@ -822,9 +981,12 @@
   A.GEMINI_MODELS = AVAILABLE_MODELS;
   A.DEFAULT_GEMINI_MODEL = DEFAULT_MODEL;
   A.getGeminiModelLabel = getGeminiModelLabel;
+  A.getGeminiModelShortLabel = getGeminiModelShortLabel;
   A.getGeminiModel = getGeminiModel;
   A.syncGeminiLocalFromPayload = syncGeminiLocalFromPayload;
   A.saveGeminiModel = saveGeminiModel;
+  A.recordAiUsage = recordAiUsage;
+  A.renderGeminiUsageInModal = renderGeminiUsageInModal;
   A.renderGeminiSettingsInModal = renderGeminiSettingsInModal;
   A.openGeminiSettingsModal = openGeminiSettingsModal;
   A.buildBudgetAiContext = buildBudgetAiContext;
