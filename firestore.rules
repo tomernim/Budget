@@ -28,8 +28,8 @@ rules_version = '2';
 //       - items: list <= 500 (optional) - unscheduled note/income/expense items
 //       - collapsed: bool (optional) - general notes UI state
 //   - aiSettings: map (optional)
-//       - apiKey: string <= 256 (optional) - owner's Gemini API key
-//       - model: string <= 100 (optional) - selected Gemini model ID
+//       - model: string <= 100 (optional) - selected Gemini model ID (AI runs via Firebase AI Logic, no API key)
+//       - apiKey: '' or absent (optional legacy) - retained only for un-refreshed clients; non-empty values are rejected
 //   - aiGoalHistory: list <= 50 (optional) - recent AI simulator goal prompts
 //   - aiInsightsCache: map or null (optional) - cached Gemini deep insights (v1 & v2)
 //       - promptVersion: number >= 0 (optional, v2+)
@@ -133,7 +133,7 @@ service cloud.firestore {
     function isValidAiSettings(ai) {
       return ai is map
         && ai.keys().hasOnly(['apiKey', 'model'])
-        && (!('apiKey' in ai) || isValidString(ai.apiKey, 256))
+        && (!('apiKey' in ai) || (ai.apiKey is string && ai.apiKey == ''))
         && (!('model' in ai) || isValidString(ai.model, 100));
     }
 
