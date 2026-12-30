@@ -43,6 +43,11 @@ rules_version = '2';
 //       - modelUsed: string <= 100 (optional)
 //       - dataHash: string <= 64 (optional)
 //       - updatedAt: string <= 64 (optional)
+//   - aiUsage: map or null (optional) - self-tracked Gemini AI usage counters (America/Los_Angeles)
+//       - v: number 1..10 (optional)
+//       - updatedAt: string <= 64 (optional)
+//       - days: map <= 120 entries (optional) - YYYY-MM-DD -> modelId -> deviceId -> { r, i, o, t }
+//       - months: map <= 48 entries (optional) - YYYY-MM -> modelId -> deviceId -> { r, i, o, t }
 //   - syncClientId: string <= 128 (optional) - device sync identifier
 //   - syncRev: number >= 0 (optional) - monotonic per-client revision counter
 //   - syncToken: string <= 128 (optional) - echo-suppression token
@@ -167,6 +172,16 @@ service cloud.firestore {
           && (!('updatedAt' in cache) || isValidString(cache.updatedAt, 64)));
     }
 
+    function isValidAiUsage(u) {
+      return u == null
+        || (u is map
+          && u.keys().hasOnly(['v', 'updatedAt', 'days', 'months'])
+          && (!('v' in u) || (u.v is number && u.v >= 1 && u.v <= 10))
+          && (!('updatedAt' in u) || isValidString(u.updatedAt, 64))
+          && (!('days' in u) || (u.days is map && u.days.size() <= 120))
+          && (!('months' in u) || (u.months is map && u.months.size() <= 48)));
+    }
+
     function isValidLegacySimulatorData(sim) {
       return sim == null
         || (sim is map
@@ -211,6 +226,7 @@ service cloud.firestore {
           'aiSettings',
           'aiGoalHistory',
           'aiInsightsCache',
+          'aiUsage',
           'syncClientId',
           'syncRev',
           'syncToken',
@@ -225,6 +241,7 @@ service cloud.firestore {
         && (!('aiSettings' in data) || isValidAiSettings(data.aiSettings))
         && (!('aiGoalHistory' in data) || isValidList(data.aiGoalHistory, 50))
         && (!('aiInsightsCache' in data) || isValidAiInsightsCache(data.aiInsightsCache))
+        && (!('aiUsage' in data) || isValidAiUsage(data.aiUsage))
         && (!('syncClientId' in data) || isValidString(data.syncClientId, 128))
         && (!('syncRev' in data) || (data.syncRev is number && data.syncRev >= 0))
         && (!('syncToken' in data) || isValidString(data.syncToken, 128))
