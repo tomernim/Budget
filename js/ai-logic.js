@@ -86,13 +86,128 @@
     if (err.customErrorData && typeof err.customErrorData.status === 'number' && err.customErrorData.status > 0) {
       return err.customErrorData.status;
     }
+    if (err.customData && typeof err.customData.httpStatus === 'number' && err.customData.httpStatus > 0) {
+      return err.customData.httpStatus;
+    }
     var msg = String(err.message || '');
-    var m = msg.match(/\[(\d{3})\b/);
+    var m = msg.match(/\[(\d{3})\b/) || msg.match(/\bHTTP status:\s*(\d{3})\b/i);
     if (m && m[1]) {
       var parsed = Number(m[1]);
       if (parsed >= 100 && parsed <= 599) return parsed;
     }
     return 0;
+  }
+
+  function sanitizeErrorText(text) {
+    if (!text) return '';
+    var out = String(text);
+
+    var cfg = getConfig();
+    if (cfg && typeof cfg.apiKey === 'string' && cfg.apiKey.length >= 8) {
+      out = out.split(cfg.apiKey).join('[REDACTED]');
+    }
+    var siteKey = getAppCheckSiteKey();
+    if (siteKey && siteKey.length >= 8) {
+      out = out.split(siteKey).join('[REDACTED]');
+    }
+
+    out = out.replace(/Bearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [REDACTED]');
+    out = out.replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]*)?/g, '[REDACTED]');
+    out = out.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]');
+    out = out.replace(/\b6L[0-9A-Za-z_-]{30,}\b/g, '[REDACTED]');
+    out = out.replace(/\bya29\.[0-9A-Za-z_.-]+/g, '[REDACTED]');
+
+    out = out.replace(/([?&])(api[_-]?key|key|access[_-]?token|id[_-]?token|app[_-]?check[_-]?token|refresh[_-]?token|token|secret|sig|signature)=([^&#\s"')\]]+)/gi, '$1$2=[REDACTED]');
+    out = out.replace(/\b(api[_-]?key|access[_-]?token|id[_-]?token|app[_-]?check[_-]?token|appchecktoken|refresh[_-]?token|x-firebase-appcheck|authorization|secret)(\s*["']?\s*[:=]\s*["']?)([^"'\s,;}\]]+)/gi, '$1$2[REDACTED]');
+    out = out.replace(/\b(key|token)(\s*["']?\s*[:=]\s*["']?)(?!(?:invalid|missing|expired|required|blocked|null|none|empty)\b)([A-Za-z0-9._~+\/-]{8,})/gi, '$1$2[REDACTED]');
+    out = out.replace(/\b(?![A-Z0-9_]+\b)(?![A-Za-z]+\b)[A-Za-z0-9_-]{32,}\b/g, '[REDACTED]');
+
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
+  function formatSanitizedErrorDetail(err, status) {
+    if (!err && !status) return '';
+    var rawCode = (err && typeof err === 'object' && err.code) ? String(err.code).trim() : '';
+    var rawMsg = typeof err === 'string'
+      ? err
+      : String((err && (err.rawMessage || err.message)) || '');
+
+    var reason = '';
+    var details = err && err.customErrorData && err.customErrorData.errorDetails;
+    if (Array.isArray(details)) {
+      for (var i = 0; i < details.length; i++) {
+        if (details[i] && typeof details[i].reason === 'string' && details[i].reason.trim()) {
+          reason = details[i].reason.trim();
+          break;
+        }
+      }
+    }
+    if (!reason && rawMsg) {
+      var rm = rawMsg.match(/"reason"\s*:\s*"([^"]+)"/);
+      if (rm && rm[1]) reason = rm[1].trim();
+    }
+
+    var msg = rawMsg.replace(/\s+/g, ' ').trim();
+    msg = msg.replace(/^FirebaseError:\s*/i, '');
+    msg = msg.replace(/^(?:AI:\s*)?Error fetching from https?:\/\/\S+?:\s+/i, '');
+    msg = msg.replace(/^AI:\s+/, '');
+
+    var displayCode = rawCode;
+    var tailCodeMatch = msg.match(/\s*\(([A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+|[A-Za-z0-9_.-]+)\)\.?\s*$/);
+    if (tailCodeMatch && tailCodeMatch[1]) {
+      var tailCode = tailCodeMatch[1];
+      var tailLower = tailCode.toLowerCase();
+      var rawLower = rawCode.toLowerCase();
+      if (!rawCode && tailCode.indexOf('/') >= 0) {
+        displayCode = tailCode;
+        msg = msg.slice(0, msg.length - tailCodeMatch[0].length).trim();
+      } else if (rawCode && (tailLower === rawLower || tailLower.slice(-(rawLower.length + 1)) === '/' + rawLower)) {
+        displayCode = tailCode;
+        msg = msg.slice(0, msg.length - tailCodeMatch[0].length).trim();
+      }
+    }
+
+    if (status > 0) {
+      msg = msg.replace(/^\[\d{3}[^\]]*\]\s*/, '').trim();
+    }
+
+    if (reason) {
+      var strippedJson = msg.replace(/\s*\[\{"@type"\s*:\s*"type\.googleapis\.com\/.*\}\]\s*$/, '').trim();
+      if (strippedJson) {
+        msg = strippedJson;
+      }
+    } else {
+      msg = msg.replace(/"@type"\s*:\s*"type\.googleapis\.com\/([^"]+)"\s*,?\s*/g, '"$1", ');
+    }
+
+    var origErrMsg = err && err.customData && typeof err.customData.originalErrorMessage === 'string'
+      ? err.customData.originalErrorMessage.trim()
+      : '';
+    if (origErrMsg && msg.indexOf(origErrMsg) < 0) {
+      msg = msg ? (msg + ' [' + origErrMsg + ']') : origErrMsg;
+    }
+    var causeMsg = err && err.cause && err.cause.message
+      ? String(err.cause.message).trim()
+      : '';
+    if (causeMsg && msg.indexOf(causeMsg) < 0) {
+      msg = msg ? (msg + ' [cause: ' + causeMsg + ']') : causeMsg;
+    }
+
+    var tags = [];
+    if (status > 0) tags.push(String(status));
+    if (displayCode) tags.push(displayCode);
+    if (reason && (!displayCode || displayCode.indexOf(reason) < 0) && msg.indexOf(reason) < 0) {
+      tags.push(reason);
+    }
+
+    var prefix = tags.join(' | ');
+    var combined = (prefix && msg) ? (prefix + ': ' + msg) : (msg || prefix);
+    var sanitized = sanitizeErrorText(combined);
+    if (!sanitized) return '';
+    if (sanitized.length > 200) {
+      sanitized = sanitized.slice(0, 197).replace(/\s+$/, '') + '...';
+    }
+    return sanitized;
   }
 
   function classifyAiLogicError(err, ctx) {
@@ -116,13 +231,15 @@
       );
     }
 
-    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-      console.warn('[Budget AI]', err);
+    if (typeof console !== 'undefined' && typeof console.error === 'function') {
+      console.error('[Budget AI]', err);
     }
 
     var code = String((err && err.code) || '').toLowerCase();
     var status = extractStatusCode(err);
-    var rawMessage = String((err && (err.rawMessage || err.message)) || '');
+    var rawMessage = typeof err === 'string'
+      ? err
+      : String((err && (err.rawMessage || err.message)) || '');
     var lower = rawMessage.toLowerCase();
 
     if (code === 'no_firebase_config') {
@@ -141,9 +258,10 @@
       lower.indexOf('recaptcha') >= 0 ||
       lower.indexOf('attestation') >= 0
     ) {
+      var appCheckDetail = formatSanitizedErrorDetail(err, status);
       return makeFriendlyError(
         'APP_CHECK_ERROR',
-        'אימות האבטחה (App Check) חסם את הבקשה ל-AI. ודא שהגדרות App Check ו-AI Logic תקינות בקונסולת Firebase — כל החישובים המקומיים ממשיכים לעבוד כרגיל.',
+        'אימות האבטחה (App Check) חסם את הבקשה ל-AI. ודא שהגדרות App Check ו-AI Logic תקינות בקונסולת Firebase — כל החישובים המקומיים ממשיכים לעבוד כרגיל.' + (appCheckDetail ? ' (' + appCheckDetail + ')' : ''),
         { status: status || 403, nonRetryable: true }
       );
     }
@@ -151,6 +269,8 @@
     if (
       code.indexOf('api-not-enabled') >= 0 ||
       code.indexOf('service_disabled') >= 0 ||
+      code.indexOf('permission-denied') >= 0 ||
+      code.indexOf('unauthenticated') >= 0 ||
       status === 401 ||
       status === 403 ||
       lower.indexOf('api-not-enabled') >= 0 ||
@@ -159,11 +279,14 @@
       lower.indexOf('has not been used') >= 0 ||
       lower.indexOf('permission denied') >= 0 ||
       lower.indexOf('permission_denied') >= 0 ||
+      lower.indexOf('unauthenticated') >= 0 ||
+      lower.indexOf('unauthorized') >= 0 ||
       lower.indexOf('firebasevertexai') >= 0 && lower.indexOf('disabled') >= 0
     ) {
+      var authDetail = formatSanitizedErrorDetail(err, status);
       return makeFriendlyError(
         'AI_NOT_ENABLED',
-        'שירות ה-AI (Firebase AI Logic) עדיין לא הופעל בפרויקט Firebase. יש להפעיל את AI Logic בקונסולת Firebase כדי להשתמש ב-Gemini — כל החישובים המקומיים ממשיכים לעבוד כרגיל.',
+        'שירות ה-AI (Firebase AI Logic) עדיין לא הופעל בפרויקט Firebase. יש להפעיל את AI Logic בקונסולת Firebase כדי להשתמש ב-Gemini — כל החישובים המקומיים ממשיכים לעבוד כרגיל.' + (authDetail ? ' (' + authDetail + ')' : ''),
         { status: status || 403, nonRetryable: true }
       );
     }
