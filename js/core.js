@@ -2,6 +2,35 @@
   'use strict';
 
   var BudgetApp = window.BudgetApp = window.BudgetApp || {};
+  var Money = window.BudgetMoney || null;
+  if (Money) BudgetApp.Money = Money;
+
+  function getMoney() {
+    return window.BudgetMoney || BudgetApp.Money || Money || null;
+  }
+
+  function toAg(v) {
+    var M = getMoney();
+    return M ? M.toAgorot(v) : Math.round((Number(v) || 0) * 100);
+  }
+
+  function fromAg(ag) {
+    var M = getMoney();
+    return M ? M.fromAgorot(ag) : (Math.trunc(Number(ag) || 0) / 100);
+  }
+
+  function addAg(a, b) {
+    var M = getMoney();
+    return M ? M.addAgorot(a, b) : (Math.trunc(Number(a) || 0) + Math.trunc(Number(b) || 0));
+  }
+
+  function sumAg(arr) {
+    var M = getMoney();
+    if (M) return M.sumAgorot(arr);
+    var t = 0;
+    for (var i = 0; i < arr.length; i++) t += Math.trunc(Number(arr[i]) || 0);
+    return t;
+  }
 
   // ==================== CONSTANTS ====================
   var CONSTANTS = {
@@ -82,22 +111,45 @@
   }
 
   function fmt(n) {
+    var M = getMoney();
+    if (M && typeof M.formatAgorot === 'function') {
+      var ag = M.toAgorot(n);
+      var absStr = M.formatAgorot(Math.abs(ag), { currency: false });
+      if (ag < 0) return '\u200E-' + absStr + '\u00A0₪\u200E';
+      return absStr + '\u00A0₪';
+    }
     var val = Math.round(Number(n) || 0);
     if (val < 0) return '\u200E-' + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\u200E';
     return val.toLocaleString('he-IL') + '\u00A0₪';
   }
 
   function fmtSigned(n) {
+    var M = getMoney();
+    if (M && typeof M.formatAgorot === 'function') {
+      var ag = M.toAgorot(n);
+      var absStr = M.formatAgorot(Math.abs(ag), { currency: false });
+      return '<bdi dir="ltr" class="num nowrap">' + (ag >= 0 ? '+' : '-') + absStr + '\u00A0₪</bdi>';
+    }
     var val = Math.round(Number(n) || 0);
     return '<bdi dir="ltr" class="num nowrap">' + (val >= 0 ? '+' : '-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪</bdi>';
   }
 
   function fmtSignedPlain(n) {
+    var M = getMoney();
+    if (M && typeof M.formatAgorot === 'function') {
+      var ag = M.toAgorot(n);
+      var absStr = M.formatAgorot(Math.abs(ag), { currency: false });
+      return (ag >= 0 ? '\u200E+' : '\u200E-') + absStr + '\u00A0₪\u200E';
+    }
     var val = Math.round(Number(n) || 0);
     return (val >= 0 ? '\u200E+' : '\u200E-') + Math.abs(val).toLocaleString('he-IL') + '\u00A0₪\u200E';
   }
 
   function formatIsraelDateYmd(date) {
+    var M = getMoney();
+    if (M && typeof M.todayYMDJerusalem === 'function') {
+      return M.todayYMDJerusalem(date);
+    }
     var d = date instanceof Date ? date : new Date(date == null ? Date.now() : date);
     if (isNaN(d.getTime())) d = new Date();
     try {
@@ -271,7 +323,7 @@
     localSentRecordRevs: {},
     confirmedBaseline: null,
     writeBaseline: null,
-    trashRecords: { months: [], loans: [], notes: [], all: [] },
+    trashRecords: { months: [], loans: [], notes: [], recurring: [], recurringInstances: [], all: [] },
     localTrashSeed: null,
     cloudSaveTimer: null,
     isCloudRequestInFlight: false,
@@ -439,7 +491,7 @@
   var FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
   function getOpenModals() {
-    var ids = ['confirmModal', 'monthCloseModal', 'cloudModal'];
+    var ids = ['confirmModal', 'monthCloseModal', 'recurringModal', 'cloudModal'];
     var open = [];
     for (var i = 0; i < ids.length; i++) {
       var el = document.getElementById(ids[i]);
@@ -467,7 +519,7 @@
     if (e.key !== 'Tab') return;
     var open = getOpenModals();
     if (!open.length) return;
-    var topModal = open[0]; // priority: confirmModal > monthCloseModal > cloudModal
+    var topModal = open[0]; // priority: confirmModal > monthCloseModal > recurringModal > cloudModal
     var items = getFocusableIn(topModal);
     if (!items.length) return;
     var first = items[0];
@@ -606,7 +658,7 @@
       l.direction = l.direction === 'borrowed' ? 'borrowed' : 'lent';
       l.installments = Math.min(24, Math.max(1, Math.round(Number(l.installments) || 1)));
       l.repaid = !!l.repaid;
-      l.amount = Math.max(0, Math.round(Number(l.amount) || 0));
+      l.amount = fromAg(Math.max(0, toAg(l.amount)));
       if (typeof l.note !== 'string') l.note = '';
       if (typeof l.giveMonthId !== 'string') l.giveMonthId = '';
       if (typeof l.returnMonthId !== 'string') l.returnMonthId = '';
@@ -628,7 +680,7 @@
     mainData.v2Loans = normalizeLoansList(mainData.v2Loans).slice(0, 500);
     if (typeof mainData.v2LoansCollapsed !== 'boolean') mainData.v2LoansCollapsed = false;
     if (typeof mainData.v2InsightsCollapsed !== 'boolean') mainData.v2InsightsCollapsed = false;
-    mainData.v2SafetyCushion = Math.max(0, Math.round(Number(mainData.v2SafetyCushion) || 0));
+    mainData.v2SafetyCushion = fromAg(Math.max(0, toAg(mainData.v2SafetyCushion)));
     if (!Array.isArray(mainData.ongoingPresets) || mainData.ongoingPresets.length < 2) {
       mainData.ongoingPresets = clone(CONSTANTS.DEFAULT_ONGOING_PRESETS);
     } else if (mainData.ongoingPresets.length > 20) {
@@ -1096,7 +1148,8 @@
 
   function ensurePayloadIntegrity(payload) {
     if (!payload || typeof payload !== 'object') return createDefaultPayload();
-    payload.schemaVersion = 2;
+    payload.schemaVersion = 3;
+    payload.moneyUnit = 'shekels';
     if (!payload.mainData || !Array.isArray(payload.mainData.v2Rows)) {
       payload.mainData = clone(CONSTANTS.DEFAULT_MAIN_DATA);
     }
@@ -1115,6 +1168,11 @@
     if (!Array.isArray(payload.generalNotes.items)) payload.generalNotes.items = [];
     else if (payload.generalNotes.items.length > 500) payload.generalNotes.items = payload.generalNotes.items.slice(0, 500);
     if (typeof payload.generalNotes.collapsed !== 'boolean') payload.generalNotes.collapsed = false;
+
+    if (!Array.isArray(payload.recurring)) payload.recurring = [];
+    else if (payload.recurring.length > 200) payload.recurring = payload.recurring.slice(0, 200);
+    if (!Array.isArray(payload.recurringInstances)) payload.recurringInstances = [];
+    else if (payload.recurringInstances.length > 2000) payload.recurringInstances = payload.recurringInstances.slice(0, 2000);
 
     if (!payload.aiSettings || typeof payload.aiSettings !== 'object') {
       payload.aiSettings = { model: 'gemini-helium' };
@@ -1146,14 +1204,14 @@
 
     var srcMain = sourceRaw.mainData;
     var cleanMain = {
-      v2StartBalance: isFinite(Number(srcMain.v2StartBalance)) ? Number(srcMain.v2StartBalance) : CONSTANTS.DEFAULT_MAIN_DATA.v2StartBalance,
+      v2StartBalance: isFinite(Number(srcMain.v2StartBalance)) ? fromAg(toAg(srcMain.v2StartBalance)) : CONSTANTS.DEFAULT_MAIN_DATA.v2StartBalance,
       ongoingPresets: Array.isArray(srcMain.ongoingPresets) ? clone(srcMain.ongoingPresets.slice(0, 20)) : clone(CONSTANTS.DEFAULT_ONGOING_PRESETS),
       v2Rows: clone(srcMain.v2Rows.filter(function (r) { return r && typeof r === 'object' && !Array.isArray(r); }).slice(0, 600)),
       v2Loans: Array.isArray(srcMain.v2Loans) ? clone(srcMain.v2Loans.slice(0, 500)) : [],
       v2LoansCollapsed: !!srcMain.v2LoansCollapsed,
       v2InsightsCollapsed: !!srcMain.v2InsightsCollapsed,
-      v2SafetyCushion: Math.max(0, Math.round(Number(srcMain.v2SafetyCushion) || 0)),
-      v2NovRoundingAdj: srcMain.v2NovRoundingAdj == null ? 0 : (isFinite(Number(srcMain.v2NovRoundingAdj)) ? Number(srcMain.v2NovRoundingAdj) : 0),
+      v2SafetyCushion: fromAg(Math.max(0, toAg(srcMain.v2SafetyCushion))),
+      v2NovRoundingAdj: srcMain.v2NovRoundingAdj == null ? 0 : (isFinite(Number(srcMain.v2NovRoundingAdj)) ? fromAg(toAg(srcMain.v2NovRoundingAdj)) : 0),
       lastModifiedAt: typeof srcMain.lastModifiedAt === 'string' ? srcMain.lastModifiedAt.slice(0, 64) : new Date().toISOString()
     };
 
@@ -1169,13 +1227,14 @@
               id: typeof it.id === 'string' && it.id ? it.id.slice(0, 120) : ('gn-' + idx + '-' + Date.now()),
               kind: (it.kind === 'income' || it.kind === 'expense') ? it.kind : 'note',
               text: typeof it.text === 'string' ? it.text.slice(0, 5000) : '',
-              amount: (it.amount === '' || it.amount == null) ? '' : Math.max(0, Math.round(Number(it.amount) || 0))
+              amount: (it.amount === '' || it.amount == null) ? '' : fromAg(Math.max(0, toAg(it.amount)))
             };
           })
       : [];
 
     var cleanPayload = {
-      schemaVersion: 2,
+      schemaVersion: 3,
+      moneyUnit: 'shekels',
       version: (typeof sourceRaw.version === 'number' && isFinite(sourceRaw.version) && sourceRaw.version >= 0 && sourceRaw.version <= 100) ? Math.round(sourceRaw.version) : 3,
       updatedAt: new Date().toISOString(),
       mainData: cleanMain,
@@ -1184,6 +1243,8 @@
         freeText: typeof srcGn.freeText === 'string' ? srcGn.freeText.slice(0, 50000) : '',
         items: cleanGnItems
       },
+      recurring: Array.isArray(sourceRaw.recurring) ? clone(sourceRaw.recurring.slice(0, 200)) : [],
+      recurringInstances: Array.isArray(sourceRaw.recurringInstances) ? clone(sourceRaw.recurringInstances.slice(0, 2000)) : [],
       // Ignore any legacy apiKey from old backup JSON files
       aiSettings: {
         model: (sourceRaw.aiSettings && typeof sourceRaw.aiSettings.model === 'string' && sourceRaw.aiSettings.model.trim())
@@ -1203,11 +1264,14 @@
     var now = new Date().toISOString();
     mainCopy.lastModifiedAt = now;
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
+      moneyUnit: 'shekels',
       version: 3,
       updatedAt: now,
       mainData: mainCopy,
       generalNotes: createDefaultGeneralNotes(),
+      recurring: [],
+      recurringInstances: [],
       aiSettings: { model: 'gemini-helium' },
       aiGoalHistory: [],
       aiInsightsCache: null,
@@ -1218,48 +1282,43 @@
   function loadLocalPayload() {
     var localUsage = loadLocalAiUsageBackup('');
     state.localTrashSeed = null;
+    var Schema = window.BudgetSchema;
     try {
       var raw = safeLocGet(CONSTANTS.STORAGE_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          var isLegacy = !parsed.schemaVersion || Number(parsed.schemaVersion) < 2;
-          var Schema = window.BudgetSchema;
-          if (isLegacy && Schema && typeof Schema.migratePayload === 'function') {
-            var migratedLegacy = Schema.migratePayload(parsed);
-            if (migratedLegacy && migratedLegacy.payload) {
-              var backupKey = 'budget_pre_migration_backup_' + formatIsraelDateYmd();
-              if (!safeLocGet(backupKey)) {
-                safeLocSet(backupKey, raw);
-              }
-              var migratedPayload = ensurePayloadIntegrity(migratedLegacy.payload);
-              if (localUsage) {
-                migratedPayload.aiUsage = mergeAiUsage(migratedPayload.aiUsage, localUsage);
-              }
-              var storedV2 = clone(migratedPayload);
-              if (storedV2.aiSettings && 'apiKey' in storedV2.aiSettings) {
-                delete storedV2.aiSettings.apiKey;
-              }
-              storedV2.schemaVersion = 2;
-              storedV2.trash = { months: [], loans: [], notes: [] };
-              safeLocSet(CONSTANTS.STORAGE_KEY, JSON.stringify(storedV2));
-              state.localTrashSeed = { months: [], loans: [], notes: [] };
-              return migratedPayload;
-            }
-          }
+          var parsedVer = Number(parsed.schemaVersion) || 0;
+          var needsV3Mig = !parsed.schemaVersion || parsedVer < 3 || parsed.moneyUnit !== 'agorot';
           if (Schema && typeof Schema.migratePayload === 'function') {
-            var migratedV2 = Schema.migratePayload(parsed);
-            if (migratedV2 && migratedV2.payload) {
-              var payloadV2 = ensurePayloadIntegrity(migratedV2.payload);
+            var migrated = Schema.migratePayload(parsed);
+            if (migrated && migrated.payload) {
+              if (needsV3Mig) {
+                var backupKey = 'budget_pre_migration_v3_backup_' + formatIsraelDateYmd();
+                if (!safeLocGet(backupKey)) {
+                  safeLocSet(backupKey, raw);
+                }
+              }
+              var loadedPayload = ensurePayloadIntegrity(migrated.payload);
               if (localUsage) {
-                payloadV2.aiUsage = mergeAiUsage(payloadV2.aiUsage, localUsage);
+                loadedPayload.aiUsage = mergeAiUsage(loadedPayload.aiUsage, localUsage);
+              }
+              if (needsV3Mig && migrated.storagePayload) {
+                var storedV3 = clone(migrated.storagePayload);
+                storedV3.aiUsage = sanitizeAiUsage(loadedPayload.aiUsage);
+                if (storedV3.aiSettings && 'apiKey' in storedV3.aiSettings) {
+                  delete storedV3.aiSettings.apiKey;
+                }
+                safeLocSet(CONSTANTS.STORAGE_KEY, JSON.stringify(storedV3));
               }
               state.localTrashSeed = {
-                months: migratedV2.trash.months || [],
-                loans: migratedV2.trash.loans || [],
-                notes: migratedV2.trash.notes || []
+                months: migrated.trash.months || [],
+                loans: migrated.trash.loans || [],
+                notes: migrated.trash.notes || [],
+                recurring: migrated.trash.recurring || [],
+                recurringInstances: migrated.trash.recurringInstances || []
               };
-              return payloadV2;
+              return loadedPayload;
             }
           }
           if (parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
@@ -1294,6 +1353,8 @@
     return {
       snapshot: clone(payload.mainData),
       generalNotes: clone(payload.generalNotes),
+      recurring: clone(payload.recurring || []),
+      recurringInstances: clone(payload.recurringInstances || []),
       label: label || 'פעולה'
     };
   }
@@ -1350,6 +1411,8 @@
 
     state.appPayload.mainData = entry.snapshot;
     if (entry.generalNotes) state.appPayload.generalNotes = entry.generalNotes;
+    if (Array.isArray(entry.recurring)) state.appPayload.recurring = entry.recurring;
+    if (Array.isArray(entry.recurringInstances)) state.appPayload.recurringInstances = entry.recurringInstances;
     state.pendingMainPropagate = null;
     state.mainSliderUndoSnapshot = null;
     onMainDataChanged();
@@ -1368,6 +1431,8 @@
 
     state.appPayload.mainData = entry.snapshot;
     if (entry.generalNotes) state.appPayload.generalNotes = entry.generalNotes;
+    if (Array.isArray(entry.recurring)) state.appPayload.recurring = entry.recurring;
+    if (Array.isArray(entry.recurringInstances)) state.appPayload.recurringInstances = entry.recurringInstances;
     state.pendingMainPropagate = null;
     state.mainSliderUndoSnapshot = null;
     onMainDataChanged();
@@ -1525,12 +1590,17 @@
     row[cat.valueField] = row[cat.itemsField].length ? sumSubItems(row[cat.itemsField]) : safeTarget;
   }
 
+  function sumSubItemsAgorot(items) {
+    var list = items || [];
+    var vals = [];
+    for (var i = 0; i < list.length; i++) {
+      vals.push(toAg(list[i] && list[i].amount));
+    }
+    return sumAg(vals);
+  }
+
   function sumSubItems(items) {
-    var total = 0;
-    (items || []).forEach(function (it) {
-      total += Number(it && it.amount) || 0;
-    });
-    return Math.round(total);
+    return fromAg(sumSubItemsAgorot(items));
   }
 
   function formatSubItemsSummary(items) {
@@ -1582,9 +1652,9 @@
     }
   }
 
-  // ==================== LOANS & SERIES CALCULATIONS ====================
+  // ==================== LOANS & SERIES CALCULATIONS (INTEGER AGOROT) ====================
   function getLoanInstallmentSchedule(loan, rows) {
-    var amt = Math.max(0, Math.round(Number(loan && loan.amount) || 0));
+    var amtAg = Math.max(0, toAg(loan && loan.amount));
     var n = Math.min(24, Math.max(1, Math.round(Number(loan && loan.installments) || 1)));
     var list = Array.isArray(rows) ? rows : [];
     if (!loan || !loan.returnMonthId) {
@@ -1597,7 +1667,7 @@
     if (startIdx < 0) {
       if (!list.length) {
         return {
-          parts: [{ rowId: loan.returnMonthId, month: '', amount: amt, index: 1, total: 1, locked: false }],
+          parts: [{ rowId: loan.returnMonthId, month: '', amount: fromAg(amtAg), amountAgorot: amtAg, index: 1, total: 1, locked: false }],
           totalCount: 1,
           scheduledCount: 1,
           startIdx: 0
@@ -1605,40 +1675,63 @@
       }
       return { parts: [], totalCount: n, scheduledCount: 0, startIdx: -1 };
     }
-    var base = Math.floor(amt / n);
-    var rem = amt - base * n;
     var parts = [];
-    for (var k = 0; k < n; k++) {
-      if (startIdx + k >= list.length) break;
-      var r = list[startIdx + k];
-      parts.push({
-        rowId: r.id,
-        month: r.month || '',
-        amount: base + (k < rem ? 1 : 0),
-        index: k + 1,
-        total: n,
-        locked: !!r.locked
-      });
+    if (amtAg % 100 === 0) {
+      var wholeShekels = amtAg / 100;
+      var baseSh = Math.floor(wholeShekels / n);
+      var remSh = wholeShekels - baseSh * n;
+      for (var k = 0; k < n; k++) {
+        if (startIdx + k >= list.length) break;
+        var r = list[startIdx + k];
+        var partSh = baseSh + (k < remSh ? 1 : 0);
+        parts.push({
+          rowId: r.id,
+          month: r.month || '',
+          amount: partSh,
+          amountAgorot: partSh * 100,
+          index: k + 1,
+          total: n,
+          locked: !!r.locked
+        });
+      }
+    } else {
+      var baseAg = Math.floor(amtAg / n);
+      var remAg = amtAg - baseAg * n;
+      for (var k2 = 0; k2 < n; k2++) {
+        if (startIdx + k2 >= list.length) break;
+        var r2 = list[startIdx + k2];
+        var partAg = baseAg + (k2 < remAg ? 1 : 0);
+        parts.push({
+          rowId: r2.id,
+          month: r2.month || '',
+          amount: fromAg(partAg),
+          amountAgorot: partAg,
+          index: k2 + 1,
+          total: n,
+          locked: !!r2.locked
+        });
+      }
     }
     return { parts: parts, totalCount: n, scheduledCount: parts.length, startIdx: startIdx };
   }
 
   function buildLoanMaps(loans, rows) {
-    var returnById = {}, givenById = {};
+    var returnByIdAg = {}, givenByIdAg = {};
     var returnNotesById = {}, givenNotesById = {};
     (loans || []).forEach(function (loan) {
-      var amt = Math.max(0, Math.round(Number(loan && loan.amount) || 0));
-      if (amt <= 0) return;
+      var amtAg = Math.max(0, toAg(loan && loan.amount));
+      if (amtAg <= 0) return;
+      var amt = fromAg(amtAg);
       var isBorrowed = loan.direction === 'borrowed';
       var baseName = (loan.note && loan.note.trim()) ? loan.note.trim() : (isBorrowed ? 'הלוואה שלקחתי' : 'הלוואה שנתתי');
 
       if (loan.giveMonthId) {
         if (isBorrowed) {
-          returnById[loan.giveMonthId] = (returnById[loan.giveMonthId] || 0) + amt;
+          returnByIdAg[loan.giveMonthId] = addAg(returnByIdAg[loan.giveMonthId] || 0, amtAg);
           if (!returnNotesById[loan.giveMonthId]) returnNotesById[loan.giveMonthId] = [];
           returnNotesById[loan.giveMonthId].push('קבלה (' + baseName + '): +' + fmt(amt));
         } else {
-          givenById[loan.giveMonthId] = (givenById[loan.giveMonthId] || 0) + amt;
+          givenByIdAg[loan.giveMonthId] = addAg(givenByIdAg[loan.giveMonthId] || 0, amtAg);
           if (!givenNotesById[loan.giveMonthId]) givenNotesById[loan.giveMonthId] = [];
           givenNotesById[loan.giveMonthId].push('מתן (' + baseName + '): ' + fmt(amt));
         }
@@ -1647,113 +1740,147 @@
       if (loan.returnMonthId) {
         var sched = getLoanInstallmentSchedule(loan, rows);
         sched.parts.forEach(function (part) {
-          if (part.amount <= 0) return;
+          var pAg = part.amountAgorot != null ? part.amountAgorot : toAg(part.amount);
+          if (pAg <= 0) return;
           var instSuffix = part.total > 1 ? ' (' + part.index + '/' + part.total + ')' : '';
           if (isBorrowed) {
-            givenById[part.rowId] = (givenById[part.rowId] || 0) + part.amount;
+            givenByIdAg[part.rowId] = addAg(givenByIdAg[part.rowId] || 0, pAg);
             if (!givenNotesById[part.rowId]) givenNotesById[part.rowId] = [];
-            givenNotesById[part.rowId].push('החזר שלי (' + baseName + instSuffix + '): ' + fmt(part.amount));
+            givenNotesById[part.rowId].push('החזר שלי (' + baseName + instSuffix + '): ' + fmt(fromAg(pAg)));
           } else {
-            returnById[part.rowId] = (returnById[part.rowId] || 0) + part.amount;
+            returnByIdAg[part.rowId] = addAg(returnByIdAg[part.rowId] || 0, pAg);
             if (!returnNotesById[part.rowId]) returnNotesById[part.rowId] = [];
-            returnNotesById[part.rowId].push('החזר אליי (' + baseName + instSuffix + '): +' + fmt(part.amount));
+            returnNotesById[part.rowId].push('החזר אליי (' + baseName + instSuffix + '): +' + fmt(fromAg(pAg)));
           }
         });
       }
     });
+
+    var returnById = {}, givenById = {};
+    Object.keys(returnByIdAg).forEach(function (id) { returnById[id] = fromAg(returnByIdAg[id]); });
+    Object.keys(givenByIdAg).forEach(function (id) { givenById[id] = fromAg(givenByIdAg[id]); });
+
     return {
       returnById: returnById,
       givenById: givenById,
+      returnByIdAg: returnByIdAg,
+      givenByIdAg: givenByIdAg,
       returnNotesById: returnNotesById,
       givenNotesById: givenNotesById
     };
   }
 
   function computeSeries(startBalance, rows, novAdj, loans) {
-    var balance = Number(startBalance) || 0;
+    var startBalAg = toAg(startBalance);
+    var novAdjAg = toAg(novAdj);
+    var balanceAg = startBalAg;
     var loanMaps = buildLoanMaps(loans, rows);
-    var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
+    var totalIncomeAg = 0, totalLoanReturnAg = 0, totalInvestAg = 0, totalSpecialAg = 0, totalOngoingAg = 0, totalLoanGivenAg = 0;
 
     var computedRows = (rows || []).map(function (row, idx) {
       var incomeItems = getRowSubItems(row, 'incomeItems');
       var ongoingItems = getRowSubItems(row, 'ongoingItems');
       var specialItems = getRowSubItems(row, 'specialItems');
 
-      var inc = incomeItems.length > 0 ? sumSubItems(incomeItems) : (Number(row.income) || 0);
-      var linkedRet = row.id ? (loanMaps.returnById[row.id] || 0) : 0;
-      var linkedGive = row.id ? (loanMaps.givenById[row.id] || 0) : 0;
-      var lRet = (Number(row.loanReturn) || 0) + linkedRet;
-      var inv = Number(row.invest) || 0;
-      var spec = specialItems.length > 0 ? sumSubItems(specialItems) : (Number(row.special) || 0);
-      var ong = ongoingItems.length > 0 ? sumSubItems(ongoingItems) : (Number(row.ongoing) || 0);
-      var lGive = (Number(row.loanGiven) || 0) + linkedGive;
-      var net = inc + lRet - inv - spec - ong - lGive;
+      var incAg = incomeItems.length > 0 ? sumSubItemsAgorot(incomeItems) : toAg(row.income);
+      var linkedRetAg = row.id ? (loanMaps.returnByIdAg[row.id] || 0) : 0;
+      var linkedGiveAg = row.id ? (loanMaps.givenByIdAg[row.id] || 0) : 0;
+      var lRetAg = addAg(toAg(row.loanReturn), linkedRetAg);
+      var invAg = toAg(row.invest);
+      var specAg = specialItems.length > 0 ? sumSubItemsAgorot(specialItems) : toAg(row.special);
+      var ongAg = ongoingItems.length > 0 ? sumSubItemsAgorot(ongoingItems) : toAg(row.ongoing);
+      var lGiveAg = addAg(toAg(row.loanGiven), linkedGiveAg);
+      var netAg = sumAg([incAg, lRetAg, -invAg, -specAg, -ongAg, -lGiveAg]);
 
       // Keep legacy rounding adjustment compatibility if present in loaded cloud payload
-      var adj = (novAdj && idx === 0 && Number(startBalance) === 5500 && inc === 360 && inv === 0 && spec === 0 && ong === 1000 && lRet === 0 && lGive === 0) ? novAdj : 0;
-      var calcEndBalance = balance + net + adj;
+      var adjAg = (novAdjAg && idx === 0 && startBalAg === 550000 && incAg === 36000 && invAg === 0 && specAg === 0 && ongAg === 100000 && lRetAg === 0 && lGiveAg === 0) ? novAdjAg : 0;
+      var calcEndBalanceAg = sumAg([balanceAg, netAg, adjAg]);
       var hasManualEnd = row.manualEndBalance !== null && row.manualEndBalance !== undefined && row.manualEndBalance !== '' && !isNaN(Number(row.manualEndBalance));
-      balance = hasManualEnd ? Number(row.manualEndBalance) : calcEndBalance;
+      balanceAg = hasManualEnd ? toAg(row.manualEndBalance) : calcEndBalanceAg;
+      var manualGapAg = hasManualEnd ? addAg(balanceAg, -calcEndBalanceAg) : 0;
 
-      totalIncome += inc;
-      totalLoanReturn += lRet;
-      totalInvest += inv;
-      totalSpecial += spec;
-      totalOngoing += ong;
-      totalLoanGiven += lGive;
+      totalIncomeAg = addAg(totalIncomeAg, incAg);
+      totalLoanReturnAg = addAg(totalLoanReturnAg, lRetAg);
+      totalInvestAg = addAg(totalInvestAg, invAg);
+      totalSpecialAg = addAg(totalSpecialAg, specAg);
+      totalOngoingAg = addAg(totalOngoingAg, ongAg);
+      totalLoanGivenAg = addAg(totalLoanGivenAg, lGiveAg);
 
       return {
         origIdx: idx,
         id: row.id,
         month: row.month,
-        income: inc,
+        income: fromAg(incAg),
+        incomeAgorot: incAg,
         incomeItems: incomeItems,
-        loanReturn: lRet,
-        linkedLoanReturn: linkedRet,
+        loanReturn: fromAg(lRetAg),
+        loanReturnAgorot: lRetAg,
+        linkedLoanReturn: fromAg(linkedRetAg),
         loanReturnNotes: row.id ? (loanMaps.returnNotesById[row.id] || []) : [],
-        invest: inv,
+        invest: fromAg(invAg),
+        investAgorot: invAg,
         investPct: getRowInvestPct(row),
-        special: spec,
+        special: fromAg(specAg),
+        specialAgorot: specAg,
         specialItems: specialItems,
-        ongoing: ong,
+        ongoing: fromAg(ongAg),
+        ongoingAgorot: ongAg,
         ongoingItems: ongoingItems,
-        loanGiven: lGive,
-        linkedLoanGiven: linkedGive,
+        loanGiven: fromAg(lGiveAg),
+        loanGivenAgorot: lGiveAg,
+        linkedLoanGiven: fromAg(linkedGiveAg),
         loanGivenNotes: row.id ? (loanMaps.givenNotesById[row.id] || []) : [],
         incomeComment: row.incomeComment || '',
         ongoingComment: row.ongoingComment || '',
         specialComment: row.specialComment || '',
-        net: net,
-        netWithInvest: net + inv,
-        endBalance: balance,
-        calcEndBalance: calcEndBalance,
+        net: fromAg(netAg),
+        netAgorot: netAg,
+        netWithInvest: fromAg(addAg(netAg, invAg)),
+        endBalance: fromAg(balanceAg),
+        endBalanceAgorot: balanceAg,
+        calcEndBalance: fromAg(calcEndBalanceAg),
         isManualEndBalance: hasManualEnd,
-        manualGap: hasManualEnd ? Math.round(balance - calcEndBalance) : 0,
+        manualGap: fromAg(manualGapAg),
+        manualGapAgorot: manualGapAg,
         locked: !!row.locked,
         bankCloseMeta: row.bankCloseMeta || null
       };
     });
 
-    var totalExpenses = totalSpecial + totalOngoing;
-    var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
-    var totalNet = totalIncome + totalLoanReturn - totalOutflows;
+    var totalExpensesAg = addAg(totalSpecialAg, totalOngoingAg);
+    var totalOutflowsAg = sumAg([totalInvestAg, totalExpensesAg, totalLoanGivenAg]);
+    var totalNetAg = sumAg([totalIncomeAg, totalLoanReturnAg, -totalOutflowsAg]);
+    var netGrowthAg = addAg(balanceAg, -startBalAg);
+
     return {
       rows: computedRows,
-      periodStartBalance: Number(startBalance) || 0,
+      periodStartBalance: fromAg(startBalAg),
+      periodStartBalanceAgorot: startBalAg,
       isFiltered: false,
       totalRowCount: computedRows.length,
-      totalIncome: totalIncome,
-      totalLoanReturn: totalLoanReturn,
-      totalInvest: totalInvest,
-      totalSpecial: totalSpecial,
-      totalOngoing: totalOngoing,
-      totalLoanGiven: totalLoanGiven,
-      totalExpenses: totalExpenses,
-      totalOutflows: totalOutflows,
-      totalNet: totalNet,
-      totalNetWithInvest: totalNet + totalInvest,
-      endBalance: balance,
-      netGrowth: balance - (Number(startBalance) || 0)
+      totalIncome: fromAg(totalIncomeAg),
+      totalIncomeAgorot: totalIncomeAg,
+      totalLoanReturn: fromAg(totalLoanReturnAg),
+      totalLoanReturnAgorot: totalLoanReturnAg,
+      totalInvest: fromAg(totalInvestAg),
+      totalInvestAgorot: totalInvestAg,
+      totalSpecial: fromAg(totalSpecialAg),
+      totalSpecialAgorot: totalSpecialAg,
+      totalOngoing: fromAg(totalOngoingAg),
+      totalOngoingAgorot: totalOngoingAg,
+      totalLoanGiven: fromAg(totalLoanGivenAg),
+      totalLoanGivenAgorot: totalLoanGivenAg,
+      totalExpenses: fromAg(totalExpensesAg),
+      totalExpensesAgorot: totalExpensesAg,
+      totalOutflows: fromAg(totalOutflowsAg),
+      totalOutflowsAgorot: totalOutflowsAg,
+      totalNet: fromAg(totalNetAg),
+      totalNetAgorot: totalNetAg,
+      totalNetWithInvest: fromAg(addAg(totalNetAg, totalInvestAg)),
+      endBalance: fromAg(balanceAg),
+      endBalanceAgorot: balanceAg,
+      netGrowth: fromAg(netGrowthAg),
+      netGrowthAgorot: netGrowthAg
     };
   }
 
@@ -1926,9 +2053,9 @@
     }
 
     var firstOrigIdx = selected.length ? selected[0].origIdx : 0;
-    var periodStartBalance = firstOrigIdx > 0
-      ? allRows[firstOrigIdx - 1].endBalance
-      : fullSeries.periodStartBalance;
+    var periodStartBalanceAg = firstOrigIdx > 0
+      ? (allRows[firstOrigIdx - 1].endBalanceAgorot != null ? allRows[firstOrigIdx - 1].endBalanceAgorot : toAg(allRows[firstOrigIdx - 1].endBalance))
+      : (fullSeries.periodStartBalanceAgorot != null ? fullSeries.periodStartBalanceAgorot : toAg(fullSeries.periodStartBalance));
 
     var isContiguous = true;
     for (var c = 1; c < selected.length; c++) {
@@ -1938,20 +2065,22 @@
       }
     }
 
-    var totalIncome = 0, totalLoanReturn = 0, totalInvest = 0, totalSpecial = 0, totalOngoing = 0, totalLoanGiven = 0;
+    var totalIncomeAg = 0, totalLoanReturnAg = 0, totalInvestAg = 0, totalSpecialAg = 0, totalOngoingAg = 0, totalLoanGivenAg = 0;
     selected.forEach(function (r) {
-      totalIncome += r.income;
-      totalLoanReturn += r.loanReturn;
-      totalInvest += r.invest;
-      totalSpecial += r.special;
-      totalOngoing += r.ongoing;
-      totalLoanGiven += r.loanGiven;
+      totalIncomeAg = addAg(totalIncomeAg, r.incomeAgorot != null ? r.incomeAgorot : toAg(r.income));
+      totalLoanReturnAg = addAg(totalLoanReturnAg, r.loanReturnAgorot != null ? r.loanReturnAgorot : toAg(r.loanReturn));
+      totalInvestAg = addAg(totalInvestAg, r.investAgorot != null ? r.investAgorot : toAg(r.invest));
+      totalSpecialAg = addAg(totalSpecialAg, r.specialAgorot != null ? r.specialAgorot : toAg(r.special));
+      totalOngoingAg = addAg(totalOngoingAg, r.ongoingAgorot != null ? r.ongoingAgorot : toAg(r.ongoing));
+      totalLoanGivenAg = addAg(totalLoanGivenAg, r.loanGivenAgorot != null ? r.loanGivenAgorot : toAg(r.loanGiven));
     });
-    var totalExpenses = totalSpecial + totalOngoing;
-    var totalOutflows = totalInvest + totalExpenses + totalLoanGiven;
-    var totalNet = totalIncome + totalLoanReturn - totalOutflows;
-    var endBalance = selected.length ? selected[selected.length - 1].endBalance : periodStartBalance;
-    var netGrowth = isContiguous ? (endBalance - periodStartBalance) : totalNet;
+    var totalExpensesAg = addAg(totalSpecialAg, totalOngoingAg);
+    var totalOutflowsAg = sumAg([totalInvestAg, totalExpensesAg, totalLoanGivenAg]);
+    var totalNetAg = sumAg([totalIncomeAg, totalLoanReturnAg, -totalOutflowsAg]);
+    var endBalanceAg = selected.length
+      ? (selected[selected.length - 1].endBalanceAgorot != null ? selected[selected.length - 1].endBalanceAgorot : toAg(selected[selected.length - 1].endBalance))
+      : periodStartBalanceAg;
+    var netGrowthAg = isContiguous ? addAg(endBalanceAg, -periodStartBalanceAg) : totalNetAg;
 
     var viewCurIdx = -1;
     for (var i = 0; i < selected.length; i++) {
@@ -1964,23 +2093,35 @@
     return {
       series: {
         rows: selected,
-        periodStartBalance: periodStartBalance,
+        periodStartBalance: fromAg(periodStartBalanceAg),
+        periodStartBalanceAgorot: periodStartBalanceAg,
         isFiltered: selected.length !== allRows.length,
         isContiguous: isContiguous,
         filterMode: mode,
         totalRowCount: allRows.length,
-        totalIncome: totalIncome,
-        totalLoanReturn: totalLoanReturn,
-        totalInvest: totalInvest,
-        totalSpecial: totalSpecial,
-        totalOngoing: totalOngoing,
-        totalLoanGiven: totalLoanGiven,
-        totalExpenses: totalExpenses,
-        totalOutflows: totalOutflows,
-        totalNet: totalNet,
-        totalNetWithInvest: totalNet + totalInvest,
-        endBalance: endBalance,
-        netGrowth: netGrowth
+        totalIncome: fromAg(totalIncomeAg),
+        totalIncomeAgorot: totalIncomeAg,
+        totalLoanReturn: fromAg(totalLoanReturnAg),
+        totalLoanReturnAgorot: totalLoanReturnAg,
+        totalInvest: fromAg(totalInvestAg),
+        totalInvestAgorot: totalInvestAg,
+        totalSpecial: fromAg(totalSpecialAg),
+        totalSpecialAgorot: totalSpecialAg,
+        totalOngoing: fromAg(totalOngoingAg),
+        totalOngoingAgorot: totalOngoingAg,
+        totalLoanGiven: fromAg(totalLoanGivenAg),
+        totalLoanGivenAgorot: totalLoanGivenAg,
+        totalExpenses: fromAg(totalExpensesAg),
+        totalExpensesAgorot: totalExpensesAg,
+        totalOutflows: fromAg(totalOutflowsAg),
+        totalOutflowsAgorot: totalOutflowsAg,
+        totalNet: fromAg(totalNetAg),
+        totalNetAgorot: totalNetAg,
+        totalNetWithInvest: fromAg(addAg(totalNetAg, totalInvestAg)),
+        endBalance: fromAg(endBalanceAg),
+        endBalanceAgorot: endBalanceAg,
+        netGrowth: fromAg(netGrowthAg),
+        netGrowthAgorot: netGrowthAg
       },
       mode: mode,
       fallbackNote: fallbackNote,
@@ -2882,6 +3023,7 @@
   BudgetApp.getRowSubItems = getRowSubItems;
   BudgetApp.applyCategoryTargetToRow = applyCategoryTargetToRow;
   BudgetApp.sumSubItems = sumSubItems;
+  BudgetApp.sumSubItemsAgorot = sumSubItemsAgorot;
   BudgetApp.formatSubItemsSummary = formatSubItemsSummary;
   BudgetApp.parseNoteIntoSubItems = parseNoteIntoSubItems;
   BudgetApp.canParseNoteToSubItems = canParseNoteToSubItems;
