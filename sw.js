@@ -1,15 +1,16 @@
-const CACHE_NAME = 'budget-app-shell-v32';
+const CACHE_NAME = 'budget-app-shell-v33';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './js/theme-init.js?v=27',
-  './styles.css?v=30',
+  './styles.css?v=31',
   './firebase-config.js?v=30',
   './charts.js?v=27',
-  './js/core.js?v=30',
+  './js/schema.js?v=31',
+  './js/core.js?v=31',
   './js/ai-logic.js?v=30',
   './js/gemini.js?v=30',
-  './js/sync.js?v=30',
+  './js/sync.js?v=31',
   './js/insights.js?v=30',
   './js/month-close.js?v=27',
   './js/loans.js?v=27',
