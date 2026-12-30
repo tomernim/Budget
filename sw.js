@@ -1,19 +1,20 @@
-const CACHE_NAME = 'budget-app-shell-v28';
+const CACHE_NAME = 'budget-app-shell-v29';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './js/theme-init.js?v=27',
   './styles.css?v=28',
-  './firebase-config.js?v=27',
+  './firebase-config.js?v=29',
   './charts.js?v=27',
-  './js/core.js?v=27',
-  './js/gemini.js?v=27',
-  './js/sync.js?v=27',
-  './js/insights.js?v=27',
+  './js/core.js?v=29',
+  './js/ai-logic.js?v=29',
+  './js/gemini.js?v=29',
+  './js/sync.js?v=29',
+  './js/insights.js?v=29',
   './js/month-close.js?v=27',
   './js/loans.js?v=27',
   './js/general-notes.js?v=27',
-  './js/simulator.js?v=27',
+  './js/simulator.js?v=29',
   './app.js?v=27',
   './manifest.json',
   './icons/favicon.svg?v=2',
@@ -28,6 +29,13 @@ const PINNED_SDK_ASSETS = [
   'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js',
   'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js'
+];
+
+// Lazy-loaded modular Firebase AI Logic + App Check SDKs (runtime-cached only, never fetched on install)
+const RUNTIME_SDK_ASSETS = [
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js',
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js',
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js'
 ];
 
 self.addEventListener('install', (event) => {
@@ -52,9 +60,14 @@ self.addEventListener('install', (event) => {
           } catch (_) {}
         })
       );
-      await self.skipWaiting();
     })
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -71,8 +84,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Cache-first with background revalidation for the 3 pinned Firebase SDK scripts
-  if (PINNED_SDK_ASSETS.includes(req.url)) {
+  // Cache-first with background revalidation for pinned Firebase SDK scripts (compat + lazy AI Logic modular)
+  if (PINNED_SDK_ASSETS.includes(req.url) || RUNTIME_SDK_ASSETS.includes(req.url)) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(req.url).then((cached) => {
