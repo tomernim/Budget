@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@700;800;900&display=swap" rel="stylesheet" />
   <script src="js/theme-init.js?v=27"></script>
-  <link rel="stylesheet" href="styles.css?v=31" />
+  <link rel="stylesheet" href="styles.css?v=32" />
 </head>
 <body>
 
@@ -230,6 +230,7 @@
 
         <div id="mainKpis" class="summary-strip"></div>
         <div id="mainCashflowAlerts" class="alerts-strip hidden" aria-live="polite"></div>
+        <div id="mainRecurringAlerts" class="alerts-strip hidden" aria-live="polite"></div>
 
         <div class="card table-card">
           <div class="between table-card-header">
@@ -246,6 +247,11 @@
               <button id="openMonthCloseBtn" type="button" class="btn btn-outlined" title="סגירת חודש והתאמה ליתרת הבנק והאשראי">
                 <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg></span>
                 <span>סגירת חודש</span>
+              </button>
+              <button id="openRecurringBtn" type="button" class="btn btn-outlined" title="מעקב אחר תנועות קבועות">
+                <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg></span>
+                <span>תנועות קבועות</span>
+                <span id="recurringDueBadge" class="recurring-due-badge hidden"></span>
               </button>
               <button id="toggleAllMainNotesBtn" type="button" class="btn btn-outlined">
                 <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8l6-6V5c0-1.1-.9-2-2-2zm-7 16v-4c0-.55.45-1 1-1h4l-5 5zm5-9H7V8h10v2zm-3 4H7v-2h7v2z"/></svg></span>
@@ -620,6 +626,17 @@
 
       <div class="modal-section stack">
         <div class="modal-section-title">
+          <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg></span>
+          <span>תנועות קבועות</span>
+        </div>
+        <div class="muted" style="font-size: 12px;">מעקב אחר הכנסות והוצאות קבועות (מעקב בלבד, לא משנה את שורות החודש).</div>
+        <div class="row">
+          <button id="openRecurringFromSettingsBtn" type="button" class="btn btn-outlined">ניהול תנועות קבועות</button>
+        </div>
+      </div>
+
+      <div class="modal-section stack">
+        <div class="modal-section-title">
           <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
           <span>גיבוי וייבוא נתונים</span>
         </div>
@@ -807,6 +824,119 @@
     </div>
   </div>
 
+  <!-- RECURRING TRANSACTIONS MODAL -->
+  <div id="recurringModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="recurringModalTitle">
+    <div class="card stack recurring-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="recurringModalTitle" class="modal-title">תנועות קבועות</h2>
+          <div class="muted recurring-tracking-note">מעקב בלבד, לא משנה את שורות החודש</div>
+        </div>
+        <button id="closeRecurringModalBtn" type="button" class="icon-btn icon-btn-tonal" aria-label="סגור">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.3 5.71a.996.996 0 0 0-1.41 0L12 10.59 7.11 5.7A.996.996 0 1 0 5.7 7.11L10.59 12 5.7 16.89a.996.996 0 1 0 1.41 1.41L12 13.41l4.89 4.89a.996.996 0 1 0 1.41-1.41L13.41 12l4.89-4.89c.38-.38.38-1.02 0-1.4z"/></svg></span>
+        </button>
+      </div>
+
+      <div class="modal-section stack">
+        <div class="between" style="gap: 8px; flex-wrap: wrap;">
+          <div class="modal-section-title">מופעים קרובים (60 הימים הקרובים)</div>
+          <span id="recUpcomingCountBadge" class="muted" style="font-size: 12px;"></span>
+        </div>
+        <div id="recOccurrencesList" class="recurring-list" aria-live="polite"></div>
+      </div>
+
+      <div class="modal-section stack">
+        <div class="between" style="gap: 8px; flex-wrap: wrap;">
+          <div class="row" style="gap: 8px;">
+            <div class="modal-section-title">תבניות קבועות</div>
+            <span id="recTemplatesCountBadge" class="muted" style="font-size: 12px;"></span>
+          </div>
+          <button id="recToggleAddFormBtn" type="button" class="btn btn-primary">תבנית חדשה</button>
+        </div>
+
+        <div id="recTemplateFormWrap" class="recurring-form-wrap stack hidden">
+          <div id="recFormTitle" class="recurring-form-title">תבנית קבועה חדשה</div>
+          <div class="recurring-form-grid">
+            <div class="loan-field">
+              <label for="recFormName" class="loan-field-label">שם</label>
+              <input id="recFormName" type="text" class="input" placeholder="לדוגמה: שכירות / ספוטיפיי" />
+            </div>
+            <div class="loan-field">
+              <label for="recFormKind" class="loan-field-label">סוג</label>
+              <select id="recFormKind" class="input">
+                <option value="expense">הוצאה</option>
+                <option value="income">הכנסה</option>
+              </select>
+            </div>
+            <div class="loan-field">
+              <label for="recFormAmount" class="loan-field-label">סכום (₪)</label>
+              <input id="recFormAmount" type="text" inputmode="decimal" dir="ltr" class="input num" placeholder="לדוגמה: 3500" />
+            </div>
+            <div class="loan-field">
+              <label for="recFormCategory" class="loan-field-label">קטגוריה (אופציונלי)</label>
+              <input id="recFormCategory" type="text" class="input" placeholder="לדוגמה: דיור / מינויים" />
+            </div>
+            <div class="loan-field">
+              <label for="recFormFreq" class="loan-field-label">תדירות</label>
+              <select id="recFormFreq" class="input">
+                <option value="monthly">חודשי</option>
+                <option value="yearly">שנתי</option>
+                <option value="weekly">שבועי</option>
+              </select>
+            </div>
+            <div id="recFormDayWrap" class="loan-field">
+              <label for="recFormDayOfMonth" class="loan-field-label">יום בחודש (1–31)</label>
+              <input id="recFormDayOfMonth" type="number" min="1" max="31" class="input num" dir="ltr" value="1" />
+            </div>
+            <div id="recFormMonthWrap" class="loan-field hidden">
+              <label for="recFormMonthOfYear" class="loan-field-label">חודש בשנה (1–12)</label>
+              <select id="recFormMonthOfYear" class="input">
+                <option value="1">ינואר</option>
+                <option value="2">פברואר</option>
+                <option value="3">מרץ</option>
+                <option value="4">אפריל</option>
+                <option value="5">מאי</option>
+                <option value="6">יוני</option>
+                <option value="7">יולי</option>
+                <option value="8">אוגוסט</option>
+                <option value="9">ספטמבר</option>
+                <option value="10">אוקטובר</option>
+                <option value="11">נובמבר</option>
+                <option value="12">דצמבר</option>
+              </select>
+            </div>
+            <div id="recFormWeeksWrap" class="loan-field hidden">
+              <label for="recFormIntervalWeeks" class="loan-field-label">כל כמה שבועות</label>
+              <input id="recFormIntervalWeeks" type="number" min="1" max="52" class="input num" dir="ltr" value="1" />
+            </div>
+            <div class="loan-field">
+              <label for="recFormStartDate" class="loan-field-label">תאריך התחלה</label>
+              <input id="recFormStartDate" type="date" class="input num" dir="ltr" />
+            </div>
+            <div class="loan-field">
+              <label for="recFormEndDate" class="loan-field-label">תאריך סיום (אופציונלי)</label>
+              <input id="recFormEndDate" type="date" class="input num" dir="ltr" />
+            </div>
+          </div>
+          <div class="loan-field">
+            <label for="recFormNote" class="loan-field-label">הערה (אופציונלי)</label>
+            <input id="recFormNote" type="text" class="input" placeholder="פרטים נוספים למעקב..." />
+          </div>
+          <label class="recurring-active-check">
+            <input id="recFormActive" type="checkbox" checked />
+            <span>תבנית פעילה</span>
+          </label>
+          <div class="row" style="justify-content: flex-end;">
+            <button id="recFormCancelBtn" type="button" class="btn btn-outlined">ביטול</button>
+            <button id="recFormSaveBtn" type="button" class="btn btn-primary">הוסף תבנית</button>
+          </div>
+        </div>
+
+        <div id="recTemplatesList" class="recurring-list" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- CONFIRM DELETE MODAL -->
   <div id="confirmModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
     <div class="card stack" style="width: 100%; max-width: 390px;">
@@ -831,16 +961,18 @@
   <!-- App Shell Scripts (served instantaneously from SW cache; Firebase SDKs load asynchronously in js/sync.js) -->
   <script src="firebase-config.js?v=30" defer></script>
   <script src="charts.js?v=27" defer></script>
-  <script src="js/schema.js?v=31" defer></script>
-  <script src="js/core.js?v=31" defer></script>
+  <script src="js/money.js?v=32" defer></script>
+  <script src="js/schema.js?v=32" defer></script>
+  <script src="js/core.js?v=32" defer></script>
   <script src="js/ai-logic.js?v=30" defer></script>
   <script src="js/gemini.js?v=30" defer></script>
-  <script src="js/sync.js?v=31" defer></script>
+  <script src="js/sync.js?v=32" defer></script>
   <script src="js/insights.js?v=30" defer></script>
   <script src="js/month-close.js?v=27" defer></script>
   <script src="js/loans.js?v=27" defer></script>
   <script src="js/general-notes.js?v=27" defer></script>
   <script src="js/simulator.js?v=30" defer></script>
-  <script src="app.js?v=30" defer></script>
+  <script src="js/recurring.js?v=32" defer></script>
+  <script src="app.js?v=32" defer></script>
 </body>
 </html>
