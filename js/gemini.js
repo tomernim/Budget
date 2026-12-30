@@ -20,16 +20,10 @@
     return 'Gemini';
   }
 
-  // ==================== API KEY & MODEL MANAGEMENT ====================
-  function getGeminiApiKey() {
-    var synced = S.appPayload && S.appPayload.aiSettings && typeof S.appPayload.aiSettings.apiKey === 'string'
-      ? S.appPayload.aiSettings.apiKey.trim()
-      : '';
-    if (synced) return synced;
-    var local = A.safeLocGet(C.GEMINI_KEY_STORAGE);
-    return local ? String(local).trim() : '';
-  }
+  // Defensive one-time cleanup of any legacy device-local Gemini key
+  if (A.safeLocDel) A.safeLocDel('budget_v2_gemini_key');
 
+  // ==================== MODEL MANAGEMENT ====================
   function getGeminiModel() {
     var synced = S.appPayload && S.appPayload.aiSettings && typeof S.appPayload.aiSettings.model === 'string'
       ? S.appPayload.aiSettings.model.trim()
@@ -39,62 +33,32 @@
     return (local && String(local).trim()) ? String(local).trim() : DEFAULT_MODEL;
   }
 
-  function hasGeminiApiKey() {
-    return !!getGeminiApiKey();
-  }
-
-  function syncGeminiLocalFromPayload(payload, opts) {
+  function syncGeminiLocalFromPayload(payload) {
     if (!payload || !payload.aiSettings || typeof payload.aiSettings !== 'object') return;
-    var allowClear = !!(opts && opts.allowClear);
-    if (typeof payload.aiSettings.apiKey === 'string') {
-      var k = payload.aiSettings.apiKey.trim();
-      if (k) A.safeLocSet(C.GEMINI_KEY_STORAGE, k);
-      else if (allowClear) A.safeLocDel(C.GEMINI_KEY_STORAGE);
-    }
     if (typeof payload.aiSettings.model === 'string') {
       var m = payload.aiSettings.model.trim();
       if (m) A.safeLocSet(C.GEMINI_MODEL_STORAGE, m);
     }
   }
 
-  function saveGeminiSettings(apiKey, model) {
+  function saveGeminiModel(model) {
     A.ensurePayloadIntegrity(S.appPayload);
-    var cleanKey = String(apiKey || '').trim();
     var cleanModel = String(model || '').trim() || DEFAULT_MODEL;
+    var prevModel = (S.appPayload.aiSettings && S.appPayload.aiSettings.model) || '';
 
-    S.appPayload.aiSettings = {
-      apiKey: cleanKey,
-      model: cleanModel
-    };
-
-    if (cleanKey) A.safeLocSet(C.GEMINI_KEY_STORAGE, cleanKey);
-    else A.safeLocDel(C.GEMINI_KEY_STORAGE);
+    S.appPayload.aiSettings = { model: cleanModel };
     A.safeLocSet(C.GEMINI_MODEL_STORAGE, cleanModel);
 
-    if (A.persistState) A.persistState();
+    if (prevModel !== cleanModel && A.persistState) A.persistState();
     renderGeminiSettingsInModal();
     if (A.renderAll) A.renderAll();
   }
 
   function renderGeminiSettingsInModal() {
-    var keyInp = document.getElementById('geminiApiKeyInput');
     var modelSel = document.getElementById('geminiModelSelect');
     var statusEl = document.getElementById('geminiStatusBadge');
-    var clearBtn = document.getElementById('clearGeminiKeyBtn');
-    var toggleVisBtn = document.getElementById('toggleGeminiKeyVisBtn');
-
-    var curKey = getGeminiApiKey();
     var curModel = getGeminiModel();
-    var masked = curKey ? (curKey.length > 8 ? (curKey.slice(0, 4) + '•••' + curKey.slice(-4)) : '••••') : '';
 
-    if (keyInp) {
-      keyInp.value = '';
-      keyInp.type = 'password';
-      keyInp.placeholder = curKey
-        ? ('מפתח שמור (' + masked + ') — הדבק מפתח חדש להחלפה')
-        : 'AIzaSy...';
-    }
-    if (toggleVisBtn) toggleVisBtn.textContent = 'הצג';
     if (modelSel) {
       var exists = AVAILABLE_MODELS.some(function (m) { return m.id === curModel; });
       modelSel.innerHTML = AVAILABLE_MODELS.map(function (m) {
@@ -102,15 +66,9 @@
       }).join('') + (!exists ? ('<option value="' + A.esc(curModel) + '" selected>' + A.esc(curModel) + '</option>') : '');
     }
     if (statusEl) {
-      if (curKey) {
-        statusEl.textContent = 'מחובר (' + masked + ')';
-        statusEl.className = 'muted';
-      } else {
-        statusEl.textContent = '';
-        statusEl.className = 'muted hidden';
-      }
+      statusEl.textContent = 'Firebase AI Logic';
+      statusEl.className = 'muted';
     }
-    if (clearBtn) clearBtn.classList.toggle('hidden', !curKey);
   }
 
   function openGeminiSettingsModal() {
@@ -119,8 +77,8 @@
       cloudBtn.click();
     } else {
       var modal = document.getElementById('cloudModal');
-      var keyInp = document.getElementById('geminiApiKeyInput');
-      if (A.openModalA11y) A.openModalA11y(modal, keyInp);
+      var modelSel = document.getElementById('geminiModelSelect');
+      if (A.openModalA11y) A.openModalA11y(modal, modelSel);
       else if (modal) modal.classList.remove('hidden');
       renderGeminiSettingsInModal();
     }
@@ -128,9 +86,9 @@
       var modalEl = document.getElementById('cloudModal');
       if (modalEl && modalEl.classList.contains('hidden')) return;
       var sec = document.getElementById('geminiSettingsSection');
-      var inp = document.getElementById('geminiApiKeyInput');
+      var focusTarget = document.getElementById('geminiModelSelect') || document.getElementById('testGeminiConnectionBtn');
       if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      if (inp) inp.focus();
+      if (focusTarget) focusTarget.focus();
     }, 80);
   }
 
@@ -153,7 +111,10 @@
     var curIdx = A.findCurrentMonthIndex(series.rows);
     var cushion = Math.max(0, Number(m.v2SafetyCushion) || 0);
     var now = new Date();
-    var currentHebrewMonth = (C.HEBREW_MONTHS && C.HEBREW_MONTHS[now.getMonth()]) || '';
+    var todayIl = A.formatIsraelDateYmd(now);
+    var ilYear = Number(todayIl.slice(0, 4)) || now.getFullYear();
+    var ilMonthIdx = (Number(todayIl.slice(5, 7)) || (now.getMonth() + 1)) - 1;
+    var currentHebrewMonth = (C.HEBREW_MONTHS && C.HEBREW_MONTHS[ilMonthIdx]) || '';
 
     var futureRows = (curIdx >= 0 && curIdx < series.rows.length)
       ? series.rows.slice(curIdx)
@@ -498,8 +459,8 @@
     var futureFromCurCount = curIdx >= 0 ? Math.max(0, series.rows.length - curIdx) : series.rows.length;
 
     var ctx = {
-      todayIso: now.toISOString().slice(0, 10),
-      currentYear: now.getFullYear(),
+      todayIso: todayIl,
+      currentYear: ilYear,
       currentHebrewMonth: currentHebrewMonth,
       currentMonthIdx: curIdx,
       currency: 'ILS (₪)',
@@ -564,7 +525,7 @@
     };
   }
 
-  // ==================== GEMINI REST API CLIENT ====================
+  // ==================== FIREBASE AI LOGIC CLIENT & JSON PARSING ====================
   function escapeRawControlCharsInJsonStrings(str) {
     var out = '';
     var inString = false;
@@ -627,22 +588,37 @@
     return { ok: false, error: lastErr };
   }
 
-  function extractJsonFromGeminiResponse(respJson) {
-    var candidates = respJson && respJson.candidates;
-    if (!Array.isArray(candidates) || !candidates.length) {
-      var blockReason = respJson && respJson.promptFeedback && respJson.promptFeedback.blockReason;
+  function extractJsonFromGeminiResponse(resp) {
+    var candidates = resp && resp.candidates;
+    var textChunks = [];
+    var finishReason = '';
+
+    if (Array.isArray(candidates) && candidates.length) {
+      var cand = candidates[0];
+      finishReason = String((cand && cand.finishReason) || '').toUpperCase();
+      var parts = (cand && cand.content && cand.content.parts) || [];
+      parts.forEach(function (p) {
+        if (p && typeof p.text === 'string' && !p.thought) {
+          textChunks.push(p.text);
+        }
+      });
+    } else if (!resp || typeof resp.text !== 'function') {
+      var blockReason = resp && resp.promptFeedback && resp.promptFeedback.blockReason;
       throw new Error(blockReason ? ('התגובה נחסמה על ידי Gemini (' + blockReason + ')') : 'לא התקבלה תשובה מ-Gemini');
     }
-    var cand = candidates[0];
-    var finishReason = String((cand && cand.finishReason) || '').toUpperCase();
-    var parts = (cand && cand.content && cand.content.parts) || [];
-    var textChunks = [];
-    parts.forEach(function (p) {
-      if (p && typeof p.text === 'string' && !p.thought) {
-        textChunks.push(p.text);
-      }
-    });
+
     var rawText = textChunks.join('').trim();
+    if (!rawText && resp && typeof resp.text === 'function') {
+      try {
+        rawText = String(resp.text() || '').trim();
+      } catch (textErr) {
+        var blockReasonFb = resp && resp.promptFeedback && resp.promptFeedback.blockReason;
+        if (blockReasonFb) {
+          throw new Error('התגובה נחסמה על ידי Gemini (' + blockReasonFb + ')');
+        }
+      }
+    }
+
     if (!rawText) {
       if (finishReason === 'MAX_TOKENS') {
         var emptyTruncErr = new Error('התשובה מ-Gemini נקטעה באמצע — נסה שוב');
@@ -652,6 +628,10 @@
       }
       if (finishReason === 'SAFETY' || finishReason === 'RECITATION') {
         throw new Error('התגובה נחסמה על ידי מסנני Gemini');
+      }
+      var br = resp && resp.promptFeedback && resp.promptFeedback.blockReason;
+      if (br) {
+        throw new Error('התגובה נחסמה על ידי Gemini (' + br + ')');
       }
       throw new Error('תשובת Gemini הגיעה ריקה — נסה שוב');
     }
@@ -671,113 +651,13 @@
     throw badJsonErr;
   }
 
-  function mapGeminiHttpError(status, errMsg) {
-    var lower = String(errMsg || '').toLowerCase();
-    if (status === 401 || status === 403 || lower.indexOf('api key not valid') >= 0 || lower.indexOf('api_key_invalid') >= 0) {
-      return 'מפתח ה-Gemini אינו תקין או שאין לו הרשאה — בדוק את המפתח בהגדרות';
-    }
-    if (status === 429 || lower.indexOf('quota') >= 0 || lower.indexOf('rate limit') >= 0 || lower.indexOf('resource_exhausted') >= 0) {
-      return 'הגעת זמנית למגבלת הקצב החינמית של Gemini — המתן כדקה ונסה שוב';
-    }
-    if (status === 404) {
-      return 'המודל שנבחר אינו זמין כרגע עבור המפתח הזה';
-    }
-    if (status >= 500) {
-      return 'שרתי Gemini עמוסים כרגע — נסה שוב בעוד כמה שניות';
-    }
-    return errMsg ? ('שגיאת Gemini: ' + errMsg) : 'שגיאה בקריאה ל-Gemini';
-  }
-
-  function executeGeminiRequest(apiKey, model, payload, reqOpts) {
-    reqOpts = reqOpts || {};
-    var timeoutMs = Number(reqOpts.timeoutMs) > 0 ? Number(reqOpts.timeoutMs) : 45000;
-    var extSignal = reqOpts.signal || null;
-
-    if (extSignal && extSignal.aborted) {
-      var preAbort = new Error('הבקשה בוטלה');
-      preAbort.code = 'ABORTED';
-      preAbort.aborted = true;
-      return Promise.reject(preAbort);
-    }
-
-    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timedOut = false;
-    var userAborted = false;
-    var timer = null;
-    var onExtAbort = null;
-
-    if (ctrl) {
-      timer = setTimeout(function () {
-        timedOut = true;
-        try { ctrl.abort(); } catch (e) {}
-      }, timeoutMs);
-      if (extSignal && typeof extSignal.addEventListener === 'function') {
-        onExtAbort = function () {
-          userAborted = true;
-          try { ctrl.abort(); } catch (e) {}
-        };
-        extSignal.addEventListener('abort', onExtAbort, { once: true });
-      }
-    }
-
-    function cleanup() {
-      if (timer) { clearTimeout(timer); timer = null; }
-      if (extSignal && onExtAbort && typeof extSignal.removeEventListener === 'function') {
-        try { extSignal.removeEventListener('abort', onExtAbort); } catch (e) {}
-        onExtAbort = null;
-      }
-    }
-
-    var fetchOpts = {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify(payload)
-    };
-    if (ctrl) fetchOpts.signal = ctrl.signal;
-
-    return fetch(url, fetchOpts).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (body) {
-        cleanup();
-        if (!res.ok) {
-          var apiErr = (body && body.error && body.error.message) ? body.error.message : '';
-          var err = new Error(mapGeminiHttpError(res.status, apiErr));
-          err.status = res.status;
-          err.rawMessage = apiErr;
-          throw err;
-        }
-        return body;
-      });
-    }, function () {
-      cleanup();
-      if (userAborted || (extSignal && extSignal.aborted)) {
-        var abErr = new Error('הבקשה בוטלה');
-        abErr.code = 'ABORTED';
-        abErr.aborted = true;
-        throw abErr;
-      }
-      if (timedOut) {
-        var toErr = new Error('הקריאה ל-Gemini ארכה זמן רב מדי (פג תוקף) — נסה שוב');
-        toErr.code = 'TIMEOUT';
-        toErr.status = 408;
-        throw toErr;
-      }
-      var netErr = new Error('אין חיבור לרשת — בדוק את האינטרנט ונסה שוב');
-      netErr.status = 0;
-      throw netErr;
-    });
-  }
-
   function callGeminiJson(opts) {
     opts = opts || {};
-    var apiKey = opts.apiKeyOverride != null ? String(opts.apiKeyOverride).trim() : getGeminiApiKey();
-    if (!apiKey) {
-      var noKeyErr = new Error('טרם הוגדר מפתח Gemini — לחץ על "הגדר מפתח Gemini" כדי לחבר');
-      noKeyErr.code = 'NO_KEY';
-      return Promise.reject(noKeyErr);
+    if (!A.aiLogic || typeof A.aiLogic.generateContent !== 'function') {
+      var missingErr = new Error('שירות ה-AI (Firebase AI Logic) אינו זמין כרגע — כל החישובים המקומיים ממשיכים לעבוד כרגיל.');
+      missingErr.code = 'AI_UNAVAILABLE';
+      missingErr.nonRetryable = true;
+      return Promise.reject(missingErr);
     }
 
     var primaryModel = opts.modelOverride || getGeminiModel() || DEFAULT_MODEL;
@@ -802,7 +682,7 @@
       generationConfig: genConfig
     };
     if (opts.systemPrompt) {
-      reqBody.systemInstruction = { parts: [{ text: String(opts.systemPrompt) }] };
+      reqBody.systemInstruction = String(opts.systemPrompt);
     }
 
     var netOpts = {
@@ -811,9 +691,14 @@
     };
 
     function runWithModel(modelName, bodyToSend, allowStripThinking, allowJsonRetry) {
-      return executeGeminiRequest(apiKey, modelName, bodyToSend, netOpts).then(function (respJson) {
+      return A.aiLogic.generateContent({
+        model: modelName,
+        contents: bodyToSend.contents,
+        systemInstruction: bodyToSend.systemInstruction,
+        generationConfig: bodyToSend.generationConfig
+      }, netOpts).then(function (resp) {
         return {
-          data: extractJsonFromGeminiResponse(respJson),
+          data: extractJsonFromGeminiResponse(resp),
           modelUsed: modelName
         };
       }).catch(function (err) {
@@ -846,7 +731,7 @@
     }
 
     return runWithModel(primaryModel, reqBody, true, true).catch(function (err) {
-      if (err && (err.aborted || err.code === 'ABORTED')) throw err;
+      if (err && (err.aborted || err.code === 'ABORTED' || err.nonRetryable)) throw err;
       // Automatic fallback to Flash-Lite if primary model is unavailable / rate-limited
       var canFallback = !opts.disableFallback && primaryModel !== FALLBACK_MODEL &&
         err && (err.status === 404 || err.status === 429 || err.status === 503);
@@ -857,11 +742,10 @@
     });
   }
 
-  function testGeminiConnection(apiKey, model) {
+  function testGeminiConnection(model) {
     var started = Date.now();
     return callGeminiJson({
-      apiKeyOverride: apiKey,
-      modelOverride: model || DEFAULT_MODEL,
+      modelOverride: model || getGeminiModel() || DEFAULT_MODEL,
       disableFallback: true,
       timeoutMs: 20000,
       thinkingLevel: 'minimal',
@@ -887,11 +771,7 @@
 
   // ==================== SETTINGS MODAL HANDLERS ====================
   function setupGeminiHandlers() {
-    var saveBtn = document.getElementById('saveGeminiSettingsBtn');
-    var testBtn = document.getElementById('testGeminiKeyBtn');
-    var clearBtn = document.getElementById('clearGeminiKeyBtn');
-    var toggleVisBtn = document.getElementById('toggleGeminiKeyVisBtn');
-    var keyInp = document.getElementById('geminiApiKeyInput');
+    var testBtn = document.getElementById('testGeminiConnectionBtn');
     var modelSel = document.getElementById('geminiModelSelect');
     var feedbackEl = document.getElementById('geminiTestFeedback');
 
@@ -907,65 +787,28 @@
       feedbackEl.classList.remove('hidden');
     }
 
-    if (toggleVisBtn && keyInp) {
-      toggleVisBtn.addEventListener('click', function () {
-        var isPwd = keyInp.type === 'password';
-        keyInp.type = isPwd ? 'text' : 'password';
-        toggleVisBtn.textContent = isPwd ? 'הסתר' : 'הצג';
-      });
-    }
-
-    if (saveBtn) {
-      saveBtn.addEventListener('click', function () {
-        var enteredKey = keyInp ? keyInp.value.trim() : '';
-        var existingKey = getGeminiApiKey();
-        var effectiveKey = enteredKey || existingKey;
-        var modelVal = modelSel ? modelSel.value : DEFAULT_MODEL;
-        saveGeminiSettings(effectiveKey, modelVal);
-        setFeedback(
-          effectiveKey
-            ? (enteredKey
-                ? (A.isCloudConfigured && A.isCloudConfigured()
-                    ? 'מפתח Gemini נשמר ומסונכרן בחשבון הענן האישי שלך (מחשב + טלפון).'
-                    : 'מפתח Gemini נשמר בדפדפן.')
-                : 'הגדרות מודל Gemini נשמרו (המפתח הקיים נשמר ללא שינוי).')
-            : 'הגדרות המודל נשמרו (טרם הוזן מפתח).',
-          effectiveKey ? 'good' : 'info'
-        );
-        A.showToast(effectiveKey ? 'הגדרות Gemini נשמרו' : 'הגדרות מודל Gemini נשמרו');
-      });
-    }
-
-    if (clearBtn) {
-      clearBtn.addEventListener('click', function () {
-        if (keyInp) keyInp.value = '';
-        saveGeminiSettings('', modelSel ? modelSel.value : DEFAULT_MODEL);
-        setFeedback('מפתח Gemini נמחק.', 'info');
-        A.showToast('מפתח Gemini נמחק');
+    if (modelSel) {
+      modelSel.addEventListener('change', function () {
+        saveGeminiModel(modelSel.value);
+        setFeedback('', 'info');
+        A.showToast('מודל ה-AI עודכן');
       });
     }
 
     if (testBtn) {
       testBtn.addEventListener('click', function () {
-        var keyVal = (keyInp && keyInp.value.trim()) || getGeminiApiKey();
         var modelVal = modelSel ? modelSel.value : getGeminiModel();
-        if (!keyVal) {
-          setFeedback('הדבק קודם מפתח Gemini מ-Google AI Studio.', 'warn');
-          if (keyInp) keyInp.focus();
-          return;
-        }
         testBtn.disabled = true;
         var prevTxt = testBtn.textContent;
         testBtn.textContent = 'בודק...';
-        setFeedback('מתחבר ל-Gemini...', 'info');
-        testGeminiConnection(keyVal, modelVal)
+        setFeedback('בודק חיבור ל-Firebase AI Logic...', 'info');
+        testGeminiConnection(modelVal)
           .then(function (res) {
             testBtn.disabled = false;
             testBtn.textContent = prevTxt;
-            saveGeminiSettings(keyVal, modelVal);
             var sec = (res.latencyMs / 1000).toFixed(1);
-            setFeedback('החיבור תקין! מודל פעיל: ' + getGeminiModelLabel(res.modelUsed) + ' (' + sec + ' שנ׳) — המפתח נשמר אוטומטית.', 'good');
-            A.showToast('חיבור ל-Gemini אומת ונשמר');
+            setFeedback('החיבור תקין! מודל פעיל: ' + getGeminiModelLabel(res.modelUsed) + ' (' + sec + ' שנ׳)', 'good');
+            A.showToast('חיבור ל-Gemini AI אומת');
           })
           .catch(function (err) {
             testBtn.disabled = false;
@@ -979,11 +822,9 @@
   A.GEMINI_MODELS = AVAILABLE_MODELS;
   A.DEFAULT_GEMINI_MODEL = DEFAULT_MODEL;
   A.getGeminiModelLabel = getGeminiModelLabel;
-  A.getGeminiApiKey = getGeminiApiKey;
   A.getGeminiModel = getGeminiModel;
-  A.hasGeminiApiKey = hasGeminiApiKey;
   A.syncGeminiLocalFromPayload = syncGeminiLocalFromPayload;
-  A.saveGeminiSettings = saveGeminiSettings;
+  A.saveGeminiModel = saveGeminiModel;
   A.renderGeminiSettingsInModal = renderGeminiSettingsInModal;
   A.openGeminiSettingsModal = openGeminiSettingsModal;
   A.buildBudgetAiContext = buildBudgetAiContext;
