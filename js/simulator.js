@@ -666,7 +666,7 @@
       extraMonthsBeyondTable: extraMonths,
       feasibility: gap <= 0 ? 'already_covered' : (perMonthGap <= 1000 ? 'comfortable' : (perMonthGap <= 2500 ? 'achievable' : 'tight')),
       feasibilityHeadline: headline,
-      extraContextNote: 'חישוב מקומי בסיסי — חבר מפתח Gemini בהגדרות כדי לשוחח בחופשיות ולקבל התאמה אישית.',
+      extraContextNote: 'חישוב מקומי בסיסי (ללא AI) — ניתן להפעיל את ניתוח ה-AI עם Gemini לקבלת התאמה אישית ושיחת המשך.',
       options: options
     };
   }
@@ -742,7 +742,7 @@
     simState.apiContents = [];
 
     var ctxPack = A.buildBudgetAiContext();
-    if (useLocalOnly || !A.hasGeminiApiKey()) {
+    if (useLocalOnly) {
       var localRaw = parsePromptLocally(promptText, ctxPack);
       simState.currentPlan = verifyAndEnrichPlan(localRaw);
       simState.selectedOptionIdx = 0;
@@ -817,12 +817,6 @@
         document.getElementById('aiSimPromptInput').value = followupText;
       }
       runGoalSimulation(false);
-      return;
-    }
-
-    if (!A.hasGeminiApiKey()) {
-      A.showToast('לשיחת המשך והתאמות חופשיות חבר מפתח Gemini בהגדרות (חינמי)');
-      if (A.openGeminiSettingsModal) A.openGeminiSettingsModal();
       return;
     }
 
@@ -1092,7 +1086,6 @@
   }
 
   function renderFollowupCardHtml() {
-    var hasKey = A.hasGeminiApiKey && A.hasGeminiApiKey();
     var geminiIcon = A.ICONS && A.ICONS.gemini ? '<span class="icon icon-xs">' + A.ICONS.gemini + '</span>' : '';
     var threadHtml = '';
     if (simState.thread.length > 0) {
@@ -1137,9 +1130,9 @@
       errBanner +
       chipsHtml +
       '<div class="ai-followup-input-row">' +
-        '<textarea id="aiSimFollowupInput" class="ai-followup-textarea" rows="2" placeholder="' + (hasKey ? 'לדוגמה: באפריל יש לי חתונה אז אל תקצץ שם, ותשאיר את ההשקעה על 25% לפחות...' : 'חבר מפתח Gemini בהגדרות כדי להגיב בחופשיות ולדייק את ההצעות...') + '" aria-label="תגובה להצעות הסימולטור"' + (simState.followupLoading ? ' disabled' : '') + '>' + A.esc(simState.followupDraft || '') + '</textarea>' +
+        '<textarea id="aiSimFollowupInput" class="ai-followup-textarea" rows="2" placeholder="לדוגמה: באפריל יש לי חתונה אז אל תקצץ שם, ותשאיר את ההשקעה על 25% לפחות..." aria-label="תגובה להצעות הסימולטור"' + (simState.followupLoading ? ' disabled' : '') + '>' + A.esc(simState.followupDraft || '') + '</textarea>' +
         '<button id="aiSimFollowupSendBtn" type="button" class="btn btn-outlined ai-followup-send-btn" data-ai-followup-send="1"' + (simState.followupLoading ? ' disabled' : '') + '>' +
-          (simState.followupLoading ? 'מעדכן...' : (hasKey ? 'עדכן הצעות' : 'חבר Gemini')) +
+          (simState.followupLoading ? 'מעדכן...' : 'עדכן הצעות') +
         '</button>' +
       '</div>' +
     '</div>';
@@ -1187,7 +1180,7 @@
           '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
             '<button type="button" class="btn btn-outlined" data-ai-sim-retry="1">נסה שוב עם Gemini</button>' +
             '<button type="button" class="btn btn-outlined" data-ai-sim-local="1">חשב מקומית ללא Gemini</button>' +
-            '<button type="button" class="btn btn-outlined" data-open-gemini-settings="1">הגדרות Gemini</button>' +
+            '<button type="button" class="btn btn-outlined" data-open-gemini-settings="1">הגדרות AI</button>' +
           '</div>' +
         '</div>';
       return;
@@ -1376,18 +1369,12 @@
 
     var ctxPack = A.buildBudgetAiContext();
     var sum = ctxPack.context.summary;
-    var hasKey = A.hasGeminiApiKey();
 
-    var statusPill = document.getElementById('aiSimKeyStatusPill');
+    var statusPill = document.getElementById('aiSimStatusPill');
     var geminiIconSm = A.ICONS && A.ICONS.gemini ? '<span class="icon icon-sm">' + A.ICONS.gemini + '</span>' : '';
     if (statusPill) {
-      if (hasKey) {
-        statusPill.innerHTML = geminiIconSm + '<span>Gemini מחובר</span>';
-        statusPill.className = 'hero-pill';
-      } else {
-        statusPill.innerHTML = geminiIconSm + '<span>חבר Gemini בהגדרות</span>';
-        statusPill.className = 'hero-pill ai-pill-action';
-      }
+      statusPill.innerHTML = geminiIconSm + '<span>Gemini AI</span>';
+      statusPill.className = 'hero-pill ai-pill-action';
     }
 
     var contextLine = document.getElementById('aiSimContextLine');
@@ -1396,11 +1383,6 @@
         '<span>חודשים בטבלה: <strong>' + sum.totalMonths + '</strong> (' + sum.futureMonthsFromCurrentCount + ' מהחודש והלאה)</span>' +
         '<span>יתרה בסוף התקופה: <strong class="num">' + A.fmt(sum.endOfPlanBalance) + '</strong></span>' +
         '<span>כרית ביטחון: <strong class="num">' + (sum.safetyCushion > 0 ? A.fmt(sum.safetyCushion) : 'לא הוגדרה') + '</strong></span>';
-    }
-
-    var noKeyBanner = document.getElementById('aiSimNoKeyBanner');
-    if (noKeyBanner) {
-      noKeyBanner.classList.toggle('hidden', hasKey);
     }
 
     var examplesWrap = document.getElementById('aiSimExamples');
@@ -1490,7 +1472,7 @@
         return;
       }
 
-      var pillBtn = e.target.closest ? e.target.closest('#aiSimKeyStatusPill') : null;
+      var pillBtn = e.target.closest ? e.target.closest('#aiSimStatusPill') : null;
       if (pillBtn) {
         if (A.openGeminiSettingsModal) A.openGeminiSettingsModal();
         return;
@@ -1542,9 +1524,7 @@
             simState.followupDraft = chipText;
             fInp.focus();
           }
-          if (A.hasGeminiApiKey && A.hasGeminiApiKey()) {
-            runGoalFollowup(chipText);
-          }
+          runGoalFollowup(chipText);
         }
         return;
       }
