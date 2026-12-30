@@ -1,70 +1,51 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model
+// Assumed Data Model (Stage 2: Per-Record + Schema v2, Backward-Compatible with Legacy Blob)
 // ===============================================================
 //
-// Collection path: /users/{userId}/budget
-// Document ID:     main (single-owner personal budget payload)
+// Legacy blob & v2 Meta doc path: /users/{userId}/budget/main
+//   - v2 Meta doc (schemaVersion == 2):
+//       - schemaVersion: int == 2 (required)
+//       - version: int 0..100 (optional)
+//       - rev: int >= 1 (required)
+//       - updatedAt: string <= 64 (required)
+//       - deviceId: string <= 128 (required)
+//       - migratedAt: string <= 64 or null (optional)
+//       - legacyBackupAt: string <= 64 or null (optional)
+//       - mainMeta: map (required) - v2StartBalance, ongoingPresets, collapsed flags,
+//           v2SafetyCushion, v2NovRoundingAdj, lastModifiedAt
+//       - generalNotes: map (optional) - freeText, collapsed (items moved to /notes)
+//       - aiSettings: map (optional) - model (apiKey absent or '')
+//       - aiGoalHistory: list <= 50 (optional)
+//       - aiInsightsCache: map or null (optional)
+//       - aiUsage: map or null (optional)
+//   - Legacy blob doc (no schemaVersion == 2): still accepted during migration / old clients.
 //
-// Top-level fields:
-//   - mainData: map (required)
-//       - v2Rows: list <= 600 (required) - monthly budget rows
-//       - v2StartBalance: number (optional) - opening account balance (may be negative)
-//       - ongoingPresets: list <= 20 (optional) - quick ongoing expense presets
-//       - v2Loans: list <= 500 (optional) - tracked lent/borrowed loans
-//       - v2LoansCollapsed: bool (optional) - loans section UI state
-//       - v2InsightsCollapsed: bool (optional) - insights section UI state
-//       - v2SafetyCushion: number >= 0 (optional) - minimum balance cushion
-//       - v2NovRoundingAdj: number or null (optional) - legacy rounding adjustment
-//       - lastModifiedAt: string <= 64 (optional) - ISO timestamp of last budget edit
-//       - v2Goals: list <= 100 (optional legacy) - removed goals list for compatibility
-//       - v2GoalsCollapsed: bool (optional legacy) - removed goals UI state
-//       - _syncToken: string <= 128 (optional legacy) - legacy Apps Script sync token
-//   - version: number 0..100 (optional) - payload schema version
-//   - updatedAt: string <= 64 (optional) - ISO timestamp written on each sync
-//   - generalNotes: map (optional)
-//       - freeText: string <= 50000 (optional) - free-form notes text
-//       - items: list <= 500 (optional) - unscheduled note/income/expense items
-//       - collapsed: bool (optional) - general notes UI state
-//   - aiSettings: map (optional)
-//       - model: string <= 100 (optional) - selected Gemini model ID (AI runs via Firebase AI Logic, no API key)
-//       - apiKey: '' or absent (optional legacy) - retained only for un-refreshed clients; non-empty values are rejected
-//   - aiGoalHistory: list <= 50 (optional) - recent AI simulator goal prompts
-//   - aiInsightsCache: map or null (optional) - cached Gemini deep insights (v1 & v2)
-//       - promptVersion: number >= 0 (optional, v2+)
-//       - lensId: string <= 64 (optional, v2+)
-//       - lensLabel: string <= 500 (optional, v2+)
-//       - data: map (optional)
-//           - headline: string <= 1000 (optional)
-//           - statusLabel: string <= 200 (optional)
-//           - statusTone: string in ['good', 'warn', 'bad', 'info'] (optional)
-//           - cards: list <= 20 (optional)
-//       - modelUsed: string <= 100 (optional)
-//       - dataHash: string <= 64 (optional)
-//       - updatedAt: string <= 64 (optional)
-//   - aiUsage: map or null (optional) - self-tracked Gemini AI usage counters (America/Los_Angeles)
-//       - v: number 1..10 (optional)
-//       - updatedAt: string <= 64 (optional)
-//       - days: map <= 120 entries (optional) - YYYY-MM-DD -> modelId -> deviceId -> { r, i, o, t }
-//       - months: map <= 48 entries (optional) - YYYY-MM -> modelId -> deviceId -> { r, i, o, t }
-//   - syncClientId: string <= 128 (optional) - device sync identifier
-//   - syncRev: number >= 0 (optional) - monotonic per-client revision counter
-//   - syncToken: string <= 128 (optional) - echo-suppression token
-//   - simulatorData: map or null (optional legacy; strictly schema-validated for un-refreshed PWAs)
-//   - simulatorScenarios: list <= 50 or null (optional legacy)
-//   - activeScenarioId: string <= 128 or null (optional legacy)
+// Per-record collections (shared envelope: id, schemaVersion==2, rev int>=1, updatedAt,
+//   deviceId, deletedAt null|string, sortIndex int>=0, optional conflictOf, conflictAt):
+//   - /users/{userId}/months/{docId}
+//   - /users/{userId}/loans/{docId}
+//   - /users/{userId}/notes/{docId}
+//
+// Pre-migration backups (immutable):
+//   - /users/{userId}/backups/{backupId}
+//       - create/get/list: verified owner only; update/delete: denied
 //
 // ===============================================================
 // Access Matrix (Single-Owner Personal App)
 // ===============================================================
 //
 //   - /users/{userId}/budget/main:
-//       get:    verified owner only (auth.uid == userId && email_verified && email == '148tomer@gmail.com')
-//       list:   denied (app only accesses fixed doc 'main' via doc().get() / onSnapshot())
-//       create: verified owner only + isValidBudgetDoc(request.resource.data)
-//       update: verified owner only + isValidBudgetDoc(request.resource.data)
-//       delete: denied (app never deletes the budget document)
+//       get: verified owner; list: false; create/update: owner + v2 meta OR legacy blob; delete: false
+//   - /users/{userId}/months/{docId}:
+//       get/list/delete: verified owner; create/update: owner + isValidMonthRecord
+//   - /users/{userId}/loans/{docId}:
+//       get/list/delete: verified owner; create/update: owner + isValidLoanRecord
+//   - /users/{userId}/notes/{docId}:
+//       get/list/delete: verified owner; create/update: owner + isValidNoteRecord
+//   - /users/{userId}/backups/{backupId}:
+//       get/list: verified owner; create: owner + isValidBackupDoc; update/delete: false
 //   - All other paths: denied by default
 //
 // ===============================================================
@@ -95,38 +76,21 @@ service cloud.firestore {
       return val is list && val.size() <= maxSize;
     }
 
-    // ==================== DOMAIN VALIDATORS ====================
-    function isValidMainData(m) {
-      return m is map
-        && m.keys().hasAll(['v2Rows'])
-        && m.keys().hasOnly([
-          'v2StartBalance',
-          'ongoingPresets',
-          'v2Rows',
-          'v2Loans',
-          'v2LoansCollapsed',
-          'v2InsightsCollapsed',
-          'v2SafetyCushion',
-          'v2NovRoundingAdj',
-          'lastModifiedAt',
-          'v2Goals',
-          'v2GoalsCollapsed',
-          '_syncToken'
-        ])
-        && isValidList(m.v2Rows, 600)
-        && (!('v2StartBalance' in m) || m.v2StartBalance is number)
-        && (!('v2SafetyCushion' in m) || (m.v2SafetyCushion is number && m.v2SafetyCushion >= 0))
-        && (!('v2NovRoundingAdj' in m) || m.v2NovRoundingAdj == null || m.v2NovRoundingAdj is number)
-        && (!('v2LoansCollapsed' in m) || m.v2LoansCollapsed is bool)
-        && (!('v2InsightsCollapsed' in m) || m.v2InsightsCollapsed is bool)
-        && (!('lastModifiedAt' in m) || isValidString(m.lastModifiedAt, 64))
-        && (!('v2Loans' in m) || isValidList(m.v2Loans, 500))
-        && (!('ongoingPresets' in m) || isValidList(m.ongoingPresets, 20))
-        && (!('v2Goals' in m) || isValidList(m.v2Goals, 100))
-        && (!('v2GoalsCollapsed' in m) || m.v2GoalsCollapsed is bool)
-        && (!('_syncToken' in m) || isValidString(m._syncToken, 128));
+    function isValidRecordEnvelope(data, docId) {
+      return data is map
+        && data.keys().hasAll(['id', 'schemaVersion', 'rev', 'updatedAt', 'deviceId', 'deletedAt', 'sortIndex'])
+        && data.id is string && data.id == docId && data.id.size() <= 120
+        && data.schemaVersion is int && data.schemaVersion == 2
+        && data.rev is int && data.rev >= 1 && data.rev <= 10000000
+        && isValidString(data.updatedAt, 64)
+        && isValidString(data.deviceId, 128)
+        && (data.deletedAt == null || isValidString(data.deletedAt, 64))
+        && data.sortIndex is int && data.sortIndex >= 0 && data.sortIndex <= 10000
+        && (!('conflictOf' in data) || data.conflictOf == null || isValidString(data.conflictOf, 128))
+        && (!('conflictAt' in data) || data.conflictAt == null || isValidString(data.conflictAt, 64));
     }
 
+    // ==================== SHARED DOMAIN VALIDATORS ====================
     function isValidGeneralNotes(gn) {
       return gn is map
         && gn.keys().hasOnly(['freeText', 'items', 'collapsed'])
@@ -180,6 +144,160 @@ service cloud.firestore {
           && (!('updatedAt' in u) || isValidString(u.updatedAt, 64))
           && (!('days' in u) || (u.days is map && u.days.size() <= 120))
           && (!('months' in u) || (u.months is map && u.months.size() <= 48)));
+    }
+
+    // ==================== V2 META DOC & PER-RECORD VALIDATORS ====================
+    function isValidMainMetaV2(m) {
+      return m is map
+        && m.keys().hasOnly([
+          'v2StartBalance',
+          'ongoingPresets',
+          'v2LoansCollapsed',
+          'v2InsightsCollapsed',
+          'v2SafetyCushion',
+          'v2NovRoundingAdj',
+          'lastModifiedAt'
+        ])
+        && (!('v2StartBalance' in m) || m.v2StartBalance is number)
+        && (!('v2SafetyCushion' in m) || (m.v2SafetyCushion is number && m.v2SafetyCushion >= 0))
+        && (!('v2NovRoundingAdj' in m) || m.v2NovRoundingAdj == null || m.v2NovRoundingAdj is number)
+        && (!('v2LoansCollapsed' in m) || m.v2LoansCollapsed is bool)
+        && (!('v2InsightsCollapsed' in m) || m.v2InsightsCollapsed is bool)
+        && (!('lastModifiedAt' in m) || isValidString(m.lastModifiedAt, 64))
+        && (!('ongoingPresets' in m) || isValidList(m.ongoingPresets, 20));
+    }
+
+    function isValidMetaDocV2(data) {
+      return data is map
+        && data.keys().hasAll(['schemaVersion', 'rev', 'updatedAt', 'deviceId', 'mainMeta'])
+        && data.keys().hasOnly([
+          'schemaVersion',
+          'version',
+          'rev',
+          'updatedAt',
+          'deviceId',
+          'migratedAt',
+          'legacyBackupAt',
+          'mainMeta',
+          'generalNotes',
+          'aiSettings',
+          'aiGoalHistory',
+          'aiInsightsCache',
+          'aiUsage'
+        ])
+        && data.schemaVersion is int && data.schemaVersion == 2
+        && data.rev is int && data.rev >= 1 && data.rev <= 10000000
+        && isValidString(data.updatedAt, 64)
+        && isValidString(data.deviceId, 128)
+        && (!('version' in data) || (data.version is number && data.version >= 0 && data.version <= 100))
+        && (!('migratedAt' in data) || data.migratedAt == null || isValidString(data.migratedAt, 64))
+        && (!('legacyBackupAt' in data) || data.legacyBackupAt == null || isValidString(data.legacyBackupAt, 64))
+        && isValidMainMetaV2(data.mainMeta)
+        && (!('generalNotes' in data) || isValidGeneralNotes(data.generalNotes))
+        && (!('aiSettings' in data) || isValidAiSettings(data.aiSettings))
+        && (!('aiGoalHistory' in data) || isValidList(data.aiGoalHistory, 50))
+        && (!('aiInsightsCache' in data) || isValidAiInsightsCache(data.aiInsightsCache))
+        && (!('aiUsage' in data) || isValidAiUsage(data.aiUsage));
+    }
+
+    function isValidMonthRecord(data, docId) {
+      return isValidRecordEnvelope(data, docId)
+        && data.keys().hasOnly([
+          'id', 'schemaVersion', 'rev', 'updatedAt', 'deviceId', 'deletedAt', 'sortIndex', 'conflictOf', 'conflictAt',
+          'month', 'income', 'invest', 'investPct', 'special', 'ongoing',
+          'loanReturn', 'loanGiven',
+          'incomeComment', 'ongoingComment', 'specialComment',
+          'incomeItems', 'ongoingItems', 'specialItems',
+          'manualEndBalance', 'locked', 'bankCloseMeta'
+        ])
+        && isValidString(data.month, 120)
+        && data.income is number
+        && data.invest is number
+        && data.investPct is number && data.investPct >= 0 && data.investPct <= 100
+        && data.special is number
+        && data.ongoing is number
+        && (!('loanReturn' in data) || data.loanReturn is number)
+        && (!('loanGiven' in data) || data.loanGiven is number)
+        && (!('incomeComment' in data) || isValidString(data.incomeComment, 10000))
+        && (!('ongoingComment' in data) || isValidString(data.ongoingComment, 10000))
+        && (!('specialComment' in data) || isValidString(data.specialComment, 10000))
+        && (!('incomeItems' in data) || isValidList(data.incomeItems, 200))
+        && (!('ongoingItems' in data) || isValidList(data.ongoingItems, 200))
+        && (!('specialItems' in data) || isValidList(data.specialItems, 200))
+        && (!('manualEndBalance' in data) || data.manualEndBalance is number)
+        && (!('locked' in data) || data.locked is bool)
+        && (!('bankCloseMeta' in data) || data.bankCloseMeta == null || data.bankCloseMeta is map);
+    }
+
+    function isValidLoanRecord(data, docId) {
+      return isValidRecordEnvelope(data, docId)
+        && data.keys().hasOnly([
+          'id', 'schemaVersion', 'rev', 'updatedAt', 'deviceId', 'deletedAt', 'sortIndex', 'conflictOf', 'conflictAt',
+          'direction', 'amount', 'note', 'giveMonthId', 'returnMonthId', 'installments', 'repaid'
+        ])
+        && data.direction is string && data.direction in ['lent', 'borrowed']
+        && data.amount is number && data.amount >= 0
+        && (!('note' in data) || isValidString(data.note, 1000))
+        && (!('giveMonthId' in data) || isValidString(data.giveMonthId, 128))
+        && (!('returnMonthId' in data) || isValidString(data.returnMonthId, 128))
+        && data.installments is int && data.installments >= 1 && data.installments <= 24
+        && data.repaid is bool;
+    }
+
+    function isValidNoteRecord(data, docId) {
+      return isValidRecordEnvelope(data, docId)
+        && data.keys().hasOnly([
+          'id', 'schemaVersion', 'rev', 'updatedAt', 'deviceId', 'deletedAt', 'sortIndex', 'conflictOf', 'conflictAt',
+          'kind', 'text', 'amount'
+        ])
+        && data.kind is string && data.kind in ['note', 'income', 'expense']
+        && isValidString(data.text, 5000)
+        && ((data.amount is string && data.amount == '') || (data.amount is number && data.amount >= 0));
+    }
+
+    function isValidBackupDoc(data) {
+      return data is map
+        && data.keys().hasAll(['createdAt', 'reason', 'schemaVersion', 'payloadJson'])
+        && data.keys().hasOnly(['createdAt', 'reason', 'schemaVersion', 'payloadJson', 'monthsCount', 'loansCount', 'notesCount'])
+        && isValidString(data.createdAt, 64)
+        && isValidString(data.reason, 64)
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && isValidString(data.payloadJson, 950000)
+        && (!('monthsCount' in data) || (data.monthsCount is int && data.monthsCount >= 0))
+        && (!('loansCount' in data) || (data.loansCount is int && data.loansCount >= 0))
+        && (!('notesCount' in data) || (data.notesCount is int && data.notesCount >= 0));
+    }
+
+    // ==================== LEGACY BLOB VALIDATORS (OLD CLIENTS / PRE-MIGRATION) ====================
+    function isValidMainData(m) {
+      return m is map
+        && m.keys().hasAll(['v2Rows'])
+        && m.keys().hasOnly([
+          'v2StartBalance',
+          'ongoingPresets',
+          'v2Rows',
+          'v2Loans',
+          'v2LoansCollapsed',
+          'v2InsightsCollapsed',
+          'v2SafetyCushion',
+          'v2NovRoundingAdj',
+          'lastModifiedAt',
+          'v2Goals',
+          'v2GoalsCollapsed',
+          '_syncToken'
+        ])
+        && isValidList(m.v2Rows, 600)
+        && (!('v2StartBalance' in m) || m.v2StartBalance is number)
+        && (!('v2SafetyCushion' in m) || (m.v2SafetyCushion is number && m.v2SafetyCushion >= 0))
+        && (!('v2NovRoundingAdj' in m) || m.v2NovRoundingAdj == null || m.v2NovRoundingAdj is number)
+        && (!('v2LoansCollapsed' in m) || m.v2LoansCollapsed is bool)
+        && (!('v2InsightsCollapsed' in m) || m.v2InsightsCollapsed is bool)
+        && (!('lastModifiedAt' in m) || isValidString(m.lastModifiedAt, 64))
+        && (!('v2Loans' in m) || isValidList(m.v2Loans, 500))
+        && (!('ongoingPresets' in m) || isValidList(m.ongoingPresets, 20))
+        && (!('v2Goals' in m) || isValidList(m.v2Goals, 100))
+        && (!('v2GoalsCollapsed' in m) || m.v2GoalsCollapsed is bool)
+        && (!('_syncToken' in m) || isValidString(m._syncToken, 128));
     }
 
     function isValidLegacySimulatorData(sim) {
@@ -254,8 +372,35 @@ service cloud.firestore {
     match /users/{userId}/budget/main {
       allow get: if isOwner(userId);
       allow list: if false;
-      allow create, update: if isOwner(userId) && isValidBudgetDoc(request.resource.data);
+      allow create, update: if isOwner(userId) && (
+        isValidMetaDocV2(request.resource.data) ||
+        isValidBudgetDoc(request.resource.data)
+      );
       allow delete: if false;
+    }
+
+    match /users/{userId}/months/{docId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidMonthRecord(request.resource.data, docId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/loans/{docId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidLoanRecord(request.resource.data, docId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/notes/{docId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidNoteRecord(request.resource.data, docId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/backups/{backupId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidBackupDoc(request.resource.data);
+      allow update, delete: if false;
     }
 
     match /{document=**} {
