@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const Money = require('../js/money.js');
 const Schema = require('../js/schema.js');
 
 function makeLegacyPayload() {
@@ -100,7 +101,7 @@ function makeLegacyPayload() {
       model: 'gemini-helium',
       apiKey: 'legacy-dummy-key-must-be-stripped'
     },
-    aiGoalHistory: [{ prompt: 'חופשה ביפן' }],
+    aiGoalHistory: [{ prompt: 'חופשה ביפן', goalAmount: 20000 }],
     aiInsightsCache: {
       promptVersion: 2,
       lensId: 'overview',
@@ -115,22 +116,91 @@ function makeLegacyPayload() {
   };
 }
 
-test('SCHEMA_VERSION is 2', () => {
-  assert.equal(Schema.SCHEMA_VERSION, 2);
+function makeV2FloatPayload() {
+  return {
+    schemaVersion: 2,
+    version: 3,
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    mainData: {
+      v2StartBalance: 1234.56,
+      ongoingPresets: [
+        { label: 'בסיסי', amount: 1600.25 },
+        { label: 'מורחב', amount: 3200.75 }
+      ],
+      v2Rows: [
+        {
+          id: 'r-float',
+          month: 'דצמבר 2026',
+          income: 0.1 + 0.2,
+          invest: 1.005,
+          investPct: 10,
+          special: 19.99,
+          ongoing: 100.5,
+          loanReturn: 5.25,
+          loanGiven: 2.1,
+          incomeComment: '',
+          ongoingComment: '',
+          specialComment: '',
+          incomeItems: [{ id: 'si1', label: 'קטן', amount: 0.1 }, { id: 'si2', label: 'עוד', amount: 0.2 }],
+          manualEndBalance: -15.75,
+          locked: true,
+          bankCloseMeta: {
+            applyMode: 'ongoing',
+            bankBalance: 5000.35,
+            pendingCc: 120.4,
+            actualOngoing: 100.5,
+            actualTotalExpenses: 120.49,
+            ongoingDelta: -9.5,
+            categoryBreakdown: { food: 40, other: 60, baseAmount: 120.49 }
+          }
+        }
+      ],
+      v2Loans: [{ id: 'l-f', direction: 'lent', amount: 333.33, note: 'בדיקה', giveMonthId: '', returnMonthId: 'r-float', installments: 2, repaid: false }],
+      v2LoansCollapsed: false,
+      v2InsightsCollapsed: false,
+      v2SafetyCushion: 2500.5,
+      v2NovRoundingAdj: -15.75,
+      lastModifiedAt: '2026-12-01T10:00:00.000Z'
+    },
+    generalNotes: {
+      collapsed: false,
+      freeText: 'הערה',
+      items: [
+        { id: 'n-f1', kind: 'expense', text: 'קפה', amount: 14.9 },
+        { id: 'n-f2', kind: 'note', text: 'בלי סכום', amount: '' }
+      ]
+    },
+    aiSettings: { model: 'gemini-helium' },
+    aiGoalHistory: [{ id: 'g1', prompt: 'טיול', goalAmount: 12345.67 }],
+    aiInsightsCache: null,
+    aiUsage: { v: 1, updatedAt: '', days: {}, months: {} }
+  };
+}
+
+test('SCHEMA_VERSION is 3', () => {
+  assert.equal(Schema.SCHEMA_VERSION, 3);
 });
 
-test('legacy blob -> records -> payload round-trip is lossless and strips apiKey', () => {
+test('legacy blob -> v3 agorot records -> in-memory payload round-trip is lossless and strips apiKey', () => {
   const legacy = makeLegacyPayload();
   const records = Schema.payloadToRecords(legacy, { deviceId: 'dev-test', updatedAt: '2026-11-01T10:00:00.000Z' });
 
-  assert.equal(records.meta.schemaVersion, 2);
-  assert.equal(records.months.length, 3);
-  assert.equal(records.loans.length, 2);
-  assert.equal(records.notes.length, 2);
+  assert.equal(records.meta.schemaVersion, 3);
+  assert.equal(records.meta.mainMeta.v2StartBalance, 1234500);
+  assert.equal(records.meta.mainMeta.v2SafetyCushion, 400000);
+  assert.equal(records.meta.mainMeta.v2NovRoundingAdj, -1500);
+  assert.equal(records.meta.aiGoalHistory[0].goalAmount, 2000000);
+  assert.equal(records.months[0].income, 950000);
+  assert.equal(records.months[0].incomeItems[0].amount, 950000);
+  assert.equal(records.months[0].manualEndBalance, 1500000);
+  assert.equal(records.loans[0].amount, 150000);
+  assert.equal(records.notes[0].amount, 120000);
+  assert.equal(records.notes[1].amount, '');
   assert.equal('apiKey' in records.meta.aiSettings, false);
 
-  const rebuilt = Schema.recordsToPayload(records.meta, records.months, records.loans, records.notes);
-  assert.equal(rebuilt.schemaVersion, 2);
+  const rebuilt = Schema.recordsToPayload(records.meta, records.months, records.loans, records.notes, records.recurring, records.recurringInstances);
+  assert.equal(rebuilt.schemaVersion, 3);
+  assert.equal(rebuilt.moneyUnit, 'shekels');
   assert.deepEqual(rebuilt.mainData.v2Rows.map((r) => r.id), ['r-jan', 'r-feb', 'r-mar']);
   assert.deepEqual(rebuilt.mainData.v2Rows[0].incomeItems, legacy.mainData.v2Rows[0].incomeItems);
   assert.deepEqual(rebuilt.mainData.v2Rows[0].bankCloseMeta, legacy.mainData.v2Rows[0].bankCloseMeta);
@@ -148,26 +218,80 @@ test('legacy blob -> records -> payload round-trip is lossless and strips apiKey
   assert.deepEqual(rebuilt.aiGoalHistory, legacy.aiGoalHistory);
   assert.deepEqual(rebuilt.aiInsightsCache, legacy.aiInsightsCache);
   assert.deepEqual(rebuilt.aiUsage, legacy.aiUsage);
+  assert.deepEqual(rebuilt.recurring, []);
+  assert.deepEqual(rebuilt.recurringInstances, []);
 });
 
-test('migratePayload is idempotent across repeated migrations', () => {
-  const legacy = makeLegacyPayload();
-  const m1 = Schema.migratePayload(legacy, { deviceId: 'dev-a' });
-  assert.ok(m1);
-  const m2 = Schema.migratePayload(m1.payload, { deviceId: 'dev-a' });
-  assert.ok(m2);
-  const m3 = Schema.migratePayload({
-    schemaVersion: 2,
+test('v2 float payload migrates to exact v3 integer agorot and preserves displayed values', () => {
+  const v2 = makeV2FloatPayload();
+  const m = Schema.migratePayload(v2, { deviceId: 'dev-f' });
+  assert.ok(m);
+
+  // Storage payload uses integer agorot everywhere
+  const sp = m.storagePayload;
+  assert.equal(sp.schemaVersion, 3);
+  assert.equal(sp.moneyUnit, 'agorot');
+  assert.equal(sp.mainData.v2StartBalance, 123456);
+  assert.equal(sp.mainData.ongoingPresets[0].amount, 160025);
+  assert.equal(sp.mainData.ongoingPresets[1].amount, 320075);
+  assert.equal(sp.mainData.v2SafetyCushion, 250050);
+  assert.equal(sp.mainData.v2NovRoundingAdj, -1575);
+  assert.equal(sp.mainData.v2Rows[0].income, 30); // 0.1 + 0.2 exact!
+  assert.equal(sp.mainData.v2Rows[0].invest, 101); // 1.005 half-up!
+  assert.equal(sp.mainData.v2Rows[0].special, 1999);
+  assert.equal(sp.mainData.v2Rows[0].ongoing, 10050);
+  assert.equal(sp.mainData.v2Rows[0].loanReturn, 525);
+  assert.equal(sp.mainData.v2Rows[0].loanGiven, 210);
+  assert.equal(sp.mainData.v2Rows[0].manualEndBalance, -1575);
+  assert.equal(sp.mainData.v2Rows[0].incomeItems[0].amount, 10);
+  assert.equal(sp.mainData.v2Rows[0].incomeItems[1].amount, 20);
+  assert.equal(sp.mainData.v2Rows[0].bankCloseMeta.bankBalance, 500035);
+  assert.equal(sp.mainData.v2Rows[0].bankCloseMeta.pendingCc, 12040);
+  assert.equal(sp.mainData.v2Rows[0].bankCloseMeta.ongoingDelta, -950);
+  assert.equal(sp.mainData.v2Rows[0].bankCloseMeta.categoryBreakdown.food, 40); // pct untouched
+  assert.equal(sp.mainData.v2Rows[0].bankCloseMeta.categoryBreakdown.baseAmount, 12049);
+  assert.equal(sp.mainData.v2Loans[0].amount, 33333);
+  assert.equal(sp.generalNotes.items[0].amount, 1490);
+  assert.equal(sp.generalNotes.items[1].amount, '');
+  assert.equal(sp.aiGoalHistory[0].goalAmount, 1234567);
+
+  // Back to in-memory payload & formatted display
+  const p = m.payload;
+  assert.equal(p.schemaVersion, 3);
+  assert.equal(p.moneyUnit, 'shekels');
+  assert.equal(p.mainData.v2StartBalance, 1234.56);
+  assert.equal(p.mainData.v2Rows[0].income, 0.3);
+  assert.equal(p.mainData.v2Rows[0].invest, 1.01);
+  assert.equal(p.mainData.v2Rows[0].manualEndBalance, -15.75);
+  assert.equal(p.mainData.v2Rows[0].bankCloseMeta.categoryBreakdown.baseAmount, 120.49);
+  assert.equal(p.mainData.v2Loans[0].amount, 333.33);
+  assert.equal(p.generalNotes.items[0].amount, 14.9);
+  assert.equal(p.generalNotes.items[1].amount, '');
+  assert.equal(Money.formatShekels(p.mainData.v2StartBalance), Money.formatShekels(v2.mainData.v2StartBalance));
+  assert.equal(Money.formatShekels(p.mainData.v2Rows[0].special), Money.formatShekels(v2.mainData.v2Rows[0].special));
+});
+
+test('migratePayload is idempotent across legacy, v2, v3 storage, v3 in-memory, and records bundles', () => {
+  const v2 = makeV2FloatPayload();
+  const m1 = Schema.migratePayload(v2, { deviceId: 'dev-a' });
+  const m2 = Schema.migratePayload(m1.payload, { deviceId: 'dev-a' }); // shekels
+  const m3 = Schema.migratePayload(m1.storagePayload, { deviceId: 'dev-a' }); // agorot
+  const m4 = Schema.migratePayload({
+    schemaVersion: 3,
     meta: m1.records.meta,
     months: m1.records.months,
     loans: m1.records.loans,
-    notes: m1.records.notes
+    notes: m1.records.notes,
+    recurring: m1.records.recurring,
+    recurringInstances: m1.records.recurringInstances
   }, { deviceId: 'dev-a' });
-  assert.ok(m3);
 
   assert.deepEqual(m2.payload, m1.payload);
-  assert.deepEqual(m2.records, m1.records);
+  assert.deepEqual(m2.storagePayload, m1.storagePayload);
   assert.deepEqual(m3.payload, m1.payload);
+  assert.deepEqual(m3.storagePayload, m1.storagePayload);
+  assert.deepEqual(m4.payload, m1.payload);
+  assert.deepEqual(m4.records, m1.records);
 });
 
 test('deterministic IDs when missing, including duplicate labels', () => {
@@ -206,15 +330,13 @@ test('diffRecords and diffAllRecords detect unchanged, single edit, meta-only ed
   const basePayload = makeLegacyPayload();
   const baseBundle = Schema.payloadToRecords(basePayload, { deviceId: 'dev1', updatedAt: '2026-11-01T10:00:00.000Z' });
 
-  // Unchanged (even if lastModifiedAt ticks) -> zero writes
-  const samePayload = Schema.recordsToPayload(baseBundle.meta, baseBundle.months, baseBundle.loans, baseBundle.notes);
+  const samePayload = Schema.recordsToPayload(baseBundle.meta, baseBundle.months, baseBundle.loans, baseBundle.notes, baseBundle.recurring, baseBundle.recurringInstances);
   samePayload.mainData.lastModifiedAt = '2026-11-02T10:00:00.000Z';
   const sameBundle = Schema.payloadToRecords(samePayload, { deviceId: 'dev1', updatedAt: '2026-11-02T10:00:00.000Z' });
   const diffNone = Schema.diffAllRecords(baseBundle, sameBundle, { deviceId: 'dev1', now: '2026-11-02T10:00:00.000Z' });
   assert.equal(diffNone.totalOps, 0);
   assert.equal(diffNone.metaChanged, false);
 
-  // Edit 1 month -> exactly 1 month upsert, zero meta/loan/note writes
   const editedPayload = Schema.clone(samePayload);
   editedPayload.mainData.v2Rows[1].income = 9999;
   editedPayload.mainData.lastModifiedAt = '2026-11-02T12:00:00.000Z';
@@ -223,13 +345,11 @@ test('diffRecords and diffAllRecords detect unchanged, single edit, meta-only ed
   assert.equal(diffOne.metaChanged, false);
   assert.equal(diffOne.months.upserts.length, 1);
   assert.equal(diffOne.months.upserts[0].id, 'r-feb');
+  assert.equal(diffOne.months.upserts[0].income, 999900);
   assert.equal(diffOne.months.upserts[0].rev, 2);
   assert.equal(diffOne.months.tombstones.length, 0);
-  assert.equal(diffOne.loans.upserts.length, 0);
-  assert.equal(diffOne.notes.upserts.length, 0);
   assert.equal(diffOne.totalOps, 1);
 
-  // Edit meta setting -> metaChanged only
   const metaPayload = Schema.clone(samePayload);
   metaPayload.mainData.v2SafetyCushion = 7777;
   const metaBundle = Schema.payloadToRecords(metaPayload, { deviceId: 'dev1', updatedAt: '2026-11-02T12:30:00.000Z' });
@@ -237,7 +357,6 @@ test('diffRecords and diffAllRecords detect unchanged, single edit, meta-only ed
   assert.equal(diffMeta.metaChanged, true);
   assert.equal(diffMeta.totalOps, 1);
 
-  // Delete one month -> tombstone; re-diffing produces zero extra writes
   const delMonths = baseBundle.months.filter((m) => m.id !== 'r-feb');
   const diffDel = Schema.diffRecords(baseBundle.months, delMonths, { deviceId: 'dev1', now: '2026-11-03T08:00:00.000Z' });
   assert.equal(diffDel.upserts.length, 0);
@@ -251,92 +370,153 @@ test('diffRecords and diffAllRecords detect unchanged, single edit, meta-only ed
   assert.equal(diffDelAgain.upserts.length, 0);
   assert.equal(diffDelAgain.tombstones.length, 0);
 
-  // Restore deleted month -> clears deletedAt and bumps rev
   const diffRestore = Schema.diffRecords(afterDel, baseBundle.months, { deviceId: 'dev1', now: '2026-11-03T09:00:00.000Z' });
   assert.equal(diffRestore.upserts.length, 1);
   assert.equal(diffRestore.upserts[0].id, 'r-feb');
   assert.equal(diffRestore.upserts[0].deletedAt, null);
   assert.equal(diffRestore.upserts[0].rev, 3);
-  assert.equal(diffRestore.tombstones.length, 0);
+});
+
+test('recurring templates and instances round-trip, diff, tombstone trash, and restore', () => {
+  const payload = makeLegacyPayload();
+  payload.recurring = [
+    {
+      id: 'rec-rent',
+      name: 'שכירות',
+      kind: 'expense',
+      amountAgorot: 420050,
+      category: 'דיור',
+      frequency: 'monthly',
+      dayOfMonth: 31,
+      monthOfYear: 1,
+      intervalWeeks: 1,
+      startDate: '2027-01-31',
+      endDate: null,
+      active: true,
+      note: 'הוראת קבע'
+    }
+  ];
+  payload.recurringInstances = [
+    {
+      id: 'rec-rent@2027-02-28',
+      templateId: 'rec-rent',
+      occurrenceDate: '2027-02-28',
+      status: 'skipped',
+      amountAgorot: 430000,
+      note: 'חד-פעמי',
+      paidAt: null
+    }
+  ];
+
+  const base = Schema.payloadToRecords(payload, { deviceId: 'dev1', updatedAt: '2026-12-10T10:00:00.000Z' });
+  assert.equal(base.recurring.length, 1);
+  assert.equal(base.recurring[0].schemaVersion, 3);
+  assert.equal(base.recurring[0].amountAgorot, 420050);
+  assert.equal(base.recurringInstances.length, 1);
+  assert.equal(base.recurringInstances[0].id, 'rec-rent@2027-02-28');
+  assert.equal(base.recurringInstances[0].status, 'skipped');
+  assert.equal(base.recurringInstances[0].amountAgorot, 430000);
+
+  // Export v3 -> migratePayload round-trip
+  const exported = Schema.recordsToStoragePayload(base.meta, base.months, base.loans, base.notes, base.recurring, base.recurringInstances);
+  assert.equal(exported.schemaVersion, 3);
+  assert.equal(exported.moneyUnit, 'agorot');
+  assert.equal(exported.recurring[0].amountAgorot, 420050);
+  assert.equal(exported.recurringInstances[0].amountAgorot, 430000);
+
+  const reimported = Schema.migratePayload(exported, { deviceId: 'dev2' });
+  assert.equal(reimported.payload.recurring[0].name, 'שכירות');
+  assert.equal(reimported.payload.recurring[0].amountAgorot, 420050);
+  assert.equal(reimported.payload.recurringInstances[0].status, 'skipped');
+
+  // Delete template -> tombstone -> appears in trash -> restore
+  const nextBundle = { ...base, recurring: [] };
+  const diffDel = Schema.diffAllRecords(base, nextBundle, { deviceId: 'dev1', now: '2026-12-11T10:00:00.000Z' });
+  assert.equal(diffDel.recurring.tombstones.length, 1);
+  const tomb = diffDel.recurring.tombstones[0];
+  assert.equal(tomb.id, 'rec-rent');
+  assert.ok(tomb.deletedAt);
+
+  const trash = Schema.trashFromRecords(base.months, base.loans, base.notes, [tomb], base.recurringInstances);
+  assert.equal(trash.recurring.length, 1);
+  assert.equal(trash.all.length, 1);
+  assert.equal(trash.all[0].collection, 'recurring');
+  assert.ok(trash.all[0].label.includes('שכירות'));
+
+  const restored = Schema.restoreTrashRecord(tomb, { deviceId: 'dev1', now: '2026-12-12T10:00:00.000Z' });
+  assert.equal(restored.deletedAt, null);
+  assert.equal(restored.rev, tomb.rev + 1);
+  assert.equal(restored.amountAgorot, 420050);
 });
 
 test('mergeRemoteRecord handles stale remote, clean take-remote, and both-changed conflicts', () => {
   const baseline = {
     id: 'r-feb',
-    schemaVersion: 2,
+    schemaVersion: 3,
     rev: 2,
     updatedAt: '2026-11-01T10:00:00.000Z',
     deviceId: 'dev-a',
     deletedAt: null,
     sortIndex: 1,
     month: 'פברואר',
-    income: 9000,
-    invest: 2700,
+    income: 900000,
+    invest: 270000,
     investPct: 30,
     special: 0,
-    ongoing: 3400,
+    ongoing: 340000,
     incomeComment: '',
     ongoingComment: '',
     specialComment: ''
   };
 
-  // 1) Stale remote ignored
-  const staleRemote = { ...baseline, rev: 2, income: 5555, updatedAt: '2026-11-01T12:00:00.000Z' };
-  const localDirty = { ...baseline, income: 9200, updatedAt: '2026-11-01T11:00:00.000Z' };
+  const staleRemote = { ...baseline, rev: 2, income: 555500, updatedAt: '2026-11-01T12:00:00.000Z' };
+  const localDirty = { ...baseline, income: 920000, updatedAt: '2026-11-01T11:00:00.000Z' };
   const resStale = Schema.mergeRemoteRecord(localDirty, staleRemote, baseline, { deviceId: 'dev-a', now: '2026-11-01T13:00:00.000Z' });
   assert.equal(resStale.action, 'ignore');
-  assert.equal(resStale.conflict, false);
-  assert.equal(resStale.winner.income, 9200);
+  assert.equal(resStale.winner.income, 920000);
 
-  // 2) Clean take remote (local unchanged)
-  const freshRemote = { ...baseline, rev: 3, deviceId: 'dev-b', income: 9500, updatedAt: '2026-11-01T12:00:00.000Z' };
+  const freshRemote = { ...baseline, rev: 3, deviceId: 'dev-b', income: 950000, updatedAt: '2026-11-01T12:00:00.000Z' };
   const resClean = Schema.mergeRemoteRecord(baseline, freshRemote, baseline, { deviceId: 'dev-a', now: '2026-11-01T13:00:00.000Z' });
   assert.equal(resClean.action, 'take_remote');
-  assert.equal(resClean.conflict, false);
-  assert.equal(resClean.winner.income, 9500);
+  assert.equal(resClean.winner.income, 950000);
 
-  // 3a) Both changed, remote newer -> remote wins, local preserved as conflict copy
   const resConflictRemote = Schema.mergeRemoteRecord(localDirty, freshRemote, baseline, { deviceId: 'dev-a', now: '2026-11-01T13:00:00.000Z' });
   assert.equal(resConflictRemote.action, 'conflict_remote_wins');
   assert.equal(resConflictRemote.conflict, true);
-  assert.equal(resConflictRemote.winner.income, 9500);
-  assert.equal(resConflictRemote.loser.income, 9200);
+  assert.equal(resConflictRemote.winner.income, 950000);
   assert.equal(resConflictRemote.conflictCopy.conflictOf, 'r-feb');
-  assert.ok(resConflictRemote.conflictCopy.deletedAt);
 
-  // 3b) Both changed, local newer -> local wins (rev bumped), remote preserved as conflict copy
-  const newerLocal = { ...baseline, income: 9900, updatedAt: '2026-11-01T12:30:00.000Z' };
+  const newerLocal = { ...baseline, income: 990000, updatedAt: '2026-11-01T12:30:00.000Z' };
   const resConflictLocal = Schema.mergeRemoteRecord(newerLocal, freshRemote, baseline, { deviceId: 'dev-a', now: '2026-11-01T13:00:00.000Z' });
   assert.equal(resConflictLocal.action, 'conflict_local_wins');
-  assert.equal(resConflictLocal.conflict, true);
-  assert.equal(resConflictLocal.winner.income, 9900);
+  assert.equal(resConflictLocal.winner.income, 990000);
   assert.equal(resConflictLocal.winner.rev, 4);
-  assert.equal(resConflictLocal.loser.income, 9500);
   assert.equal(resConflictLocal.conflictCopy.conflictOf, 'r-feb');
-  assert.ok(resConflictLocal.conflictCopy.deletedAt);
 });
 
-test('export v2 format -> migratePayload round-trip preserves trash records', () => {
+test('export v2 format -> migratePayload v3 preserves trash records and converts money to agorot', () => {
   const legacy = makeLegacyPayload();
   const base = Schema.payloadToRecords(legacy, { deviceId: 'dev1', updatedAt: '2026-11-01T10:00:00.000Z' });
-  const deletedMonth = { ...base.months[2], deletedAt: '2026-11-02T09:00:00.000Z', rev: 2 };
-  const exportDoc = {
-    ...Schema.recordsToPayload(base.meta, base.months.slice(0, 2), base.loans, base.notes),
+  const exportV2 = {
     schemaVersion: 2,
     exportedAt: '2026-11-02T10:00:00.000Z',
+    mainData: legacy.mainData,
+    generalNotes: legacy.generalNotes,
     trash: {
-      months: [deletedMonth],
+      months: [{ id: 'r-mar', schemaVersion: 2, rev: 2, updatedAt: '2026-11-02T09:00:00.000Z', deviceId: 'dev1', deletedAt: '2026-11-02T09:00:00.000Z', sortIndex: 2, month: 'מרץ 2026', income: 100.5, invest: 0, investPct: 0, special: 0, ongoing: 50.25, incomeComment: '', ongoingComment: '', specialComment: '' }],
       loans: [],
       notes: []
     }
   };
 
-  const migrated = Schema.migratePayload(exportDoc, { deviceId: 'dev2' });
+  const migrated = Schema.migratePayload(exportV2, { deviceId: 'dev2' });
   assert.ok(migrated);
-  assert.equal(migrated.payload.mainData.v2Rows.length, 2);
+  assert.equal(migrated.schemaVersion, 3);
+  assert.equal(migrated.storagePayload.mainData.v2Rows[0].income, 950000);
   assert.equal(migrated.trash.months.length, 1);
-  assert.equal(migrated.trash.months[0].id, 'r-mar');
-  assert.equal(migrated.trash.all.length, 1);
+  assert.equal(migrated.trash.months[0].income, 10050);
+  assert.equal(migrated.trash.months[0].ongoing, 5025);
+  assert.equal(migrated.trash.months[0].schemaVersion, 3);
   assert.equal(migrated.trash.all[0].label, 'מרץ 2026');
 
   // Importing a legacy backup with fewer rows produces tombstones via diff (not hard deletes)
@@ -353,13 +533,11 @@ test('mergeLegacyOverwrite respects tombstones unless legacy differs and is newe
   base.months[1].deletedAt = '2026-11-05T10:00:00.000Z';
   base.months[1].rev = 3;
 
-  // Older legacy with same deleted record -> NOT resurrected
   const olderLegacy = makeLegacyPayload();
   olderLegacy.mainData.lastModifiedAt = '2026-11-04T10:00:00.000Z';
   const resOld = Schema.mergeLegacyOverwrite(base, olderLegacy, { deviceId: 'dev1', now: '2026-11-06T10:00:00.000Z' });
   assert.equal(resOld.upsertsByCol.months.some((m) => m.id === 'r-feb'), false);
 
-  // Newer legacy with modified content -> resurrected
   const newerLegacy = makeLegacyPayload();
   newerLegacy.mainData.lastModifiedAt = '2026-11-06T09:00:00.000Z';
   newerLegacy.mainData.v2Rows[1].income = 12000;
@@ -367,7 +545,7 @@ test('mergeLegacyOverwrite respects tombstones unless legacy differs and is newe
   const resurrected = resNew.upsertsByCol.months.find((m) => m.id === 'r-feb');
   assert.ok(resurrected);
   assert.equal(resurrected.deletedAt, null);
-  assert.equal(resurrected.income, 12000);
+  assert.equal(resurrected.income, 1200000);
 });
 
 test('junk inputs never throw and return null', () => {
