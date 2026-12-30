@@ -16,6 +16,7 @@
     RANGE_FILTER_MAIN_KEY: 'budget_v2_range_filter_main',
     GEMINI_MODEL_STORAGE: 'budget_v2_gemini_model',
     AI_INSIGHTS_CACHE_KEY: 'budget_v2_ai_insights_cache',
+    AI_USAGE_STORAGE_KEY: 'budget_v2_ai_usage_v1',
     PALETTES: [
       { id: 'pink', name: 'ורוד', colors: ['#C21872', '#FFD8EA', '#0E6E58'], themeLight: '#c21872', themeDark: '#181015' },
       { id: 'mediterranean', name: 'ים-תיכון', colors: ['#006B5E', '#8CF5E1', '#B34B24'], themeLight: '#006b5e', themeDark: '#0e1513' },
@@ -118,6 +119,39 @@
     var mo = String(d.getMonth() + 1).padStart(2, '0');
     var dy = String(d.getDate()).padStart(2, '0');
     return yr + '-' + mo + '-' + dy;
+  }
+
+  function formatPacificDateYmd(date) {
+    var d = date instanceof Date ? date : new Date(date == null ? Date.now() : date);
+    if (isNaN(d.getTime())) d = new Date();
+    try {
+      var parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Los_Angeles',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(d);
+      var y = '', m = '', day = '';
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].type === 'year') y = parts[i].value;
+        else if (parts[i].type === 'month') m = parts[i].value;
+        else if (parts[i].type === 'day') day = parts[i].value;
+      }
+      if (y && m && day) {
+        return y + '-' + String(m).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+      }
+    } catch (e) {}
+    var fallbackMs = d.getTime() - (8 * 3600 * 1000);
+    var pd = new Date(fallbackMs);
+    var yr = pd.getUTCFullYear();
+    var mo = String(pd.getUTCMonth() + 1).padStart(2, '0');
+    var dy = String(pd.getUTCDate()).padStart(2, '0');
+    return yr + '-' + mo + '-' + dy;
+  }
+
+  function fmtInt(n) {
+    var v = Math.round(Number(n) || 0);
+    return v.toLocaleString('he-IL');
   }
 
   function roundPct1(n) {
@@ -242,7 +276,8 @@
     pendingConfirmCallback: null,
     monthCloseState: { rowIdx: -1, timing: 'end', autoSwitchedToManual: false },
     toastTimer: null,
-    toastActionCallback: null
+    toastActionCallback: null,
+    cloudAiUsageUnsupportedByRules: false
   };
 
   window.onerror = function (msg) {
@@ -593,6 +628,459 @@
     return { collapsed: false, freeText: '', items: [] };
   }
 
+  // ==================== AI USAGE TRACKING & LOSS-FREE MULTI-DEVICE MERGE ====================
+  // Per-device monotonic G-Counter CRDT:
+  //   days[YYYY-MM-DD (America/Los_Angeles)][modelId][deviceId] = { r, i, o, t }
+  //   months[YYYY-MM   (America/Los_Angeles)][modelId][deviceId] = { r, i, o, t }
+  // Each device only increments its own deviceId counter; merging across devices takes
+  // per-device Math.max(a, b) and totals sum across deviceIds — preventing both drops and double-counting.
+
+  function safeUsageInt(v) {
+    var n = Number(v);
+    return (isFinite(n) && n > 0) ? Math.round(n) : 0;
+  }
+
+  function createEmptyAiUsage() {
+    return { v: 1, updatedAt: '', days: {}, months: {} };
+  }
+
+  function sanitizeUsageTuple(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var r = safeUsageInt(raw.r != null ? raw.r : raw.requests);
+    var i = safeUsageInt(raw.i != null ? raw.i : raw.inputTokens);
+    var o = safeUsageInt(raw.o != null ? raw.o : raw.outputTokens);
+    var t = safeUsageInt(raw.t != null ? raw.t : raw.totalTokens);
+    if (r === 0 && i === 0 && o === 0 && t === 0) return null;
+    return { r: r, i: i, o: o, t: t };
+  }
+
+  function sanitizeUsageBucketMap(rawMap, keyRegex, maxModels, maxDevices) {
+    var out = {};
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+    var mCap = maxModels || 30;
+    var dCap = maxDevices || 200;
+    var dateKeys = Object.keys(rawMap);
+    for (var di = 0; di < dateKeys.length; di++) {
+      var dk = String(dateKeys[di] || '').trim();
+      if (!keyRegex.test(dk)) continue;
+      var modelsObj = rawMap[dateKeys[di]];
+      if (!modelsObj || typeof modelsObj !== 'object' || Array.isArray(modelsObj)) continue;
+      var cleanModels = {};
+      var modelKeys = Object.keys(modelsObj);
+      var mCount = 0;
+      for (var mi = 0; mi < modelKeys.length; mi++) {
+        if (mCount >= mCap) break;
+        var mk = String(modelKeys[mi] || '').trim().slice(0, 100);
+        if (!mk) continue;
+        var devsObj = modelsObj[modelKeys[mi]];
+        if (!devsObj || typeof devsObj !== 'object' || Array.isArray(devsObj)) continue;
+        var cleanDevs = {};
+        var devKeys = Object.keys(devsObj);
+        var dCount = 0;
+        for (var vi = 0; vi < devKeys.length; vi++) {
+          if (dCount >= dCap) break;
+          var vk = String(devKeys[vi] || '').trim().slice(0, 128);
+          if (!vk) continue;
+          var tup = sanitizeUsageTuple(devsObj[devKeys[vi]]);
+          if (tup) {
+            if (cleanDevs[vk]) {
+              cleanDevs[vk] = {
+                r: Math.max(cleanDevs[vk].r, tup.r),
+                i: Math.max(cleanDevs[vk].i, tup.i),
+                o: Math.max(cleanDevs[vk].o, tup.o),
+                t: Math.max(cleanDevs[vk].t, tup.t)
+              };
+            } else {
+              cleanDevs[vk] = tup;
+              dCount++;
+            }
+          }
+        }
+        if (Object.keys(cleanDevs).length > 0) {
+          cleanModels[mk] = cleanDevs;
+          mCount++;
+        }
+      }
+      if (Object.keys(cleanModels).length > 0) {
+        out[dk] = cleanModels;
+      }
+    }
+    return out;
+  }
+
+  function shiftYearMonth(ym, deltaMonths) {
+    var y = Number(String(ym || '').slice(0, 4)) || 2026;
+    var m = Number(String(ym || '').slice(5, 7)) || 1;
+    var total = (y * 12 + (m - 1)) + (Number(deltaMonths) || 0);
+    var ny = Math.floor(total / 12);
+    var nm = ((total % 12) + 12) % 12 + 1;
+    return String(ny).padStart(4, '0') + '-' + String(nm).padStart(2, '0');
+  }
+
+  function ensureMonthsCoverDays(usage) {
+    if (!usage || !usage.days) return usage;
+    if (!usage.months || typeof usage.months !== 'object') usage.months = {};
+    var daySumsByMonth = {};
+    var dayKeys = Object.keys(usage.days);
+    for (var di = 0; di < dayKeys.length; di++) {
+      var dk = dayKeys[di];
+      var ym = dk.slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+      var modelsObj = usage.days[dk];
+      if (!modelsObj) continue;
+      if (!daySumsByMonth[ym]) daySumsByMonth[ym] = {};
+      var mKeys = Object.keys(modelsObj);
+      for (var mi = 0; mi < mKeys.length; mi++) {
+        var mk = mKeys[mi];
+        var devsObj = modelsObj[mk];
+        if (!devsObj) continue;
+        if (!daySumsByMonth[ym][mk]) daySumsByMonth[ym][mk] = {};
+        var vKeys = Object.keys(devsObj);
+        for (var vi = 0; vi < vKeys.length; vi++) {
+          var vk = vKeys[vi];
+          var tup = devsObj[vk];
+          if (!tup) continue;
+          if (!daySumsByMonth[ym][mk][vk]) {
+            daySumsByMonth[ym][mk][vk] = { r: 0, i: 0, o: 0, t: 0 };
+          }
+          daySumsByMonth[ym][mk][vk].r += tup.r;
+          daySumsByMonth[ym][mk][vk].i += tup.i;
+          daySumsByMonth[ym][mk][vk].o += tup.o;
+          daySumsByMonth[ym][mk][vk].t += tup.t;
+        }
+      }
+    }
+
+    var ymKeys = Object.keys(daySumsByMonth);
+    for (var yi = 0; yi < ymKeys.length; yi++) {
+      var monthKey = ymKeys[yi];
+      if (!usage.months[monthKey]) usage.months[monthKey] = {};
+      var sumModels = daySumsByMonth[monthKey];
+      var smKeys = Object.keys(sumModels);
+      for (var smi = 0; smi < smKeys.length; smi++) {
+        var modelId = smKeys[smi];
+        if (!usage.months[monthKey][modelId]) usage.months[monthKey][modelId] = {};
+        var sumDevs = sumModels[modelId];
+        var sdKeys = Object.keys(sumDevs);
+        for (var sdi = 0; sdi < sdKeys.length; sdi++) {
+          var devId = sdKeys[sdi];
+          var ds = sumDevs[devId];
+          var cur = usage.months[monthKey][modelId][devId];
+          if (!cur) {
+            usage.months[monthKey][modelId][devId] = { r: ds.r, i: ds.i, o: ds.o, t: ds.t };
+          } else {
+            cur.r = Math.max(cur.r, ds.r);
+            cur.i = Math.max(cur.i, ds.i);
+            cur.o = Math.max(cur.o, ds.o);
+            cur.t = Math.max(cur.t, ds.t);
+          }
+        }
+      }
+    }
+    return usage;
+  }
+
+  function pruneAiUsage(usage, nowRef) {
+    if (!usage || typeof usage !== 'object') return createEmptyAiUsage();
+    ensureMonthsCoverDays(usage);
+
+    var todayPacific = formatPacificDateYmd(nowRef);
+    var thisMonth = todayPacific.slice(0, 7);
+    // Keep daily detail for current month + previous 2 full months (at least current + previous month)
+    var minDailyMonth = shiftYearMonth(thisMonth, -2);
+    // Keep monthly rollups for 24 months (2 years)
+    var minMonthlyKeep = shiftYearMonth(thisMonth, -23);
+
+    var nextDays = {};
+    var keptDayKeys = Object.keys(usage.days || {}).filter(function (dk) {
+      return dk.slice(0, 7) >= minDailyMonth;
+    }).sort();
+    // Hard cap <= 110 daily keys (strictly within Firestore rule <= 120)
+    if (keptDayKeys.length > 110) {
+      keptDayKeys = keptDayKeys.slice(keptDayKeys.length - 110);
+    }
+    for (var i = 0; i < keptDayKeys.length; i++) {
+      var dk = keptDayKeys[i];
+      if (usage.days[dk] && Object.keys(usage.days[dk]).length > 0) {
+        nextDays[dk] = usage.days[dk];
+      }
+    }
+
+    var nextMonths = {};
+    var keptMonthKeys = Object.keys(usage.months || {}).filter(function (mk) {
+      return mk >= minMonthlyKeep;
+    }).sort();
+    // Hard cap <= 36 monthly keys (strictly within Firestore rule <= 48)
+    if (keptMonthKeys.length > 36) {
+      keptMonthKeys = keptMonthKeys.slice(keptMonthKeys.length - 36);
+    }
+    for (var j = 0; j < keptMonthKeys.length; j++) {
+      var mk = keptMonthKeys[j];
+      if (usage.months[mk] && Object.keys(usage.months[mk]).length > 0) {
+        nextMonths[mk] = usage.months[mk];
+      }
+    }
+
+    usage.days = nextDays;
+    usage.months = nextMonths;
+    return usage;
+  }
+
+  function sanitizeAiUsage(raw, opts) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return createEmptyAiUsage();
+    }
+    var out = {
+      v: 1,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt.slice(0, 64) : '',
+      days: sanitizeUsageBucketMap(raw.days, /^\d{4}-\d{2}-\d{2}$/, 30, 200),
+      months: sanitizeUsageBucketMap(raw.months, /^\d{4}-\d{2}$/, 30, 200)
+    };
+    ensureMonthsCoverDays(out);
+    if (!(opts && opts.skipPrune)) {
+      pruneAiUsage(out, opts && opts.now);
+    }
+    return out;
+  }
+
+  function mergeUsageBucketMaps(mapA, mapB) {
+    var out = {};
+    var sources = [mapA || {}, mapB || {}];
+    for (var s = 0; s < sources.length; s++) {
+      var src = sources[s];
+      var dKeys = Object.keys(src);
+      for (var di = 0; di < dKeys.length; di++) {
+        var dk = dKeys[di];
+        var modelsObj = src[dk];
+        if (!modelsObj) continue;
+        if (!out[dk]) out[dk] = {};
+        var mKeys = Object.keys(modelsObj);
+        for (var mi = 0; mi < mKeys.length; mi++) {
+          var mk = mKeys[mi];
+          var devsObj = modelsObj[mk];
+          if (!devsObj) continue;
+          if (!out[dk][mk]) out[dk][mk] = {};
+          var vKeys = Object.keys(devsObj);
+          for (var vi = 0; vi < vKeys.length; vi++) {
+            var vk = vKeys[vi];
+            var tup = devsObj[vk];
+            if (!tup) continue;
+            var cur = out[dk][mk][vk];
+            if (!cur) {
+              out[dk][mk][vk] = { r: tup.r, i: tup.i, o: tup.o, t: tup.t };
+            } else {
+              cur.r = Math.max(cur.r, tup.r);
+              cur.i = Math.max(cur.i, tup.i);
+              cur.o = Math.max(cur.o, tup.o);
+              cur.t = Math.max(cur.t, tup.t);
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function mergeAiUsage(a, b, nowRef) {
+    var uA = sanitizeAiUsage(a, { skipPrune: true });
+    var uB = sanitizeAiUsage(b, { skipPrune: true });
+    var upd = uA.updatedAt || '';
+    if (uB.updatedAt && (!upd || uB.updatedAt > upd)) {
+      upd = uB.updatedAt;
+    }
+    var merged = {
+      v: 1,
+      updatedAt: upd,
+      days: mergeUsageBucketMaps(uA.days, uB.days),
+      months: mergeUsageBucketMaps(uA.months, uB.months)
+    };
+    ensureMonthsCoverDays(merged);
+    pruneAiUsage(merged, nowRef);
+    return merged;
+  }
+
+  function incrementAiUsageData(existing, params) {
+    var p = params || {};
+    var nowDate = p.now instanceof Date ? p.now : new Date(p.now == null ? Date.now() : p.now);
+    if (isNaN(nowDate.getTime())) nowDate = new Date();
+    var dayKey = formatPacificDateYmd(nowDate);
+    var monthKey = dayKey.slice(0, 7);
+    var modelKey = String(p.model || '').trim().slice(0, 100) || 'gemini-helium';
+    var devKey = String(p.deviceId || '').trim().slice(0, 128) || 'local';
+    var meta = (p.usageMetadata && typeof p.usageMetadata === 'object') ? p.usageMetadata : {};
+    var pTok = safeUsageInt(meta.promptTokenCount);
+    var cTok = safeUsageInt(meta.candidatesTokenCount);
+    var tTok = safeUsageInt(meta.totalTokenCount);
+
+    var base = sanitizeAiUsage(existing, { skipPrune: true });
+    ensureMonthsCoverDays(base);
+
+    if (!base.days[dayKey]) base.days[dayKey] = {};
+    if (!base.days[dayKey][modelKey]) base.days[dayKey][modelKey] = {};
+    var dCur = base.days[dayKey][modelKey][devKey] || { r: 0, i: 0, o: 0, t: 0 };
+    base.days[dayKey][modelKey][devKey] = {
+      r: dCur.r + 1,
+      i: dCur.i + pTok,
+      o: dCur.o + cTok,
+      t: dCur.t + tTok
+    };
+
+    if (!base.months[monthKey]) base.months[monthKey] = {};
+    if (!base.months[monthKey][modelKey]) base.months[monthKey][modelKey] = {};
+    var mCur = base.months[monthKey][modelKey][devKey] || { r: 0, i: 0, o: 0, t: 0 };
+    base.months[monthKey][modelKey][devKey] = {
+      r: mCur.r + 1,
+      i: mCur.i + pTok,
+      o: mCur.o + cTok,
+      t: mCur.t + tTok
+    };
+
+    base.updatedAt = nowDate.toISOString();
+    pruneAiUsage(base, nowDate);
+    return base;
+  }
+
+  function bucketMapHasMoreCounts(candMap, refMap) {
+    var dKeys = Object.keys(candMap || {});
+    for (var di = 0; di < dKeys.length; di++) {
+      var dk = dKeys[di];
+      var cModels = candMap[dk];
+      var rModels = refMap && refMap[dk];
+      var mKeys = Object.keys(cModels || {});
+      for (var mi = 0; mi < mKeys.length; mi++) {
+        var mk = mKeys[mi];
+        var cDevs = cModels[mk];
+        var rDevs = rModels && rModels[mk];
+        var vKeys = Object.keys(cDevs || {});
+        for (var vi = 0; vi < vKeys.length; vi++) {
+          var vk = vKeys[vi];
+          var cTup = cDevs[vk];
+          var rTup = rDevs && rDevs[vk];
+          if (!rTup) {
+            if (cTup && (cTup.r > 0 || cTup.i > 0 || cTup.o > 0 || cTup.t > 0)) return true;
+          } else if (cTup.r > rTup.r || cTup.i > rTup.i || cTup.o > rTup.o || cTup.t > rTup.t) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  function aiUsageHasMoreCounts(candidate, reference, nowRef) {
+    var uCand = sanitizeAiUsage(candidate, { now: nowRef });
+    var uRef = sanitizeAiUsage(reference, { now: nowRef });
+    return bucketMapHasMoreCounts(uCand.days, uRef.days) || bucketMapHasMoreCounts(uCand.months, uRef.months);
+  }
+
+  function sumBucketByModel(bucketForPeriod) {
+    var total = { r: 0, i: 0, o: 0, t: 0 };
+    var byModel = {};
+    if (!bucketForPeriod || typeof bucketForPeriod !== 'object') {
+      return { total: total, byModel: byModel };
+    }
+    var mKeys = Object.keys(bucketForPeriod);
+    for (var mi = 0; mi < mKeys.length; mi++) {
+      var mk = mKeys[mi];
+      var devs = bucketForPeriod[mk];
+      if (!devs) continue;
+      var mSum = { r: 0, i: 0, o: 0, t: 0 };
+      var vKeys = Object.keys(devs);
+      for (var vi = 0; vi < vKeys.length; vi++) {
+        var tup = devs[vKeys[vi]];
+        if (!tup) continue;
+        mSum.r += tup.r;
+        mSum.i += tup.i;
+        mSum.o += tup.o;
+        mSum.t += tup.t;
+      }
+      if (mSum.r > 0 || mSum.i > 0 || mSum.o > 0 || mSum.t > 0) {
+        byModel[mk] = mSum;
+        total.r += mSum.r;
+        total.i += mSum.i;
+        total.o += mSum.o;
+        total.t += mSum.t;
+      }
+    }
+    return { total: total, byModel: byModel };
+  }
+
+  function summarizeAiUsage(usage, nowRef) {
+    var todayKey = formatPacificDateYmd(nowRef);
+    var monthKey = todayKey.slice(0, 7);
+    var clean = sanitizeAiUsage(usage, { now: nowRef });
+    var todayAgg = sumBucketByModel(clean.days[todayKey]);
+    var monthAgg = sumBucketByModel(clean.months[monthKey]);
+
+    var seenModels = {};
+    Object.keys(todayAgg.byModel).forEach(function (k) { seenModels[k] = true; });
+    Object.keys(monthAgg.byModel).forEach(function (k) { seenModels[k] = true; });
+
+    var zero = { r: 0, i: 0, o: 0, t: 0 };
+    var models = Object.keys(seenModels).map(function (mk) {
+      var td = todayAgg.byModel[mk] || zero;
+      var mo = monthAgg.byModel[mk] || zero;
+      return {
+        modelId: mk,
+        today: { r: td.r, i: td.i, o: td.o, t: td.t },
+        month: { r: mo.r, i: mo.i, o: mo.o, t: mo.t }
+      };
+    }).sort(function (a, b) {
+      if (b.today.r !== a.today.r) return b.today.r - a.today.r;
+      if (b.month.r !== a.month.r) return b.month.r - a.month.r;
+      if (b.month.t !== a.month.t) return b.month.t - a.month.t;
+      return a.modelId < b.modelId ? -1 : (a.modelId > b.modelId ? 1 : 0);
+    });
+
+    return {
+      todayKey: todayKey,
+      monthKey: monthKey,
+      today: todayAgg.total,
+      month: monthAgg.total,
+      models: models
+    };
+  }
+
+  function readLocalAiUsageMap() {
+    try {
+      var raw = safeLocGet(CONSTANTS.AI_USAGE_STORAGE_KEY);
+      if (!raw) return {};
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch (e) {}
+    return {};
+  }
+
+  function loadLocalAiUsageBackup(uid) {
+    var scopeKey = (uid && typeof uid === 'string' && uid.trim()) ? uid.trim() : '__local__';
+    var map = readLocalAiUsageMap();
+    if (!map[scopeKey]) return null;
+    return sanitizeAiUsage(map[scopeKey]);
+  }
+
+  function saveLocalAiUsageBackup(uid, aiUsage) {
+    var scopeKey = (uid && typeof uid === 'string' && uid.trim()) ? uid.trim() : '__local__';
+    var map = readLocalAiUsageMap();
+    map[scopeKey] = sanitizeAiUsage(aiUsage);
+    try {
+      safeLocSet(CONSTANTS.AI_USAGE_STORAGE_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function clearLocalAiUsageBackup(uid) {
+    if (!uid || typeof uid !== 'string' || !uid.trim()) return;
+    var scopeKey = uid.trim();
+    var map = readLocalAiUsageMap();
+    if (scopeKey in map) {
+      delete map[scopeKey];
+      try {
+        safeLocSet(CONSTANTS.AI_USAGE_STORAGE_KEY, JSON.stringify(map));
+      } catch (e) {}
+    }
+  }
+
   function ensurePayloadIntegrity(payload) {
     if (!payload || typeof payload !== 'object') return createDefaultPayload();
     if (!payload.mainData || !Array.isArray(payload.mainData.v2Rows)) {
@@ -628,6 +1116,7 @@
     if (payload.aiInsightsCache !== null && typeof payload.aiInsightsCache !== 'object') {
       payload.aiInsightsCache = null;
     }
+    payload.aiUsage = sanitizeAiUsage(payload.aiUsage);
     return payload;
   }
 
@@ -681,7 +1170,8 @@
           : 'gemini-helium'
       },
       aiGoalHistory: Array.isArray(raw.aiGoalHistory) ? clone(raw.aiGoalHistory.slice(0, 50)) : [],
-      aiInsightsCache: null
+      aiInsightsCache: null,
+      aiUsage: sanitizeAiUsage(raw.aiUsage)
     };
 
     return ensurePayloadIntegrity(cleanPayload);
@@ -698,21 +1188,31 @@
       generalNotes: createDefaultGeneralNotes(),
       aiSettings: { model: 'gemini-helium' },
       aiGoalHistory: [],
-      aiInsightsCache: null
+      aiInsightsCache: null,
+      aiUsage: createEmptyAiUsage()
     };
   }
 
   function loadLocalPayload() {
+    var localUsage = loadLocalAiUsageBackup('');
     try {
       var raw = safeLocGet(CONSTANTS.STORAGE_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
-          return ensurePayloadIntegrity(parsed);
+          var payload = ensurePayloadIntegrity(parsed);
+          if (localUsage) {
+            payload.aiUsage = mergeAiUsage(payload.aiUsage, localUsage);
+          }
+          return payload;
         }
       }
     } catch (e) {}
-    return createDefaultPayload();
+    var def = createDefaultPayload();
+    if (localUsage) {
+      def.aiUsage = mergeAiUsage(def.aiUsage, localUsage);
+    }
+    return def;
   }
 
   state.appPayload = createDefaultPayload();
@@ -2261,7 +2761,9 @@
   BudgetApp.fmt = fmt;
   BudgetApp.fmtSigned = fmtSigned;
   BudgetApp.fmtSignedPlain = fmtSignedPlain;
+  BudgetApp.fmtInt = fmtInt;
   BudgetApp.formatIsraelDateYmd = formatIsraelDateYmd;
+  BudgetApp.formatPacificDateYmd = formatPacificDateYmd;
   BudgetApp.esc = esc;
   BudgetApp.safeHttpsUrl = safeHttpsUrl;
   BudgetApp.cssEscapeValue = cssEscapeValue;
@@ -2292,6 +2794,16 @@
   BudgetApp.createDefaultPayload = createDefaultPayload;
   BudgetApp.loadLocalPayload = loadLocalPayload;
   BudgetApp.onMainDataChanged = onMainDataChanged;
+  BudgetApp.createEmptyAiUsage = createEmptyAiUsage;
+  BudgetApp.sanitizeAiUsage = sanitizeAiUsage;
+  BudgetApp.mergeAiUsage = mergeAiUsage;
+  BudgetApp.pruneAiUsage = pruneAiUsage;
+  BudgetApp.incrementAiUsageData = incrementAiUsageData;
+  BudgetApp.aiUsageHasMoreCounts = aiUsageHasMoreCounts;
+  BudgetApp.summarizeAiUsage = summarizeAiUsage;
+  BudgetApp.loadLocalAiUsageBackup = loadLocalAiUsageBackup;
+  BudgetApp.saveLocalAiUsageBackup = saveLocalAiUsageBackup;
+  BudgetApp.clearLocalAiUsageBackup = clearLocalAiUsageBackup;
 
   BudgetApp.makeHistorySnapshot = makeHistorySnapshot;
   BudgetApp.pushUndo = pushUndo;
