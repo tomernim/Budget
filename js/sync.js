@@ -292,7 +292,29 @@
     if (copy && copy.aiSettings && typeof copy.aiSettings === 'object') {
       delete copy.aiSettings.apiKey;
     }
+    if (copy && A.sanitizeAiUsage) {
+      copy.aiUsage = A.sanitizeAiUsage(copy.aiUsage);
+    }
     return copy;
+  }
+
+  function reconcilePayloadAiUsage(targetPayload, extraUsage, uid, remoteBaselineUsage) {
+    if (!targetPayload || !A.mergeAiUsage || !A.sanitizeAiUsage) return false;
+    var baseRemote = remoteBaselineUsage !== undefined ? remoteBaselineUsage : targetPayload.aiUsage;
+    var cleanRemote = A.sanitizeAiUsage(baseRemote);
+    var merged = A.mergeAiUsage(targetPayload.aiUsage, extraUsage);
+    var localBackup = A.loadLocalAiUsageBackup ? A.loadLocalAiUsageBackup(uid) : null;
+    if (localBackup) {
+      merged = A.mergeAiUsage(merged, localBackup);
+    }
+    targetPayload.aiUsage = merged;
+    if (A.saveLocalAiUsageBackup) {
+      A.saveLocalAiUsageBackup(uid, merged);
+    }
+    if (A.renderGeminiUsageInModal) {
+      A.renderGeminiUsageInModal();
+    }
+    return A.aiUsageHasMoreCounts ? A.aiUsageHasMoreCounts(merged, cleanRemote) : false;
   }
 
   function startFirestoreRealtimeSync(user, opts) {
@@ -328,7 +350,9 @@
           S.hasPendingCloudWrites = false;
           lastAppliedRemoteSig = '';
           clearCloudPreviewCache();
+          var prevSessionUsage = S.appPayload && S.appPayload.aiUsage;
           S.appPayload = A.createDefaultPayload();
+          var pushEmptyDocUsage = reconcilePayloadAiUsage(S.appPayload, prevSessionUsage, user.uid, null);
           setBootSyncPending(false);
           if (!S.appUnlocked) {
             unlockAndStartApp({ optimisticCloud: false });
@@ -336,6 +360,9 @@
             A.renderAll();
           }
           setSaveStatus('saved', 'מסונכרן בענן');
+          if (pushEmptyDocUsage && !S.cloudAiUsageUnsupportedByRules) {
+            persistState();
+          }
           return;
         }
 
@@ -390,10 +417,14 @@
         var matchesAlreadyDisplayed = !!(remoteSig && lastAppliedRemoteSig && remoteSig === lastAppliedRemoteSig);
 
         if (!isServerConfirmed) {
+          var needsBootUsagePush = false;
+          var remoteBootBaseline = A.clone(remote.aiUsage || null);
           if (!matchesAlreadyDisplayed) {
             lastAppliedRemoteSig = remoteSig;
             var refocusInit = A.captureFocusedField();
+            var prevBootUsage = S.appPayload && S.appPayload.aiUsage;
             S.appPayload = A.ensurePayloadIntegrity(remote);
+            needsBootUsagePush = reconcilePayloadAiUsage(S.appPayload, prevBootUsage, user.uid, remoteBootBaseline);
             S.pendingMainPropagate = null;
             S.mainSliderUndoSnapshot = null;
             if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
@@ -406,7 +437,7 @@
             A.restoreFocusedField(refocusInit);
             updatedFromCloudOnBoot = true;
           } else {
-            // Data matches our instant preview cache — avoid full re-render; only sync model metadata
+            // Data matches our instant preview cache — avoid full re-render; sync model metadata & merge AI usage
             if (remote.aiSettings && typeof remote.aiSettings === 'object') {
               A.ensurePayloadIntegrity(S.appPayload);
               S.appPayload.aiSettings = {
@@ -415,6 +446,7 @@
                   : S.appPayload.aiSettings.model
               };
             }
+            needsBootUsagePush = reconcilePayloadAiUsage(S.appPayload, remoteBootBaseline, user.uid, remoteBootBaseline);
             if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
             saveCloudPreviewCache(user, S.appPayload, remoteSig);
             if (!S.appUnlocked) {
@@ -429,6 +461,9 @@
             setSaveStatus('saved', 'מסונכרן בענן');
             if (wasOptimisticBoot && updatedFromCloudOnBoot) {
               A.showToast('הנתונים עודכנו מהענן');
+            }
+            if (needsBootUsagePush && !S.cloudAiUsageUnsupportedByRules) {
+              persistState();
             }
           } else if (hasPending) {
             setBootSyncPending(false);
@@ -459,7 +494,10 @@
         }
         lastAppliedRemoteSig = remoteSig;
         var refocus = A.captureFocusedField();
+        var prevLiveUsage = S.appPayload && S.appPayload.aiUsage;
+        var remoteLiveBaseline = A.clone(remote.aiUsage || null);
         S.appPayload = A.ensurePayloadIntegrity(remote);
+        var needsLiveUsagePush = reconcilePayloadAiUsage(S.appPayload, prevLiveUsage, user.uid, remoteLiveBaseline);
         S.pendingMainPropagate = null;
         S.mainSliderUndoSnapshot = null;
         if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
@@ -468,6 +506,9 @@
         A.restoreFocusedField(refocus);
         setSaveStatus('saved', 'עודכן בזמן אמת');
         A.showToast('הנתונים עודכנו בזמן אמת ממכשיר אחר');
+        if (needsLiveUsagePush && !isFromCache && !hasPending && !S.cloudAiUsageUnsupportedByRules) {
+          persistState();
+        }
       },
       function (err) {
         if (S.isCloudHydrated) setBootSyncPending(false);
@@ -493,6 +534,7 @@
     S.cloudInFlightCount = 0;
     S.isCloudRequestInFlight = false;
     S.hasPendingCloudWrites = false;
+    S.cloudAiUsageUnsupportedByRules = false;
   }
 
   function persistState() {
@@ -517,6 +559,9 @@
         var localCopy = A.clone(payload);
         if (localCopy && localCopy.aiSettings && 'apiKey' in localCopy.aiSettings) {
           delete localCopy.aiSettings.apiKey;
+        }
+        if (A.saveLocalAiUsageBackup) {
+          A.saveLocalAiUsageBackup('', localCopy.aiUsage);
         }
         var savedOk = A.safeLocSet(C.STORAGE_KEY, JSON.stringify(localCopy));
         if (savedOk) {
@@ -554,6 +599,14 @@
       var snapshotToSend = sanitizeForFirestore(S.appPayload);
       var sentSig = computePayloadSig(snapshotToSend);
       var sentUid = user.uid;
+      if (A.saveLocalAiUsageBackup) {
+        A.saveLocalAiUsageBackup(sentUid, snapshotToSend.aiUsage);
+      }
+      var payloadForFirestore = snapshotToSend;
+      if (S.cloudAiUsageUnsupportedByRules && payloadForFirestore && 'aiUsage' in payloadForFirestore) {
+        payloadForFirestore = A.clone(snapshotToSend);
+        delete payloadForFirestore.aiUsage;
+      }
 
       // Update local read-only preview immediately when offline so reload shows latest local edit
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -564,7 +617,18 @@
 
       S.cloudInFlightCount = (S.cloudInFlightCount || 0) + 1;
       S.isCloudRequestInFlight = true;
-      docRef.set(snapshotToSend)
+      docRef.set(payloadForFirestore)
+        .catch(function (err) {
+          // Graceful backward-compatibility if updated firestore.rules with aiUsage has not been deployed yet
+          if (err && err.code === 'permission-denied' && payloadForFirestore && 'aiUsage' in payloadForFirestore) {
+            var legacyPayload = A.clone(payloadForFirestore);
+            delete legacyPayload.aiUsage;
+            return docRef.set(legacyPayload).then(function () {
+              S.cloudAiUsageUnsupportedByRules = true;
+            });
+          }
+          throw err;
+        })
         .then(function () {
           S.cloudInFlightCount = Math.max(0, (S.cloudInFlightCount || 1) - 1);
           S.isCloudRequestInFlight = S.cloudInFlightCount > 0;
@@ -605,6 +669,7 @@
     docRef.get({ source: 'server' })
       .then(function (snap) {
         if (!S.currentUser || S.currentUser.uid !== user.uid) return;
+        var needsRefreshUsagePush = false;
         if (snap.exists) {
           var remote = snap.data();
           if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
@@ -613,7 +678,10 @@
             }
             S.isCloudHydrated = true;
             S.hasPendingCloudWrites = false;
+            var prevRefreshUsage = S.appPayload && S.appPayload.aiUsage;
+            var remoteRefreshBaseline = A.clone(remote.aiUsage || null);
             S.appPayload = A.ensurePayloadIntegrity(remote);
+            needsRefreshUsagePush = reconcilePayloadAiUsage(S.appPayload, prevRefreshUsage, user.uid, remoteRefreshBaseline);
             S.pendingMainPropagate = null;
             S.mainSliderUndoSnapshot = null;
             if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
@@ -627,6 +695,9 @@
         setBootSyncPending(false);
         setSaveStatus('saved', 'מסונכרן בענן');
         A.showToast('הנתונים מסונכרנים מול הענן');
+        if (needsRefreshUsagePush && !S.cloudAiUsageUnsupportedByRules) {
+          persistState();
+        }
       })
       .catch(function () {
         setSaveStatus('error', 'אין חיבור לענן');
@@ -688,9 +759,13 @@
   }
 
   function signOutFromFirebase() {
+    var signedOutUid = S.currentUser && S.currentUser.uid ? S.currentUser.uid : '';
     detachFirestoreListener();
     setBootSyncPending(false);
     clearCloudPreviewCache();
+    if (signedOutUid && A.clearLocalAiUsageBackup) {
+      A.clearLocalAiUsageBackup(signedOutUid);
+    }
     clearUserSessionCaches();
     S.currentUser = null;
     S.appUnlocked = false;
@@ -744,6 +819,7 @@
           if (prevUid !== nextUid || !S.firestoreUnsubscribe) {
             detachFirestoreListener();
             if (prevUid && prevUid !== nextUid) {
+              if (A.clearLocalAiUsageBackup) A.clearLocalAiUsageBackup(prevUid);
               clearUserSessionCaches();
             } else {
               S.lastLocalSentToken = '';
@@ -757,6 +833,7 @@
               clearCloudPreviewCache();
               if (A.clearHistory) A.clearHistory();
               S.appPayload = A.createDefaultPayload();
+              reconcilePayloadAiUsage(S.appPayload, null, user.uid, null);
               setBootSyncPending(true, 'טוען נתונים מהענן...');
               if (!S.appUnlocked) {
                 document.getElementById('lockScreen').classList.add('hidden');
@@ -852,6 +929,7 @@
     if (preview) {
       hideBootLoader();
       S.appPayload = A.ensurePayloadIntegrity(preview.payload);
+      reconcilePayloadAiUsage(S.appPayload, null, preview.uid, preview.payload && preview.payload.aiUsage);
       setBootSyncPending(true, 'מתחבר לענן...');
       unlockAndStartApp({ optimisticCloud: true });
 
@@ -1272,6 +1350,13 @@
                 return;
               }
               A.pushUndo('main', 'ייבוא גיבוי');
+              if (A.mergeAiUsage) {
+                sanitized.aiUsage = A.mergeAiUsage(S.appPayload && S.appPayload.aiUsage, sanitized.aiUsage);
+              }
+              var activeUid = (S.currentUser && S.currentUser.uid) ? S.currentUser.uid : '';
+              if (A.saveLocalAiUsageBackup) {
+                A.saveLocalAiUsageBackup(activeUid, sanitized.aiUsage);
+              }
               S.appPayload = sanitized;
               if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
               if (A.renderAll) A.renderAll();
