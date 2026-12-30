@@ -14,6 +14,13 @@
   ];
 
   var AI_LOGIC_CONSOLE_URL = 'https://console.firebase.google.com/project/tomernimbudget/ailogic';
+  var AI_STUDIO_RATE_LIMIT_URL = 'https://aistudio.google.com/rate-limit';
+  var FREE_TIER_DAILY_LIMITS = {
+    'gemini-helium': 20,
+    'gemini-3.8-flash': 20,
+    'gemini-3.5-flash-lite': 500
+  };
+  var KNOWN_LIMIT_MODELS = ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
   function getGeminiModelLabel(id) {
     for (var i = 0; i < AVAILABLE_MODELS.length; i++) {
@@ -140,24 +147,71 @@
     var sum = A.summarizeAiUsage(effectiveUsage);
     var fmtNum = A.fmtInt || function (n) { return Math.round(Number(n) || 0).toLocaleString('he-IL'); };
 
-    var modelRows = sum.models.length
-      ? sum.models
-      : [{
-          modelId: getGeminiModel() || DEFAULT_MODEL,
-          today: { r: 0, i: 0, o: 0, t: 0 },
-          month: { r: 0, i: 0, o: 0, t: 0 }
-        }];
+    var zeroStats = { r: 0, i: 0, o: 0, t: 0 };
+    var byId = Object.create(null);
+    (sum.models || []).forEach(function (entry) {
+      if (entry && entry.modelId) {
+        byId[entry.modelId] = entry;
+      }
+    });
+
+    var modelRows = [];
+    var addedIds = Object.create(null);
+    KNOWN_LIMIT_MODELS.forEach(function (id) {
+      addedIds[id] = true;
+      modelRows.push(byId[id] || {
+        modelId: id,
+        today: zeroStats,
+        month: zeroStats
+      });
+    });
+    (sum.models || []).forEach(function (entry) {
+      if (entry && entry.modelId && !addedIds[entry.modelId]) {
+        addedIds[entry.modelId] = true;
+        modelRows.push(entry);
+      }
+    });
 
     var modelsTbodyHtml = modelRows.map(function (entry) {
-      var label = getGeminiModelShortLabel(entry.modelId);
-      var todayTip = formatTokensTooltip(entry.today);
-      var monthTip = formatTokensTooltip(entry.month);
-      return '<tr data-ai-usage-model="' + A.esc(entry.modelId) + '">' +
+      var modelId = String((entry && entry.modelId) || '');
+      var todayStats = (entry && entry.today) || zeroStats;
+      var monthStats = (entry && entry.month) || zeroStats;
+      var todayReq = Math.max(0, Math.round(Number(todayStats.r) || 0));
+      var monthReq = Math.max(0, Math.round(Number(monthStats.r) || 0));
+      var label = getGeminiModelShortLabel(modelId);
+      var todayTip = formatTokensTooltip(todayStats);
+      var monthTip = formatTokensTooltip(monthStats);
+      var limit = Object.prototype.hasOwnProperty.call(FREE_TIER_DAILY_LIMITS, modelId)
+        ? FREE_TIER_DAILY_LIMITS[modelId]
+        : 0;
+
+      var todayReqCellHtml;
+      if (limit > 0) {
+        var fillPct = Math.min(100, Math.max(0, Number(((todayReq / limit) * 100).toFixed(2))));
+        var stateClass = todayReq >= limit
+          ? ' is-danger'
+          : ((todayReq * 100 >= limit * 80) ? ' is-warn' : '');
+        var barAriaLabel = 'שימוש יומי בבקשות במודל ' + label;
+        todayReqCellHtml =
+          '<td class="num ai-usage-num ai-usage-limit-cell' + stateClass + '" data-ai-model-today-req="' + A.esc(modelId) + '">' +
+            '<div class="ai-usage-limit-wrap">' +
+              '<bdi dir="ltr" class="ai-usage-limit-count">' + fmtNum(todayReq) + ' / ' + fmtNum(limit) + '</bdi>' +
+              '<div class="ai-usage-limit-bar' + stateClass + '" role="progressbar" aria-valuemin="0" aria-valuemax="' + limit + '" aria-valuenow="' + todayReq + '" aria-label="' + A.esc(barAriaLabel) + '">' +
+                '<span class="ai-usage-limit-fill" style="width:' + fillPct + '%"></span>' +
+              '</div>' +
+            '</div>' +
+          '</td>';
+      } else {
+        todayReqCellHtml =
+          '<td class="num ai-usage-num" data-ai-model-today-req="' + A.esc(modelId) + '">' + fmtNum(todayReq) + '</td>';
+      }
+
+      return '<tr data-ai-usage-model="' + A.esc(modelId) + '">' +
         '<th scope="row" class="ai-usage-model-name"><bdi dir="ltr">' + A.esc(label) + '</bdi></th>' +
-        '<td class="num ai-usage-num" data-ai-model-today-req="' + A.esc(entry.modelId) + '">' + fmtNum(entry.today.r) + '</td>' +
-        '<td class="num ai-usage-num" title="' + A.esc(todayTip) + '">' + fmtNum(entry.today.t) + '</td>' +
-        '<td class="num ai-usage-num" data-ai-model-month-req="' + A.esc(entry.modelId) + '">' + fmtNum(entry.month.r) + '</td>' +
-        '<td class="num ai-usage-num" title="' + A.esc(monthTip) + '">' + fmtNum(entry.month.t) + '</td>' +
+        todayReqCellHtml +
+        '<td class="num ai-usage-num" title="' + A.esc(todayTip) + '">' + fmtNum(todayStats.t) + '</td>' +
+        '<td class="num ai-usage-num" data-ai-model-month-req="' + A.esc(modelId) + '">' + fmtNum(monthReq) + '</td>' +
+        '<td class="num ai-usage-num" title="' + A.esc(monthTip) + '">' + fmtNum(monthStats.t) + '</td>' +
       '</tr>';
     }).join('');
 
@@ -206,6 +260,10 @@
         '</thead>' +
         '<tbody>' + modelsTbodyHtml + '</tbody>' +
       '</table>' +
+      '<div class="ai-usage-note muted">' +
+        'הגבולות היומיים הם הערכות של המסלול החינמי בלבד; הגבולות הרשמיים מופיעים ב-' +
+        '<a href="' + A.esc(AI_STUDIO_RATE_LIMIT_URL) + '" target="_blank" rel="noopener noreferrer" class="ai-usage-link">AI Studio</a>.' +
+      '</div>' +
       '<div class="ai-usage-note muted">' +
         'ספירה עצמית של האתר בלבד — אינה המכסה הרשמית של Google. ' +
         '<a href="' + A.esc(AI_LOGIC_CONSOLE_URL) + '" target="_blank" rel="noopener noreferrer" class="ai-usage-link">צפייה במכסה הרשמית בקונסולת Firebase AI Logic</a>' +
@@ -979,6 +1037,7 @@
   }
 
   A.GEMINI_MODELS = AVAILABLE_MODELS;
+  A.GEMINI_DAILY_LIMITS = FREE_TIER_DAILY_LIMITS;
   A.DEFAULT_GEMINI_MODEL = DEFAULT_MODEL;
   A.getGeminiModelLabel = getGeminiModelLabel;
   A.getGeminiModelShortLabel = getGeminiModelShortLabel;
