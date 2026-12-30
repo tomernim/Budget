@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@700;800;900&display=swap" rel="stylesheet" />
   <script src="js/theme-init.js?v=27"></script>
-  <link rel="stylesheet" href="styles.css?v=30" />
+  <link rel="stylesheet" href="styles.css?v=31" />
 </head>
 <body>
 
@@ -629,6 +629,17 @@
           <input id="uploadJsonBackupInput" type="file" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" />
         </div>
       </div>
+
+      <div id="trashModalSection" class="modal-section stack">
+        <div class="between" style="gap: 8px; flex-wrap: wrap;">
+          <div class="modal-section-title">
+            <span class="icon icon-sm"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></span>
+            <span>סל מחזור</span>
+          </div>
+          <span id="trashCountBadge" class="muted" style="font-size: 12px;"></span>
+        </div>
+        <div id="trashListContainer" class="trash-list" aria-live="polite"></div>
+      </div>
     </div>
   </div>
 
@@ -820,10 +831,11 @@
   <!-- App Shell Scripts (served instantaneously from SW cache; Firebase SDKs load asynchronously in js/sync.js) -->
   <script src="firebase-config.js?v=30" defer></script>
   <script src="charts.js?v=27" defer></script>
-  <script src="js/core.js?v=30" defer></script>
+  <script src="js/schema.js?v=31" defer></script>
+  <script src="js/core.js?v=31" defer></script>
   <script src="js/ai-logic.js?v=30" defer></script>
   <script src="js/gemini.js?v=30" defer></script>
-  <script src="js/sync.js?v=30" defer></script>
+  <script src="js/sync.js?v=31" defer></script>
   <script src="js/insights.js?v=30" defer></script>
   <script src="js/month-close.js?v=27" defer></script>
   <script src="js/loans.js?v=27" defer></script>
