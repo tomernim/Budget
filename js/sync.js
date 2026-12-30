@@ -5,6 +5,14 @@
   var C = A.CONSTANTS;
   var S = A.state;
 
+  var RECORD_COLLECTIONS = ['months', 'loans', 'notes'];
+  var BATCH_CHUNK_LIMIT = 400;
+  var CONFLICT_TOAST_THROTTLE_MS = 4000;
+
+  function getSchema() {
+    return window.BudgetSchema || (A && A.Schema) || null;
+  }
+
   // ==================== FIREBASE CONFIG & AUTH HELPERS ====================
   function isValidFirebaseConfig(cfg) {
     return !!(cfg && typeof cfg === 'object' && cfg.apiKey && cfg.authDomain && cfg.projectId);
@@ -61,9 +69,57 @@
     return cid;
   }
 
+  // ==================== DATE & FORMAT HELPERS ====================
+  function formatIsraelDateTimeKey(date) {
+    var d = date instanceof Date ? date : new Date(date == null ? Date.now() : date);
+    if (isNaN(d.getTime())) d = new Date();
+    try {
+      var parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jerusalem',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      }).formatToParts(d);
+      var m = {};
+      for (var i = 0; i < parts.length; i++) {
+        m[parts[i].type] = parts[i].value;
+      }
+      if (m.year && m.month && m.day && m.hour && m.minute && m.second) {
+        var hh = m.hour === '24' ? '00' : m.hour;
+        return m.year + '-' + m.month + '-' + m.day + '-' + hh + m.minute + m.second;
+      }
+    } catch (e) {}
+    var y = d.getFullYear();
+    var mo = String(d.getMonth() + 1).padStart(2, '0');
+    var dy = String(d.getDate()).padStart(2, '0');
+    var hr = String(d.getHours()).padStart(2, '0');
+    var mi = String(d.getMinutes()).padStart(2, '0');
+    var sc = String(d.getSeconds()).padStart(2, '0');
+    return y + '-' + mo + '-' + dy + '-' + hr + mi + sc;
+  }
+
+  function formatTrashDate(iso) {
+    if (!iso) return '';
+    var dt = new Date(iso);
+    if (isNaN(dt.getTime())) return String(iso);
+    try {
+      return new Intl.DateTimeFormat('he-IL', {
+        timeZone: 'Asia/Jerusalem',
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }).format(dt);
+    } catch (e) {
+      return A.formatIsraelDateYmd(dt);
+    }
+  }
+
   // ==================== ISOLATED READ-ONLY CLOUD PREVIEW CACHE ====================
   // Strictly separate from C.STORAGE_KEY (which belongs ONLY to explicit Local-Only mode).
-  // Stores only the last verified Firestore document for a specific uid for instant read-only display,
+  // Stores only the last verified Firestore payload for a specific uid for instant read-only display,
   // and is NEVER uploaded back to Firebase.
   function computePayloadSig(p) {
     if (!p || typeof p !== 'object') return '';
@@ -90,6 +146,7 @@
     if (!user || !user.uid || !payload || !payload.mainData || !Array.isArray(payload.mainData.v2Rows)) return;
     try {
       var safePayload = A.clone(payload);
+      safePayload.schemaVersion = 2;
       if (safePayload && safePayload.aiSettings && typeof safePayload.aiSettings === 'object') {
         delete safePayload.aiSettings.apiKey;
       }
@@ -97,7 +154,7 @@
         uid: user.uid,
         displayName: user.displayName || '',
         email: user.email || '',
-        sig: sig || computePayloadSig(payload),
+        sig: sig || computePayloadSig(safePayload),
         payload: safePayload
       }));
     } catch (e) {}
@@ -131,15 +188,13 @@
 
     if (S.isBootSyncPending) {
       setSaveStatus('saving', statusText || 'מסנכרן מהענן...');
-      // Fallback: if Firestore already hydrated from local IndexedDB cache on slow network,
-      // allow editing after 4.5s; if still unhydrated/offline, stay safely read-only.
       S.bootSyncFallbackTimer = setTimeout(function () {
         if (!S.isBootSyncPending) return;
         if (S.isCloudHydrated) {
           S.isBootSyncPending = false;
           if (shell) shell.classList.remove('is-boot-syncing');
           if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: false });
-          setSaveStatus('saved', 'נטען מהמטמון (ממתין לרשת)');
+          updateAggregateSyncStatus();
         } else {
           if (!S.appUnlocked) {
             unlockAndStartApp({ optimisticCloud: true });
@@ -231,7 +286,6 @@
       s.src = entry.url;
       s.integrity = entry.integrity;
       s.crossOrigin = 'anonymous';
-      // async = false downloads all 3 in parallel while guaranteeing strict app -> auth -> firestore order
       s.async = false;
       s.onload = function () {
         if (failed) return;
@@ -252,14 +306,14 @@
     });
   }
 
-  // ==================== FIREBASE AUTH & FIRESTORE REALTIME SYNC ====================
+  // ==================== FIRESTORE PATH & BATCH HELPERS ====================
   function setSaveStatus(mode, text) {
     var dot = document.getElementById('saveStatusDot');
     var label = document.getElementById('saveStatusText');
     if (!dot || !label) return;
     if (mode === 'saving') {
       dot.style.background = 'var(--warning)';
-      label.textContent = text || 'שומר בענן...';
+      label.textContent = text || 'ממתין לסנכרון';
     } else if (mode === 'saved') {
       dot.style.background = 'var(--success)';
       label.textContent = text || (isCloudConfigured() ? 'מסונכרן בענן' : 'נשמר מקומית');
@@ -274,21 +328,152 @@
     return S.fbDb.collection('users').doc(uid).collection('budget').doc('main');
   }
 
-  function detachFirestoreListener() {
-    if (S.cloudSaveTimer) {
-      clearTimeout(S.cloudSaveTimer);
-      S.cloudSaveTimer = null;
+  function getUserCollectionRef(uid, colName) {
+    if (!S.fbDb || !uid || !colName) return null;
+    return S.fbDb.collection('users').doc(uid).collection(colName);
+  }
+
+  function getUserBackupsRef(uid) {
+    return getUserCollectionRef(uid, 'backups');
+  }
+
+  function commitBatchedOps(ops) {
+    if (!S.fbDb || !Array.isArray(ops) || !ops.length) {
+      return Promise.resolve();
     }
-    S.isCloudHydrated = false;
-    S.hasPendingCloudWrites = false;
-    if (typeof S.firestoreUnsubscribe === 'function') {
-      try { S.firestoreUnsubscribe(); } catch (e) {}
-      S.firestoreUnsubscribe = null;
+    var chunks = [];
+    for (var i = 0; i < ops.length; i += BATCH_CHUNK_LIMIT) {
+      chunks.push(ops.slice(i, i + BATCH_CHUNK_LIMIT));
+    }
+    var chain = Promise.resolve();
+    chunks.forEach(function (chunk) {
+      chain = chain.then(function () {
+        var batch = S.fbDb.batch();
+        for (var j = 0; j < chunk.length; j++) {
+          var op = chunk[j];
+          if (!op || !op.ref) continue;
+          if (op.type === 'delete') {
+            batch.delete(op.ref);
+          } else {
+            batch.set(op.ref, op.data, { merge: false });
+          }
+        }
+        return batch.commit();
+      });
+    });
+    return chain;
+  }
+
+  // ==================== BASELINE & TRASH HELPERS ====================
+  function emptyBaseline() {
+    return { meta: null, months: {}, loans: {}, notes: {} };
+  }
+
+  function cloneBaseline(b) {
+    if (!b) return emptyBaseline();
+    return {
+      meta: b.meta ? A.clone(b.meta) : null,
+      months: b.months ? A.clone(b.months) : {},
+      loans: b.loans ? A.clone(b.loans) : {},
+      notes: b.notes ? A.clone(b.notes) : {}
+    };
+  }
+
+  function recordsArrayToMap(arr) {
+    var map = {};
+    if (Array.isArray(arr)) {
+      for (var i = 0; i < arr.length; i++) {
+        var r = arr[i];
+        if (r && r.id) map[r.id] = r;
+      }
+    }
+    return map;
+  }
+
+  function applyDiffToBaseline(baseline, diff) {
+    var next = cloneBaseline(baseline);
+    if (diff.metaChanged && diff.nextMeta) {
+      next.meta = A.clone(diff.nextMeta);
+    }
+    RECORD_COLLECTIONS.forEach(function (col) {
+      var colDiff = diff[col];
+      if (!colDiff) return;
+      (colDiff.upserts || []).forEach(function (r) {
+        if (r && r.id) next[col][r.id] = A.clone(r);
+      });
+      (colDiff.tombstones || []).forEach(function (r) {
+        if (r && r.id) next[col][r.id] = A.clone(r);
+      });
+    });
+    return next;
+  }
+
+  function refreshTrashRecordsFromBaseline() {
+    var Schema = getSchema();
+    if (!Schema) {
+      S.trashRecords = { months: [], loans: [], notes: [], all: [] };
+      return;
+    }
+    var src = S.writeBaseline || S.confirmedBaseline || emptyBaseline();
+    S.trashRecords = Schema.trashFromRecords(src.months, src.loans, src.notes);
+    if (isTrashModalOpen()) {
+      renderTrashInModal();
     }
   }
 
+  function isTrashModalOpen() {
+    var modal = document.getElementById('cloudModal');
+    return !!(modal && !modal.classList.contains('hidden'));
+  }
+
+  function ensureLocalBaselineSeeded() {
+    var Schema = getSchema();
+    if (!Schema) return;
+    if (S.writeBaseline && S.writeBaseline.meta) return;
+    var cid = getClientId();
+    var bundle = Schema.payloadToRecords(sanitizeForFirestore(S.appPayload), { deviceId: cid });
+    var base = {
+      meta: bundle.meta,
+      months: recordsArrayToMap(bundle.months),
+      loans: recordsArrayToMap(bundle.loans),
+      notes: recordsArrayToMap(bundle.notes)
+    };
+    if (S.localTrashSeed) {
+      RECORD_COLLECTIONS.forEach(function (col) {
+        var list = S.localTrashSeed[col];
+        if (Array.isArray(list)) {
+          list.forEach(function (t) {
+            if (t && t.id && !base[col][t.id]) base[col][t.id] = A.clone(t);
+          });
+        }
+      });
+      S.localTrashSeed = null;
+    }
+    S.confirmedBaseline = cloneBaseline(base);
+    S.writeBaseline = cloneBaseline(base);
+    refreshTrashRecordsFromBaseline();
+  }
+
+  function recordSentRev(col, id, rev) {
+    if (!S.localSentRecordRevs || typeof S.localSentRecordRevs !== 'object') {
+      S.localSentRecordRevs = {};
+    }
+    var key = col + ':' + id;
+    var prev = Number(S.localSentRecordRevs[key]) || 0;
+    if (rev > prev) S.localSentRecordRevs[key] = rev;
+  }
+
+  function isOwnSentRecordEcho(col, rec) {
+    if (!rec || !rec.id) return false;
+    var myCid = getClientId();
+    if (rec.deviceId !== myCid) return false;
+    var key = col + ':' + rec.id;
+    var sentRev = Number(S.localSentRecordRevs && S.localSentRecordRevs[key]) || 0;
+    return sentRev > 0 && (Number(rec.rev) || 0) <= sentRev;
+  }
+
   function sanitizeForFirestore(payload) {
-    var copy = JSON.parse(JSON.stringify(payload));
+    var copy = JSON.parse(JSON.stringify(payload || {}));
     if (copy && copy.aiSettings && typeof copy.aiSettings === 'object') {
       delete copy.aiSettings.apiKey;
     }
@@ -317,212 +502,1002 @@
     return A.aiUsageHasMoreCounts ? A.aiUsageHasMoreCounts(merged, cleanRemote) : false;
   }
 
+  // ==================== AGGREGATE SYNC STATUS ====================
+  function createEmptyListenerState() {
+    var ls = {};
+    ['meta', 'months', 'loans', 'notes'].forEach(function (k) {
+      ls[k] = {
+        ready: false,
+        fromCache: true,
+        hasPendingWrites: false,
+        errorCode: ''
+      };
+    });
+    return ls;
+  }
+
+  function updateAggregateSyncStatus() {
+    if (!isCloudConfigured()) {
+      if (S.isBootSyncPending) {
+        setSaveStatus('saving', 'מתחבר לענן...');
+      } else {
+        var offlineLocal = typeof navigator !== 'undefined' && navigator.onLine === false;
+        setSaveStatus('saved', offlineLocal ? 'מצב מקומי (לא מקוון)' : 'מצב מקומי');
+      }
+      return;
+    }
+
+    var isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    var ls = S.listenerState;
+    var keys = ['meta', 'months', 'loans', 'notes'];
+    var anyError = '';
+    var anyPending = false;
+    var anyFromCache = false;
+    var allReady = true;
+
+    if (ls) {
+      for (var i = 0; i < keys.length; i++) {
+        var st = ls[keys[i]];
+        if (!st) { allReady = false; continue; }
+        if (!st.ready) allReady = false;
+        if (st.errorCode && !anyError) anyError = st.errorCode;
+        if (st.hasPendingWrites) anyPending = true;
+        if (st.fromCache) anyFromCache = true;
+      }
+    } else {
+      allReady = false;
+    }
+
+    var localQueued = S.cloudSaveTimer !== null || (S.cloudInFlightCount || 0) > 0 || !!S.hasPendingCloudWrites;
+    S.hasPendingCloudWrites = anyPending || localQueued;
+
+    if (anyError) {
+      if (anyError === 'permission-denied') {
+        setSaveStatus('error', 'אין הרשאת גישה לענן');
+      } else {
+        setSaveStatus('error', 'שגיאת סנכרון בענן');
+      }
+      return;
+    }
+
+    if (isOfflineNow) {
+      setSaveStatus('saving', (anyPending || localQueued) ? 'לא מקוון — ממתין לסנכרון' : 'לא מקוון');
+      return;
+    }
+
+    if (anyPending || localQueued) {
+      setSaveStatus('saving', 'ממתין לסנכרון');
+      return;
+    }
+
+    if (!allReady || anyFromCache || S.isBootSyncPending) {
+      setSaveStatus('saving', 'מסנכרן מהענן...');
+      return;
+    }
+
+    if (S.legacyFallbackMode) {
+      setSaveStatus('saving', 'מצב תאימות — השדרוג ינוסה שוב');
+      return;
+    }
+
+    if (S.persistenceState === 'unavailable') {
+      setSaveStatus('saved', 'מסונכרן (ללא מטמון לא מקוון)');
+      return;
+    }
+
+    setSaveStatus('saved', 'מסונכרן בענן');
+  }
+
+  function showThrottledConflictToast() {
+    var now = Date.now();
+    if (now - (S.lastConflictToastAt || 0) < CONFLICT_TOAST_THROTTLE_MS) return;
+    S.lastConflictToastAt = now;
+    A.showToast('רשומה עודכנה במכשיר אחר');
+  }
+
+  // ==================== SAFE LEGACY MIGRATION & LATE OVERWRITE ====================
+  function writeLegacyBackups(uid, legacyRaw) {
+    var now = new Date();
+    var ymd = A.formatIsraelDateYmd(now);
+    var tsKey = formatIsraelDateTimeKey(now);
+    var jsonStr;
+    try {
+      var safeCopy = A.clone(legacyRaw);
+      if (safeCopy && safeCopy.aiSettings && typeof safeCopy.aiSettings === 'object') {
+        delete safeCopy.aiSettings.apiKey;
+      }
+      jsonStr = JSON.stringify(safeCopy);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+
+    var lsKey = 'budget_pre_migration_backup_' + ymd;
+    var lsOk = A.safeLocSet(lsKey, jsonStr);
+    if (!lsOk) {
+      return Promise.reject(new Error('localStorage backup failed'));
+    }
+
+    var backupsRef = getUserBackupsRef(uid);
+    if (!backupsRef) {
+      return Promise.reject(new Error('missing backups collection ref'));
+    }
+
+    var mData = (legacyRaw && legacyRaw.mainData) || {};
+    var gnData = (legacyRaw && legacyRaw.generalNotes) || {};
+    var backupDoc = {
+      createdAt: now.toISOString(),
+      reason: 'pre-migration-v2',
+      schemaVersion: 1,
+      payloadJson: jsonStr,
+      monthsCount: Array.isArray(mData.v2Rows) ? mData.v2Rows.length : 0,
+      loansCount: Array.isArray(mData.v2Loans) ? mData.v2Loans.length : 0,
+      notesCount: Array.isArray(gnData.items) ? gnData.items.length : 0
+    };
+
+    return backupsRef.doc(tsKey).set(backupDoc).then(function () {
+      return { backupAt: now.toISOString(), backupId: tsKey };
+    });
+  }
+
+  function writeMetaDocWithFallback(docRef, metaDoc) {
+    var toWrite = A.clone(metaDoc);
+    if (toWrite && toWrite.aiSettings && 'apiKey' in toWrite.aiSettings) {
+      delete toWrite.aiSettings.apiKey;
+    }
+    if (S.cloudAiUsageUnsupportedByRules && 'aiUsage' in toWrite) {
+      delete toWrite.aiUsage;
+    }
+    return docRef.set(toWrite).catch(function (err) {
+      if (err && err.code === 'permission-denied' && 'aiUsage' in toWrite) {
+        var stripped = A.clone(toWrite);
+        delete stripped.aiUsage;
+        return docRef.set(stripped).then(function () {
+          S.cloudAiUsageUnsupportedByRules = true;
+        });
+      }
+      throw err;
+    });
+  }
+
+  function runSafeLegacyMigration(user, legacyRaw, onDone) {
+    var Schema = getSchema();
+    if (!Schema || !user || !user.uid || !legacyRaw || S.migrationInProgress) {
+      if (typeof onDone === 'function') onDone(false);
+      return Promise.resolve(false);
+    }
+
+    S.migrationInProgress = true;
+    var uid = user.uid;
+    var myCid = getClientId();
+    var docRef = getUserBudgetDocRef(uid);
+    var monthsRef = getUserCollectionRef(uid, 'months');
+    var loansRef = getUserCollectionRef(uid, 'loans');
+    var notesRef = getUserCollectionRef(uid, 'notes');
+
+    var migrated;
+    var backupInfo;
+
+    return writeLegacyBackups(uid, legacyRaw)
+      .then(function (info) {
+        backupInfo = info;
+        var nowIso = info.backupAt || new Date().toISOString();
+        migrated = Schema.migratePayload(sanitizeForFirestore(legacyRaw), {
+          deviceId: myCid,
+          updatedAt: nowIso,
+          migratedAt: nowIso,
+          legacyBackupAt: info.backupAt
+        });
+        if (!migrated || !migrated.records) {
+          throw new Error('migration conversion failed');
+        }
+        var ops = [];
+        migrated.records.months.forEach(function (r) {
+          ops.push({ type: 'set', ref: monthsRef.doc(r.id), data: r });
+        });
+        migrated.records.loans.forEach(function (r) {
+          ops.push({ type: 'set', ref: loansRef.doc(r.id), data: r });
+        });
+        migrated.records.notes.forEach(function (r) {
+          ops.push({ type: 'set', ref: notesRef.doc(r.id), data: r });
+        });
+        return commitBatchedOps(ops);
+      })
+      .then(function () {
+        // Verify all 3 collection counts by reading back from the server before replacing budget/main
+        return Promise.all([
+          monthsRef.get({ source: 'server' }),
+          loansRef.get({ source: 'server' }),
+          notesRef.get({ source: 'server' })
+        ]);
+      })
+      .then(function (snaps) {
+        var expectedMonths = migrated.records.months.length;
+        var expectedLoans = migrated.records.loans.length;
+        var expectedNotes = migrated.records.notes.length;
+        if (snaps[0].size !== expectedMonths || snaps[1].size !== expectedLoans || snaps[2].size !== expectedNotes) {
+          throw new Error(
+            'verification count mismatch: got ' +
+            snaps[0].size + '/' + snaps[1].size + '/' + snaps[2].size +
+            ' expected ' + expectedMonths + '/' + expectedLoans + '/' + expectedNotes
+          );
+        }
+        return writeMetaDocWithFallback(docRef, migrated.records.meta);
+      })
+      .then(function () {
+        if (!S.currentUser || S.currentUser.uid !== uid) return false;
+        S.migrationInProgress = false;
+        S.legacyFallbackMode = false;
+
+        recordSentRev('meta', 'main', migrated.records.meta.rev);
+        migrated.records.months.forEach(function (r) { recordSentRev('months', r.id, r.rev); });
+        migrated.records.loans.forEach(function (r) { recordSentRev('loans', r.id, r.rev); });
+        migrated.records.notes.forEach(function (r) { recordSentRev('notes', r.id, r.rev); });
+
+        var base = {
+          meta: migrated.records.meta,
+          months: recordsArrayToMap(migrated.records.months),
+          loans: recordsArrayToMap(migrated.records.loans),
+          notes: recordsArrayToMap(migrated.records.notes)
+        };
+        S.confirmedBaseline = cloneBaseline(base);
+        S.writeBaseline = cloneBaseline(base);
+        S.appPayload = A.ensurePayloadIntegrity(migrated.payload);
+        reconcilePayloadAiUsage(S.appPayload, legacyRaw.aiUsage, uid, migrated.records.meta.aiUsage);
+        if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+        refreshTrashRecordsFromBaseline();
+        saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
+        if (A.renderAll) A.renderAll();
+        updateAggregateSyncStatus();
+        A.showToast('הנתונים שודרגו בהצלחה לפורמט החדש');
+        if (typeof onDone === 'function') onDone(true);
+        return true;
+      })
+      .catch(function () {
+        S.migrationInProgress = false;
+        // Leave legacy budget/main untouched; keep app usable from legacy payload; do NOT loop-write
+        S.legacyFallbackMode = true;
+        updateAggregateSyncStatus();
+        A.showToast('שדרוג מבנה הנתונים ינוסה שוב בהמשך');
+        if (typeof onDone === 'function') onDone(false);
+        return false;
+      });
+  }
+
+  function reconcileLegacyOverwrite(user, legacyRaw) {
+    var Schema = getSchema();
+    if (!Schema || !user || !user.uid || !legacyRaw || S.migrationInProgress) {
+      return Promise.resolve(false);
+    }
+    S.migrationInProgress = true;
+    var uid = user.uid;
+    var myCid = getClientId();
+    var docRef = getUserBudgetDocRef(uid);
+    var mergedResult;
+
+    return writeLegacyBackups(uid, legacyRaw)
+      .then(function (info) {
+        mergedResult = Schema.mergeLegacyOverwrite(S.confirmedBaseline || emptyBaseline(), sanitizeForFirestore(legacyRaw), {
+          now: info.backupAt,
+          legacyBackupAt: info.backupAt,
+          deviceId: myCid
+        });
+        var ops = [];
+        RECORD_COLLECTIONS.forEach(function (col) {
+          var colRef = getUserCollectionRef(uid, col);
+          (mergedResult.upsertsByCol[col] || []).forEach(function (r) {
+            ops.push({ type: 'set', ref: colRef.doc(r.id), data: r });
+          });
+          (mergedResult.conflictCopiesByCol[col] || []).forEach(function (r) {
+            ops.push({ type: 'set', ref: colRef.doc(r.id), data: r });
+          });
+        });
+        return commitBatchedOps(ops);
+      })
+      .then(function () {
+        return writeMetaDocWithFallback(docRef, mergedResult.mergedMeta);
+      })
+      .then(function () {
+        if (!S.currentUser || S.currentUser.uid !== uid) return false;
+        S.migrationInProgress = false;
+        S.legacyFallbackMode = false;
+
+        var nextBase = cloneBaseline(S.confirmedBaseline || emptyBaseline());
+        nextBase.meta = A.clone(mergedResult.mergedMeta);
+        recordSentRev('meta', 'main', mergedResult.mergedMeta.rev);
+        RECORD_COLLECTIONS.forEach(function (col) {
+          (mergedResult.upsertsByCol[col] || []).forEach(function (r) {
+            nextBase[col][r.id] = A.clone(r);
+            recordSentRev(col, r.id, r.rev);
+          });
+          (mergedResult.conflictCopiesByCol[col] || []).forEach(function (r) {
+            nextBase[col][r.id] = A.clone(r);
+            recordSentRev(col, r.id, r.rev);
+          });
+        });
+        S.confirmedBaseline = cloneBaseline(nextBase);
+        S.writeBaseline = cloneBaseline(nextBase);
+
+        var rebuilt = Schema.recordsToPayload(nextBase.meta, nextBase.months, nextBase.loans, nextBase.notes);
+        S.appPayload = A.ensurePayloadIntegrity(rebuilt);
+        reconcilePayloadAiUsage(S.appPayload, legacyRaw.aiUsage, uid, nextBase.meta.aiUsage);
+        if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+        refreshTrashRecordsFromBaseline();
+        saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
+        if (A.renderAll) A.renderAll();
+        updateAggregateSyncStatus();
+        A.showToast('נתונים ישנים מוזגו בבטחה ממכשיר אחר');
+        return true;
+      })
+      .catch(function () {
+        S.migrationInProgress = false;
+        updateAggregateSyncStatus();
+        A.showToast('שדרוג מבנה הנתונים ינוסה שוב בהמשך');
+        return false;
+      });
+  }
+
+  // ==================== IN-PLACE SINGLE-RECORD PATCH HELPERS ====================
+  function getActiveArrayForCollection(payload, col) {
+    if (!payload) return null;
+    if (col === 'months') return payload.mainData && payload.mainData.v2Rows;
+    if (col === 'loans') return payload.mainData && payload.mainData.v2Loans;
+    if (col === 'notes') return payload.generalNotes && payload.generalNotes.items;
+    return null;
+  }
+
+  function stripRecordForPayload(col, rec) {
+    var Schema = getSchema();
+    if (!Schema || !rec) return null;
+    if (col === 'months') return Schema.stripEnvelopeToMonth(rec);
+    if (col === 'loans') return Schema.stripEnvelopeToLoan(rec);
+    return Schema.stripEnvelopeToNote(rec);
+  }
+
+  function getLocalRecordFromPayload(col, id) {
+    var Schema = getSchema();
+    if (!Schema || !S.appPayload) return null;
+    var arr = getActiveArrayForCollection(S.appPayload, col);
+    if (Array.isArray(arr)) {
+      for (var i = 0; i < arr.length; i++) {
+        if (arr[i] && arr[i].id === id) {
+          var baselineRec = (S.writeBaseline && S.writeBaseline[col] && S.writeBaseline[col][id]) || null;
+          var tmpPayload = {
+            mainData: {
+              v2Rows: col === 'months' ? [arr[i]] : [],
+              v2Loans: col === 'loans' ? [arr[i]] : []
+            },
+            generalNotes: {
+              items: col === 'notes' ? [arr[i]] : []
+            }
+          };
+          var built = Schema.payloadToRecords(tmpPayload, {
+            deviceId: getClientId(),
+            updatedAt: (baselineRec && baselineRec.updatedAt) || S.appPayload.updatedAt
+          });
+          var rec = built[col][0];
+          if (rec) {
+            rec.id = id;
+            rec.sortIndex = i;
+            if (baselineRec) {
+              rec.rev = baselineRec.rev || 1;
+            }
+          }
+          return rec || null;
+        }
+      }
+    }
+    // Check tombstone in baseline if not currently active in payload
+    var baseT = (S.confirmedBaseline && S.confirmedBaseline[col] && S.confirmedBaseline[col][id]) || null;
+    if (baseT && Schema.isTombstoned(baseT)) {
+      return A.clone(baseT);
+    }
+    return null;
+  }
+
+  function applyWinnerToPayload(col, winnerRec, colBaselineMap) {
+    var Schema = getSchema();
+    if (!Schema || !S.appPayload) return;
+    var arr = getActiveArrayForCollection(S.appPayload, col);
+    if (!Array.isArray(arr)) return;
+
+    var existingIdx = -1;
+    if (winnerRec && winnerRec.id) {
+      for (var i = 0; i < arr.length; i++) {
+        if (arr[i] && arr[i].id === winnerRec.id) { existingIdx = i; break; }
+      }
+    }
+
+    if (!winnerRec || Schema.isTombstoned(winnerRec)) {
+      if (existingIdx >= 0) arr.splice(existingIdx, 1);
+      return;
+    }
+
+    var item = stripRecordForPayload(col, winnerRec);
+    if (existingIdx >= 0) {
+      arr[existingIdx] = item;
+    } else {
+      arr.push(item);
+    }
+
+    // Re-sort active items by sortIndex from baseline (fallback to current index)
+    if (colBaselineMap) {
+      var orderFallback = {};
+      arr.forEach(function (entry, idx) {
+        if (entry && entry.id) orderFallback[entry.id] = idx;
+      });
+      arr.sort(function (a, b) {
+        var ra = a && a.id ? colBaselineMap[a.id] : null;
+        var rb = b && b.id ? colBaselineMap[b.id] : null;
+        var sa = (ra && typeof ra.sortIndex === 'number') ? ra.sortIndex : (a && a.id ? orderFallback[a.id] : 0);
+        var sb = (rb && typeof rb.sortIndex === 'number') ? rb.sortIndex : (b && b.id ? orderFallback[b.id] : 0);
+        if (sa !== sb) return sa - sb;
+        var ia = a && a.id ? a.id : '';
+        var ib = b && b.id ? b.id : '';
+        return ia < ib ? -1 : (ia > ib ? 1 : 0);
+      });
+    }
+  }
+
+  function applyMetaFieldsToPayload(metaDoc, uid) {
+    if (!metaDoc || !S.appPayload) return false;
+    var mm = metaDoc.mainMeta || {};
+    var gn = metaDoc.generalNotes || {};
+    var m = S.appPayload.mainData;
+
+    if (isFinite(Number(mm.v2StartBalance))) m.v2StartBalance = Number(mm.v2StartBalance);
+    if (Array.isArray(mm.ongoingPresets) && mm.ongoingPresets.length >= 2) {
+      m.ongoingPresets = A.clone(mm.ongoingPresets.slice(0, 20));
+    }
+    if (typeof mm.v2LoansCollapsed === 'boolean') m.v2LoansCollapsed = mm.v2LoansCollapsed;
+    if (typeof mm.v2InsightsCollapsed === 'boolean') m.v2InsightsCollapsed = mm.v2InsightsCollapsed;
+    if (isFinite(Number(mm.v2SafetyCushion))) m.v2SafetyCushion = Math.max(0, Math.round(Number(mm.v2SafetyCushion)));
+    if (mm.v2NovRoundingAdj === null || isFinite(Number(mm.v2NovRoundingAdj))) {
+      m.v2NovRoundingAdj = mm.v2NovRoundingAdj === null ? null : Number(mm.v2NovRoundingAdj);
+    }
+    if (typeof mm.lastModifiedAt === 'string') m.lastModifiedAt = mm.lastModifiedAt;
+
+    if (typeof gn.freeText === 'string') S.appPayload.generalNotes.freeText = gn.freeText;
+    if (typeof gn.collapsed === 'boolean') S.appPayload.generalNotes.collapsed = gn.collapsed;
+
+    if (metaDoc.aiSettings && typeof metaDoc.aiSettings === 'object' && typeof metaDoc.aiSettings.model === 'string' && metaDoc.aiSettings.model.trim()) {
+      S.appPayload.aiSettings = { model: metaDoc.aiSettings.model.trim() };
+    }
+    if (Array.isArray(metaDoc.aiGoalHistory)) {
+      S.appPayload.aiGoalHistory = A.clone(metaDoc.aiGoalHistory.slice(0, 50));
+    }
+    if (metaDoc.aiInsightsCache === null || (metaDoc.aiInsightsCache && typeof metaDoc.aiInsightsCache === 'object')) {
+      S.appPayload.aiInsightsCache = A.clone(metaDoc.aiInsightsCache);
+    }
+
+    S.appPayload.schemaVersion = 2;
+    if (typeof metaDoc.updatedAt === 'string') S.appPayload.updatedAt = metaDoc.updatedAt;
+    var remoteBaselineUsage = A.clone(metaDoc.aiUsage || null);
+    var needsUsagePush = reconcilePayloadAiUsage(S.appPayload, remoteBaselineUsage, uid, remoteBaselineUsage);
+    if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+    return needsUsagePush;
+  }
+
+  // ==================== FIRESTORE REALTIME SYNC (META + 3 COLLECTIONS) ====================
+  function detachFirestoreListener() {
+    if (S.cloudSaveTimer) {
+      clearTimeout(S.cloudSaveTimer);
+      S.cloudSaveTimer = null;
+    }
+    if (Array.isArray(S.firestoreUnsubscribes)) {
+      S.firestoreUnsubscribes.forEach(function (unsub) {
+        if (typeof unsub === 'function') {
+          try { unsub(); } catch (e) {}
+        }
+      });
+    }
+    S.firestoreUnsubscribes = [];
+    if (typeof S.firestoreUnsubscribe === 'function') {
+      try { S.firestoreUnsubscribe(); } catch (e) {}
+    }
+    S.firestoreUnsubscribe = null;
+    S.listenerState = null;
+    S.isCloudHydrated = false;
+    S.hasPendingCloudWrites = false;
+    S.legacyFallbackMode = false;
+    S.migrationInProgress = false;
+  }
+
   function startFirestoreRealtimeSync(user, opts) {
     detachFirestoreListener();
+    var Schema = getSchema();
     var docRef = getUserBudgetDocRef(user.uid);
-    if (!docRef) return;
+    var monthsRef = getUserCollectionRef(user.uid, 'months');
+    var loansRef = getUserCollectionRef(user.uid, 'loans');
+    var notesRef = getUserCollectionRef(user.uid, 'notes');
+    if (!docRef || !monthsRef || !loansRef || !notesRef || !Schema) return;
 
+    var uid = user.uid;
+    var myCid = getClientId();
     var wasOptimisticBoot = !!(opts && opts.wasOptimisticBoot);
-    var previewSig = (opts && opts.previewSig) || '';
-    var isInitialSnapshot = true;
-    var isServerConfirmed = false;
-    var updatedFromCloudOnBoot = false;
-    var lastAppliedRemoteSig = previewSig;
-    setSaveStatus('saving', 'מסנכרן מהענן...');
+    var hydrated = false;
+    var migrationAttemptedSig = '';
+    var lastHandledLegacySig = '';
+    var initialMetaExists = false;
+    var initialMetaData = null;
+    var initialDocs = { months: {}, loans: {}, notes: {} };
+    var ls = createEmptyListenerState();
+    S.listenerState = ls;
 
-    S.firestoreUnsubscribe = docRef.onSnapshot(
-      { includeMetadataChanges: true },
-      function (snap) {
-        var isFromCache = !!(snap.metadata && snap.metadata.fromCache);
-        var hasPending = !!(snap.metadata && snap.metadata.hasPendingWrites);
-        var isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    updateAggregateSyncStatus();
 
-        if (!snap.exists) {
-          // Wait for server confirmation before treating an absent cached doc as a brand-new account.
-          if (isFromCache) {
-            setSaveStatus('saving', isOfflineNow ? 'לא מקוון' : 'טוען נתונים מהענן...');
+    function allListenersReady() {
+      return ls.meta.ready && ls.months.ready && ls.loans.ready && ls.notes.ready;
+    }
+
+    function allListenersServerConfirmed() {
+      return !ls.meta.fromCache && !ls.months.fromCache && !ls.loans.fromCache && !ls.notes.fromCache;
+    }
+
+    function hasAnyCollectionRecords() {
+      return (
+        Object.keys(initialDocs.months).length > 0 ||
+        Object.keys(initialDocs.loans).length > 0 ||
+        Object.keys(initialDocs.notes).length > 0
+      );
+    }
+
+    function newestRecordUpdatedAt() {
+      var best = 0;
+      RECORD_COLLECTIONS.forEach(function (col) {
+        var map = initialDocs[col];
+        Object.keys(map).forEach(function (id) {
+          var t = Date.parse(map[id] && map[id].updatedAt) || 0;
+          if (t > best) best = t;
+        });
+      });
+      return best;
+    }
+
+    function finishHydration() {
+      hydrated = true;
+      S.isCloudHydrated = true;
+      setBootSyncPending(false);
+      updateAggregateSyncStatus();
+    }
+
+    function tryInitialHydration() {
+      if (!allListenersReady()) {
+        updateAggregateSyncStatus();
+        return;
+      }
+
+      // If already hydrated from cache in legacy mode and now server confirmed, trigger migration once
+      if (hydrated) {
+        if (
+          S.legacyFallbackMode &&
+          !S.migrationInProgress &&
+          allListenersServerConfirmed() &&
+          initialMetaExists &&
+          Schema.isLegacyBlobDoc(initialMetaData) &&
+          !hasAnyCollectionRecords()
+        ) {
+          var retrySig = computePayloadSig(initialMetaData);
+          if (retrySig && retrySig !== migrationAttemptedSig) {
+            migrationAttemptedSig = retrySig;
+            runSafeLegacyMigration(user, initialMetaData);
+          }
+        }
+        updateAggregateSyncStatus();
+        return;
+      }
+
+      var hasRecords = hasAnyCollectionRecords();
+      var metaIsLegacy = initialMetaExists && Schema.isLegacyBlobDoc(initialMetaData);
+
+      // CASE 1: Collections already have records -> collections are source of truth
+      if (hasRecords) {
+        var serverConfirmed = allListenersServerConfirmed();
+        if (metaIsLegacy) {
+          var legacyTs = Date.parse(
+            (initialMetaData.mainData && initialMetaData.mainData.lastModifiedAt) ||
+            initialMetaData.updatedAt || ''
+          ) || 0;
+          var latestRecTs = newestRecordUpdatedAt();
+          var legacySig = computePayloadSig(initialMetaData);
+
+          if (serverConfirmed && legacyTs > latestRecTs && legacySig !== lastHandledLegacySig) {
+            lastHandledLegacySig = legacySig;
+            S.confirmedBaseline = {
+              meta: null,
+              months: A.clone(initialDocs.months),
+              loans: A.clone(initialDocs.loans),
+              notes: A.clone(initialDocs.notes)
+            };
+            S.writeBaseline = cloneBaseline(S.confirmedBaseline);
+            finishHydration();
+            if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: false });
+            reconcileLegacyOverwrite(user, initialMetaData);
             return;
           }
-          // Server confirmed there is no cloud document yet: never auto-upload localStorage or preview cache.
-          isInitialSnapshot = false;
-          isServerConfirmed = true;
-          S.isCloudHydrated = true;
-          S.hasPendingCloudWrites = false;
-          lastAppliedRemoteSig = '';
-          clearCloudPreviewCache();
-          var prevSessionUsage = S.appPayload && S.appPayload.aiUsage;
-          S.appPayload = A.createDefaultPayload();
-          var pushEmptyDocUsage = reconcilePayloadAiUsage(S.appPayload, prevSessionUsage, user.uid, null);
-          setBootSyncPending(false);
-          if (!S.appUnlocked) {
-            unlockAndStartApp({ optimisticCloud: false });
-          } else if (A.renderAll) {
-            A.renderAll();
-          }
-          setSaveStatus('saved', 'מסונכרן בענן');
-          if (pushEmptyDocUsage && !S.cloudAiUsageUnsupportedByRules) {
-            persistState();
-          }
-          return;
         }
 
-        S.hasPendingCloudWrites = hasPending;
-        if (!isInitialSnapshot && hasPending) {
-          S.isCloudHydrated = true;
-          setSaveStatus('saving', isOfflineNow ? 'לא מקוון — ממתין לסנכרון' : 'ממתין לסנכרון בענן...');
-          return;
-        }
+        var metaObj = (initialMetaExists && !metaIsLegacy)
+          ? A.clone(initialMetaData)
+          : Schema.payloadToRecords(
+              metaIsLegacy ? initialMetaData : A.createDefaultPayload(),
+              { deviceId: myCid }
+            ).meta;
 
-        var remote = snap.data();
-        if (!remote || !remote.mainData || !Array.isArray(remote.mainData.v2Rows)) {
-          isInitialSnapshot = false;
-          if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: true });
-          // Keep read-only boot lock engaged when cloud doc is invalid so persistState won't silently drop edits
-          setSaveStatus('error', 'נתוני הענן אינם תקינים');
-          return;
-        }
-        if (remote.aiSettings && typeof remote.aiSettings === 'object') {
-          delete remote.aiSettings.apiKey;
-        }
+        var base = {
+          meta: metaObj,
+          months: A.clone(initialDocs.months),
+          loans: A.clone(initialDocs.loans),
+          notes: A.clone(initialDocs.notes)
+        };
+        S.confirmedBaseline = cloneBaseline(base);
+        S.writeBaseline = cloneBaseline(base);
+        S.legacyFallbackMode = false;
 
-        S.isCloudHydrated = true;
-        var remoteToken = String(remote.syncToken || '');
-        var remoteSig = computePayloadSig(remote);
-        var myCid = getClientId();
-        var remoteRev = Number(remote.syncRev) || 0;
-        var isOwnSentToken = !!(remoteToken && (
-          remoteToken === S.lastLocalSentToken ||
-          (Array.isArray(S.localSentTokens) && S.localSentTokens.indexOf(remoteToken) >= 0) ||
-          (remote.syncClientId && remote.syncClientId === myCid && S.lastLocalSentRev > 0 && remoteRev <= S.lastLocalSentRev)
-        ));
-
-        if (!isInitialSnapshot && isOwnSentToken) {
-          if (!isFromCache) {
-            isServerConfirmed = true;
-            setBootSyncPending(false);
-          }
-          // Only advance displayed sig & status if no newer local write is queued or in-flight
-          if (S.cloudSaveTimer === null && S.cloudInFlightCount === 0) {
-            lastAppliedRemoteSig = remoteSig;
-            saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
-            if (isFromCache) {
-              setSaveStatus('saving', isOfflineNow ? 'לא מקוון' : 'מאמת מול הענן...');
-            } else {
-              setSaveStatus('saved', 'מסונכרן בענן');
-            }
-          }
-          return;
-        }
-
-        var matchesAlreadyDisplayed = !!(remoteSig && lastAppliedRemoteSig && remoteSig === lastAppliedRemoteSig);
-
-        if (!isServerConfirmed) {
-          var needsBootUsagePush = false;
-          var remoteBootBaseline = A.clone(remote.aiUsage || null);
-          if (!matchesAlreadyDisplayed) {
-            lastAppliedRemoteSig = remoteSig;
-            var refocusInit = A.captureFocusedField();
-            var prevBootUsage = S.appPayload && S.appPayload.aiUsage;
-            S.appPayload = A.ensurePayloadIntegrity(remote);
-            needsBootUsagePush = reconcilePayloadAiUsage(S.appPayload, prevBootUsage, user.uid, remoteBootBaseline);
-            S.pendingMainPropagate = null;
-            S.mainSliderUndoSnapshot = null;
-            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
-            saveCloudPreviewCache(user, S.appPayload, remoteSig);
-            if (!S.appUnlocked) {
-              unlockAndStartApp({ optimisticCloud: isFromCache });
-            } else if (A.renderAll) {
-              A.renderAll();
-            }
-            A.restoreFocusedField(refocusInit);
-            updatedFromCloudOnBoot = true;
-          } else {
-            // Data matches our instant preview cache — avoid full re-render; sync model metadata & merge AI usage
-            if (remote.aiSettings && typeof remote.aiSettings === 'object') {
-              A.ensurePayloadIntegrity(S.appPayload);
-              S.appPayload.aiSettings = {
-                model: (typeof remote.aiSettings.model === 'string' && remote.aiSettings.model.trim())
-                  ? remote.aiSettings.model.trim()
-                  : S.appPayload.aiSettings.model
-              };
-            }
-            needsBootUsagePush = reconcilePayloadAiUsage(S.appPayload, remoteBootBaseline, user.uid, remoteBootBaseline);
-            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
-            saveCloudPreviewCache(user, S.appPayload, remoteSig);
-            if (!S.appUnlocked) {
-              unlockAndStartApp({ optimisticCloud: isFromCache });
-            }
-          }
-
-          isInitialSnapshot = false;
-          if (!isFromCache && !hasPending) {
-            isServerConfirmed = true;
-            setBootSyncPending(false);
-            setSaveStatus('saved', 'מסונכרן בענן');
-            if (wasOptimisticBoot && updatedFromCloudOnBoot) {
-              A.showToast('הנתונים עודכנו מהענן');
-            }
-            if (needsBootUsagePush && !S.cloudAiUsageUnsupportedByRules) {
-              persistState();
-            }
-          } else if (hasPending) {
-            setBootSyncPending(false);
-            setSaveStatus('saving', isOfflineNow ? 'לא מקוון — ממתין לסנכרון' : 'ממתין לסנכרון בענן...');
-          } else if (isOfflineNow) {
-            setBootSyncPending(false);
-            setSaveStatus('saving', 'לא מקוון');
-          } else {
-            setSaveStatus('saving', 'מאמת מול הענן...');
-          }
-          return;
-        }
-
-        // Subsequent live realtime updates after server confirmation
-        if (matchesAlreadyDisplayed) {
-          if (!isFromCache && !hasPending && S.cloudSaveTimer === null && S.cloudInFlightCount === 0) {
-            setSaveStatus('saved', 'מסונכרן בענן');
-          } else if (isFromCache) {
-            setSaveStatus('saving', isOfflineNow ? 'לא מקוון' : 'מאמת מול הענן...');
-          }
-          return;
-        }
-
-        // If a genuine remote update arrives while a local debounced write is pending, cancel the stale timer
-        if (S.cloudSaveTimer) {
-          clearTimeout(S.cloudSaveTimer);
-          S.cloudSaveTimer = null;
-        }
-        lastAppliedRemoteSig = remoteSig;
+        var prevUsage = S.appPayload && S.appPayload.aiUsage;
+        var reconstructed = Schema.recordsToPayload(base.meta, base.months, base.loans, base.notes);
         var refocus = A.captureFocusedField();
-        var prevLiveUsage = S.appPayload && S.appPayload.aiUsage;
-        var remoteLiveBaseline = A.clone(remote.aiUsage || null);
-        S.appPayload = A.ensurePayloadIntegrity(remote);
-        var needsLiveUsagePush = reconcilePayloadAiUsage(S.appPayload, prevLiveUsage, user.uid, remoteLiveBaseline);
+        S.appPayload = A.ensurePayloadIntegrity(reconstructed);
+        var needsUsagePush = reconcilePayloadAiUsage(S.appPayload, prevUsage, uid, base.meta.aiUsage);
         S.pendingMainPropagate = null;
         S.mainSliderUndoSnapshot = null;
         if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
-        saveCloudPreviewCache(user, S.appPayload, remoteSig);
-        if (A.renderAll) A.renderAll();
+        refreshTrashRecordsFromBaseline();
+        saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
+
+        finishHydration();
+        if (!S.appUnlocked) {
+          unlockAndStartApp({ optimisticCloud: !serverConfirmed });
+        } else if (A.renderAll) {
+          A.renderAll();
+        }
         A.restoreFocusedField(refocus);
-        setSaveStatus('saved', 'עודכן בזמן אמת');
-        A.showToast('הנתונים עודכנו בזמן אמת ממכשיר אחר');
-        if (needsLiveUsagePush && !isFromCache && !hasPending && !S.cloudAiUsageUnsupportedByRules) {
+
+        if (wasOptimisticBoot && serverConfirmed) {
+          A.showToast('הנתונים עודכנו מהענן');
+        }
+        // Complete meta doc upgrade if collections existed while budget/main was still legacy
+        if (metaIsLegacy && serverConfirmed && !S.migrationInProgress) {
+          writeMetaDocWithFallback(docRef, metaObj).catch(function () {});
+        } else if (needsUsagePush && serverConfirmed && !S.cloudAiUsageUnsupportedByRules) {
           persistState();
         }
-      },
-      function (err) {
-        if (S.isCloudHydrated) setBootSyncPending(false);
-        if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: !S.isCloudHydrated });
-        var code = err && err.code ? err.code : '';
-        if (code === 'permission-denied') {
-          setBootSyncPending(false);
-          setSaveStatus('error', 'אין הרשאת גישה לענן');
-          A.showToast('אין הרשאת גישה לסנכרון בענן — בדוק את הגדרות החשבון');
-        } else {
-          setSaveStatus('error', 'שגיאת חיבור לענן');
-        }
+        return;
       }
+
+      // CASE 2: Legacy blob in budget/main and all 3 collections are empty
+      if (metaIsLegacy) {
+        var prevLegacyUsage = S.appPayload && S.appPayload.aiUsage;
+        var legacyPayload = A.ensurePayloadIntegrity(A.clone(initialMetaData));
+        reconcilePayloadAiUsage(legacyPayload, prevLegacyUsage, uid, initialMetaData.aiUsage);
+        S.appPayload = legacyPayload;
+        if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+        saveCloudPreviewCache(user, S.appPayload, computePayloadSig(initialMetaData));
+        S.legacyFallbackMode = true;
+
+        if (!S.appUnlocked) {
+          unlockAndStartApp({ optimisticCloud: !allListenersServerConfirmed() });
+        } else if (A.renderAll) {
+          A.renderAll();
+        }
+        finishHydration();
+
+        if (allListenersServerConfirmed()) {
+          var lSig = computePayloadSig(initialMetaData);
+          if (lSig && lSig !== migrationAttemptedSig) {
+            migrationAttemptedSig = lSig;
+            runSafeLegacyMigration(user, initialMetaData);
+          }
+        }
+        return;
+      }
+
+      // CASE 3: Meta exists in v2 shape with empty collections (user deleted all rows/loans/notes)
+      if (initialMetaExists && initialMetaData && initialMetaData.schemaVersion === Schema.SCHEMA_VERSION) {
+        var emptyColBase = {
+          meta: A.clone(initialMetaData),
+          months: {},
+          loans: {},
+          notes: {}
+        };
+        S.confirmedBaseline = cloneBaseline(emptyColBase);
+        S.writeBaseline = cloneBaseline(emptyColBase);
+        S.legacyFallbackMode = false;
+        var v2EmptyPayload = Schema.recordsToPayload(emptyColBase.meta, {}, {}, {});
+        S.appPayload = A.ensurePayloadIntegrity(v2EmptyPayload);
+        reconcilePayloadAiUsage(S.appPayload, null, uid, initialMetaData.aiUsage);
+        if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+        refreshTrashRecordsFromBaseline();
+        saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
+        finishHydration();
+        if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: !allListenersServerConfirmed() });
+        else if (A.renderAll) A.renderAll();
+        return;
+      }
+
+      // CASE 4: Brand new empty account — wait for server confirmation before creating default state
+      if (!allListenersServerConfirmed()) {
+        updateAggregateSyncStatus();
+        return;
+      }
+
+      clearCloudPreviewCache();
+      var prevEmptyUsage = S.appPayload && S.appPayload.aiUsage;
+      S.appPayload = A.createDefaultPayload();
+      var pushNewUsage = reconcilePayloadAiUsage(S.appPayload, prevEmptyUsage, uid, null);
+      S.confirmedBaseline = emptyBaseline();
+      S.writeBaseline = emptyBaseline();
+      S.legacyFallbackMode = false;
+      refreshTrashRecordsFromBaseline();
+      finishHydration();
+      if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: false });
+      else if (A.renderAll) A.renderAll();
+      if (pushNewUsage && !S.cloudAiUsageUnsupportedByRules) {
+        persistState();
+      }
+    }
+
+    function handleListenerError(key, err) {
+      var code = (err && err.code) ? err.code : 'unknown';
+      ls[key].errorCode = code;
+      if (S.isCloudHydrated) setBootSyncPending(false);
+      if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: !S.isCloudHydrated });
+      updateAggregateSyncStatus();
+      if (code === 'permission-denied') {
+        setBootSyncPending(false);
+        A.showToast('אין הרשאת גישה לסנכרון בענן — בדוק את הגדרות החשבון');
+      }
+    }
+
+    // 1) Meta listener: users/{uid}/budget/main
+    var unsubMeta = docRef.onSnapshot(
+      { includeMetadataChanges: true },
+      function (snap) {
+        ls.meta.ready = true;
+        ls.meta.errorCode = '';
+        ls.meta.fromCache = !!(snap.metadata && snap.metadata.fromCache);
+        ls.meta.hasPendingWrites = !!(snap.metadata && snap.metadata.hasPendingWrites);
+
+        if (!hydrated) {
+          initialMetaExists = !!snap.exists;
+          initialMetaData = snap.exists ? snap.data() : null;
+          tryInitialHydration();
+          return;
+        }
+
+        if (ls.meta.hasPendingWrites || !snap.exists) {
+          updateAggregateSyncStatus();
+          return;
+        }
+
+        var remoteMeta = snap.data();
+        if (!remoteMeta || typeof remoteMeta !== 'object') {
+          updateAggregateSyncStatus();
+          return;
+        }
+
+        // Detect late legacy-format overwrite from an old cached client
+        if (Schema.isLegacyBlobDoc(remoteMeta)) {
+          initialMetaExists = true;
+          initialMetaData = remoteMeta;
+          var legacyModTs = Date.parse(
+            (remoteMeta.mainData && remoteMeta.mainData.lastModifiedAt) ||
+            remoteMeta.updatedAt || ''
+          ) || 0;
+          var curMigratedTs = Date.parse((S.confirmedBaseline && S.confirmedBaseline.meta && S.confirmedBaseline.meta.migratedAt) || '') || 0;
+          var lSig = computePayloadSig(remoteMeta);
+          if (!ls.meta.fromCache && (curMigratedTs === 0 || legacyModTs > curMigratedTs) && lSig !== lastHandledLegacySig) {
+            lastHandledLegacySig = lSig;
+            if (hasAnyCollectionRecords() || (S.confirmedBaseline && Object.keys(S.confirmedBaseline.months).length > 0)) {
+              reconcileLegacyOverwrite(user, remoteMeta);
+            } else if (lSig !== migrationAttemptedSig) {
+              migrationAttemptedSig = lSig;
+              runSafeLegacyMigration(user, remoteMeta);
+            }
+          }
+          updateAggregateSyncStatus();
+          return;
+        }
+
+        // Echo suppression for our own meta writes
+        if (remoteMeta.deviceId === myCid) {
+          var sentMetaRev = Number(S.localSentRecordRevs && S.localSentRecordRevs['meta:main']) || 0;
+          if (sentMetaRev > 0 && (Number(remoteMeta.rev) || 0) <= sentMetaRev) {
+            if (S.confirmedBaseline) S.confirmedBaseline.meta = A.clone(remoteMeta);
+            updateAggregateSyncStatus();
+            return;
+          }
+        }
+
+        var baselineMeta = (S.confirmedBaseline && S.confirmedBaseline.meta) || null;
+        var localMetaBundle = Schema.payloadToRecords(sanitizeForFirestore(S.appPayload), {
+          deviceId: myCid,
+          updatedAt: (S.writeBaseline && S.writeBaseline.meta && S.writeBaseline.meta.updatedAt) || S.appPayload.updatedAt,
+          rev: (S.writeBaseline && S.writeBaseline.meta && S.writeBaseline.meta.rev) || 1
+        }).meta;
+
+        var metaMerge = Schema.mergeRemoteMeta(localMetaBundle, remoteMeta, baselineMeta, {
+          deviceId: myCid,
+          now: new Date().toISOString()
+        });
+
+        if (metaMerge.action === 'ignore') {
+          updateAggregateSyncStatus();
+          return;
+        }
+
+        if (S.confirmedBaseline) S.confirmedBaseline.meta = A.clone(remoteMeta);
+        if (S.writeBaseline) S.writeBaseline.meta = A.clone(metaMerge.winner);
+
+        var needsUsagePush = applyMetaFieldsToPayload(metaMerge.winner, uid);
+        saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
+
+        if (metaMerge.conflict) {
+          showThrottledConflictToast();
+        }
+        if (metaMerge.action === 'conflict_local_wins' || (needsUsagePush && !ls.meta.fromCache && !S.cloudAiUsageUnsupportedByRules)) {
+          persistState();
+        }
+        if (A.renderAll) A.renderAll();
+        updateAggregateSyncStatus();
+      },
+      function (err) { handleListenerError('meta', err); }
     );
+
+    // 2) Collection listeners: months, loans, notes
+    function attachCollectionListener(colName, colRef) {
+      return colRef.onSnapshot(
+        { includeMetadataChanges: true },
+        function (snap) {
+          ls[colName].ready = true;
+          ls[colName].errorCode = '';
+          ls[colName].fromCache = !!(snap.metadata && snap.metadata.fromCache);
+          ls[colName].hasPendingWrites = !!(snap.metadata && snap.metadata.hasPendingWrites);
+
+          if (!hydrated) {
+            var nextMap = {};
+            snap.forEach(function (doc) {
+              var d = doc.data();
+              if (d && typeof d === 'object') {
+                if (!d.id) d.id = doc.id;
+                nextMap[d.id] = d;
+              }
+            });
+            initialDocs[colName] = nextMap;
+            tryInitialHydration();
+            return;
+          }
+
+          if (ls[colName].hasPendingWrites) {
+            updateAggregateSyncStatus();
+            return;
+          }
+
+          var changes = typeof snap.docChanges === 'function' ? snap.docChanges() : [];
+          if (!changes.length) {
+            updateAggregateSyncStatus();
+            return;
+          }
+
+          var payloadChanged = false;
+          var trashChanged = false;
+          var sawConflict = false;
+          var needPersistAfterLocalWin = false;
+          var nowIso = new Date().toISOString();
+          var conflictWriteOps = [];
+
+          if (!S.confirmedBaseline) S.confirmedBaseline = emptyBaseline();
+          if (!S.writeBaseline) S.writeBaseline = emptyBaseline();
+
+          changes.forEach(function (change) {
+            var docId = change.doc.id;
+            if (change.type === 'removed') {
+              var localForDel = getLocalRecordFromPayload(colName, docId);
+              var baseForDel = S.confirmedBaseline[colName][docId] || null;
+              var delRes = Schema.mergeRemoteRecord(localForDel, null, baseForDel, {
+                deviceId: myCid,
+                now: nowIso
+              });
+              delete S.confirmedBaseline[colName][docId];
+              if (delRes.action === 'delete') {
+                delete S.writeBaseline[colName][docId];
+                applyWinnerToPayload(colName, null, S.writeBaseline[colName]);
+                payloadChanged = true;
+                trashChanged = true;
+              }
+              return;
+            }
+
+            var remoteRec = change.doc.data();
+            if (!remoteRec || typeof remoteRec !== 'object') return;
+            if (!remoteRec.id) remoteRec.id = docId;
+
+            if (isOwnSentRecordEcho(colName, remoteRec)) {
+              S.confirmedBaseline[colName][remoteRec.id] = A.clone(remoteRec);
+              var curWrite = S.writeBaseline[colName][remoteRec.id];
+              if (!curWrite || (Number(remoteRec.rev) || 0) >= (Number(curWrite.rev) || 0)) {
+                S.writeBaseline[colName][remoteRec.id] = A.clone(remoteRec);
+              }
+              if (Schema.isTombstoned(remoteRec)) trashChanged = true;
+              return;
+            }
+
+            var localRec = getLocalRecordFromPayload(colName, remoteRec.id);
+            var baselineRec = S.confirmedBaseline[colName][remoteRec.id] || null;
+            var res = Schema.mergeRemoteRecord(localRec, remoteRec, baselineRec, {
+              deviceId: myCid,
+              now: nowIso
+            });
+
+            if (res.action === 'ignore') return;
+
+            // Advance confirmed baseline to the latest server record
+            S.confirmedBaseline[colName][remoteRec.id] = A.clone(remoteRec);
+
+            if (res.action === 'take_remote' || res.action === 'conflict_remote_wins') {
+              S.writeBaseline[colName][remoteRec.id] = A.clone(res.winner);
+              if (Schema.isTombstoned(res.winner)) {
+                applyWinnerToPayload(colName, null, S.writeBaseline[colName]);
+                trashChanged = true;
+              } else {
+                applyWinnerToPayload(colName, res.winner, S.writeBaseline[colName]);
+              }
+              payloadChanged = true;
+            } else if (res.action === 'conflict_local_wins') {
+              S.writeBaseline[colName][remoteRec.id] = A.clone(res.winner);
+              applyWinnerToPayload(colName, res.winner, S.writeBaseline[colName]);
+              needPersistAfterLocalWin = true;
+              payloadChanged = true;
+            }
+
+            if (res.conflict) {
+              sawConflict = true;
+              if (res.conflictCopy && res.conflictCopy.id) {
+                S.confirmedBaseline[colName][res.conflictCopy.id] = A.clone(res.conflictCopy);
+                S.writeBaseline[colName][res.conflictCopy.id] = A.clone(res.conflictCopy);
+                recordSentRev(colName, res.conflictCopy.id, res.conflictCopy.rev);
+                conflictWriteOps.push({
+                  type: 'set',
+                  ref: colRef.doc(res.conflictCopy.id),
+                  data: res.conflictCopy
+                });
+                trashChanged = true;
+              }
+            }
+          });
+
+          if (conflictWriteOps.length > 0) {
+            commitBatchedOps(conflictWriteOps).catch(function () {});
+          }
+
+          if (trashChanged || payloadChanged) {
+            refreshTrashRecordsFromBaseline();
+          }
+
+          if (payloadChanged) {
+            var refocus = A.captureFocusedField();
+            saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
+            if (A.renderAll) A.renderAll();
+            A.restoreFocusedField(refocus);
+          }
+
+          if (sawConflict) {
+            showThrottledConflictToast();
+          }
+          if (needPersistAfterLocalWin) {
+            persistState();
+          }
+          updateAggregateSyncStatus();
+        },
+        function (err) { handleListenerError(colName, err); }
+      );
+    }
+
+    var unsubMonths = attachCollectionListener('months', monthsRef);
+    var unsubLoans = attachCollectionListener('loans', loansRef);
+    var unsubNotes = attachCollectionListener('notes', notesRef);
+
+    S.firestoreUnsubscribes = [unsubMeta, unsubMonths, unsubLoans, unsubNotes];
+    S.firestoreUnsubscribe = detachFirestoreListener;
   }
 
   function clearUserSessionCaches() {
@@ -531,41 +1506,78 @@
     S.lastLocalSentToken = '';
     S.localSentTokens = [];
     S.lastLocalSentRev = 0;
+    S.localSentRecordRevs = {};
+    S.confirmedBaseline = null;
+    S.writeBaseline = null;
+    S.trashRecords = { months: [], loans: [], notes: [], all: [] };
     S.cloudInFlightCount = 0;
     S.isCloudRequestInFlight = false;
     S.hasPendingCloudWrites = false;
+    S.legacyFallbackMode = false;
+    S.migrationInProgress = false;
     S.cloudAiUsageUnsupportedByRules = false;
   }
 
-  function persistState() {
-    // Hard safety guard: never write while read-only cloud boot verification is pending
-    if (S.isBootSyncPending) {
-      return;
+  // ==================== PERSIST STATE (DIFF WRITES) ====================
+  function writeLocalV2Payload(payload, baselineForTrash) {
+    var localCopy = A.clone(payload);
+    localCopy.schemaVersion = 2;
+    if (localCopy && localCopy.aiSettings && 'apiKey' in localCopy.aiSettings) {
+      delete localCopy.aiSettings.apiKey;
     }
+    var trashSrc = baselineForTrash || S.writeBaseline || emptyBaseline();
+    var Schema = getSchema();
+    if (Schema) {
+      var trashObj = Schema.trashFromRecords(trashSrc.months, trashSrc.loans, trashSrc.notes);
+      localCopy.trash = {
+        months: trashObj.months,
+        loans: trashObj.loans,
+        notes: trashObj.notes
+      };
+    }
+    if (A.saveLocalAiUsageBackup) {
+      A.saveLocalAiUsageBackup('', localCopy.aiUsage);
+    }
+    return A.safeLocSet(C.STORAGE_KEY, JSON.stringify(localCopy));
+  }
 
+  function persistState() {
+    if (S.isBootSyncPending) return;
+
+    var Schema = getSchema();
     var payload = S.appPayload;
     var cid = getClientId();
+    var nowIso = new Date().toISOString();
     var nextRev = Math.max(Number(payload.syncRev) || 0, S.lastLocalSentRev || 0) + 1;
     var tok = cid + ':' + nextRev;
-    payload.updatedAt = new Date().toISOString();
+    payload.schemaVersion = 2;
+    payload.updatedAt = nowIso;
     payload.syncClientId = cid;
     payload.syncRev = nextRev;
     payload.syncToken = tok;
 
+    // Local-Only Mode: diff vs local baseline so tombstones & trash work identically offline
     if (!isCloudConfigured()) {
-      // Strictly Local-Only Mode writes to C.STORAGE_KEY; never touches cloud preview cache
-      // Strip any legacy aiSettings.apiKey before persisting locally
       if (isLocalOnlyMode() || !getFirebaseConfig()) {
-        var localCopy = A.clone(payload);
-        if (localCopy && localCopy.aiSettings && 'apiKey' in localCopy.aiSettings) {
-          delete localCopy.aiSettings.apiKey;
+        if (Schema) {
+          ensureLocalBaselineSeeded();
+          var localBundle = Schema.payloadToRecords(sanitizeForFirestore(payload), {
+            deviceId: cid,
+            updatedAt: nowIso
+          });
+          var localDiff = Schema.diffAllRecords(S.writeBaseline || emptyBaseline(), localBundle, {
+            deviceId: cid,
+            now: nowIso
+          });
+          var updatedLocalBase = applyDiffToBaseline(S.writeBaseline || emptyBaseline(), localDiff);
+          S.confirmedBaseline = cloneBaseline(updatedLocalBase);
+          S.writeBaseline = cloneBaseline(updatedLocalBase);
+          refreshTrashRecordsFromBaseline();
         }
-        if (A.saveLocalAiUsageBackup) {
-          A.saveLocalAiUsageBackup('', localCopy.aiUsage);
-        }
-        var savedOk = A.safeLocSet(C.STORAGE_KEY, JSON.stringify(localCopy));
+        var savedOk = writeLocalV2Payload(payload, S.writeBaseline);
         if (savedOk) {
-          setSaveStatus('saved');
+          updateAggregateSyncStatus();
+          setSaveStatus('saved', (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'מצב מקומי (לא מקוון)' : 'נשמר מקומית');
         } else {
           setSaveStatus('error', 'שמירה מקומית נכשלה — אחסון הדפדפן מלא');
           A.showToast('שמירה מקומית נכשלה — נקה נתונים או ייצא גיבוי');
@@ -574,7 +1586,6 @@
       return;
     }
 
-    // Never overwrite Firestore before the initial cloud state has been verified.
     if (!S.isCloudHydrated) {
       setSaveStatus('saving', 'טוען נתונים מהענן...');
       A.showToast('ממתין לסיום הטעינה מהענן לפני שמירה');
@@ -587,7 +1598,7 @@
     S.localSentTokens.push(tok);
     if (S.localSentTokens.length > 25) S.localSentTokens.shift();
 
-    setSaveStatus('saving', 'שומר בענן...');
+    setSaveStatus('saving', 'ממתין לסנכרון');
     if (S.cloudSaveTimer) clearTimeout(S.cloudSaveTimer);
 
     S.cloudSaveTimer = setTimeout(function () {
@@ -596,34 +1607,107 @@
       var docRef = getUserBudgetDocRef(user && user.uid);
       if (!docRef || !S.isCloudHydrated) return;
 
-      var snapshotToSend = sanitizeForFirestore(S.appPayload);
-      var sentSig = computePayloadSig(snapshotToSend);
       var sentUid = user.uid;
+      var writeNow = new Date().toISOString();
+      var cleanPayload = sanitizeForFirestore(S.appPayload);
       if (A.saveLocalAiUsageBackup) {
-        A.saveLocalAiUsageBackup(sentUid, snapshotToSend.aiUsage);
-      }
-      var payloadForFirestore = snapshotToSend;
-      if (S.cloudAiUsageUnsupportedByRules && payloadForFirestore && 'aiUsage' in payloadForFirestore) {
-        payloadForFirestore = A.clone(snapshotToSend);
-        delete payloadForFirestore.aiUsage;
+        A.saveLocalAiUsageBackup(sentUid, cleanPayload.aiUsage);
       }
 
-      // Update local read-only preview immediately when offline so reload shows latest local edit
+      // Legacy fallback mode: keep writing legacy blob doc untouched until migration succeeds
+      if (S.legacyFallbackMode || !Schema) {
+        var legacyDoc = A.clone(cleanPayload);
+        delete legacyDoc.schemaVersion;
+        if (S.cloudAiUsageUnsupportedByRules && 'aiUsage' in legacyDoc) delete legacyDoc.aiUsage;
+        S.cloudInFlightCount = (S.cloudInFlightCount || 0) + 1;
+        S.isCloudRequestInFlight = true;
+        docRef.set(legacyDoc)
+          .then(function () {
+            S.cloudInFlightCount = Math.max(0, (S.cloudInFlightCount || 1) - 1);
+            S.isCloudRequestInFlight = S.cloudInFlightCount > 0;
+            if (!S.currentUser || S.currentUser.uid !== sentUid) return;
+            saveCloudPreviewCache(user, cleanPayload, computePayloadSig(cleanPayload));
+            updateAggregateSyncStatus();
+          })
+          .catch(function (err) {
+            S.cloudInFlightCount = Math.max(0, (S.cloudInFlightCount || 1) - 1);
+            S.isCloudRequestInFlight = S.cloudInFlightCount > 0;
+            if (!S.currentUser || S.currentUser.uid !== sentUid) return;
+            var code = err && err.code ? err.code : '';
+            setSaveStatus('error', code === 'permission-denied' ? 'אין הרשאת שמירה בענן' : 'שגיאת שמירה בענן');
+          });
+        return;
+      }
+
+      // Normal v2 per-record diff write
+      var prevWriteBase = S.writeBaseline || emptyBaseline();
+      var nextBundle = Schema.payloadToRecords(cleanPayload, {
+        deviceId: cid,
+        updatedAt: writeNow,
+        migratedAt: prevWriteBase.meta ? prevWriteBase.meta.migratedAt : null,
+        legacyBackupAt: prevWriteBase.meta ? prevWriteBase.meta.legacyBackupAt : null
+      });
+      var diff = Schema.diffAllRecords(prevWriteBase, nextBundle, {
+        deviceId: cid,
+        now: writeNow
+      });
+
+      if (diff.totalOps === 0) {
+        updateAggregateSyncStatus();
+        return;
+      }
+
+      var ops = [];
+      RECORD_COLLECTIONS.forEach(function (col) {
+        var colRef = getUserCollectionRef(sentUid, col);
+        (diff[col].upserts || []).forEach(function (r) {
+          recordSentRev(col, r.id, r.rev);
+          ops.push({ type: 'set', ref: colRef.doc(r.id), data: r });
+        });
+        (diff[col].tombstones || []).forEach(function (r) {
+          recordSentRev(col, r.id, r.rev);
+          ops.push({ type: 'set', ref: colRef.doc(r.id), data: r });
+        });
+      });
+
+      var metaDocToSend = null;
+      if (diff.metaChanged && diff.nextMeta) {
+        metaDocToSend = A.clone(diff.nextMeta);
+        if (metaDocToSend.aiSettings && 'apiKey' in metaDocToSend.aiSettings) {
+          delete metaDocToSend.aiSettings.apiKey;
+        }
+        if (S.cloudAiUsageUnsupportedByRules && 'aiUsage' in metaDocToSend) {
+          delete metaDocToSend.aiUsage;
+        }
+        recordSentRev('meta', 'main', metaDocToSend.rev);
+        ops.push({ type: 'set', ref: docRef, data: metaDocToSend });
+      }
+
+      // Advance writeBaseline optimistically so subsequent debounced edits diff properly
+      S.writeBaseline = applyDiffToBaseline(prevWriteBase, diff);
+      refreshTrashRecordsFromBaseline();
+
+      var sentSig = computePayloadSig(cleanPayload);
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        saveCloudPreviewCache(user, snapshotToSend, sentSig);
+        saveCloudPreviewCache(user, cleanPayload, sentSig);
         S.hasPendingCloudWrites = true;
-        setSaveStatus('saving', 'לא מקוון — ממתין לסנכרון');
+        updateAggregateSyncStatus();
       }
 
       S.cloudInFlightCount = (S.cloudInFlightCount || 0) + 1;
       S.isCloudRequestInFlight = true;
-      docRef.set(payloadForFirestore)
+      commitBatchedOps(ops)
         .catch(function (err) {
-          // Graceful backward-compatibility if updated firestore.rules with aiUsage has not been deployed yet
-          if (err && err.code === 'permission-denied' && payloadForFirestore && 'aiUsage' in payloadForFirestore) {
-            var legacyPayload = A.clone(payloadForFirestore);
-            delete legacyPayload.aiUsage;
-            return docRef.set(legacyPayload).then(function () {
+          if (err && err.code === 'permission-denied' && metaDocToSend && 'aiUsage' in metaDocToSend) {
+            var retryOps = ops.map(function (op) {
+              if (op.ref === docRef) {
+                var strippedMeta = A.clone(op.data);
+                delete strippedMeta.aiUsage;
+                return { type: 'set', ref: op.ref, data: strippedMeta };
+              }
+              return op;
+            });
+            return commitBatchedOps(retryOps).then(function () {
               S.cloudAiUsageUnsupportedByRules = true;
             });
           }
@@ -633,71 +1717,101 @@
           S.cloudInFlightCount = Math.max(0, (S.cloudInFlightCount || 1) - 1);
           S.isCloudRequestInFlight = S.cloudInFlightCount > 0;
           if (!S.currentUser || S.currentUser.uid !== sentUid) return;
-          saveCloudPreviewCache(user, snapshotToSend, sentSig);
-          if (S.cloudSaveTimer === null && S.cloudInFlightCount === 0) {
-            S.hasPendingCloudWrites = false;
-            setSaveStatus('saved', 'מסונכרן בענן');
-          }
+          saveCloudPreviewCache(user, cleanPayload, sentSig);
+          updateAggregateSyncStatus();
         })
         .catch(function (err) {
           S.cloudInFlightCount = Math.max(0, (S.cloudInFlightCount || 1) - 1);
           S.isCloudRequestInFlight = S.cloudInFlightCount > 0;
           if (!S.currentUser || S.currentUser.uid !== sentUid) return;
-          var code = err && err.code ? err.code : '';
-          if (code === 'permission-denied') {
-            setSaveStatus('error', 'אין הרשאת שמירה בענן');
-          } else {
-            setSaveStatus('error', 'שגיאת שמירה בענן');
+          // Roll back optimistic writeBaseline to last server-confirmed baseline
+          if (S.confirmedBaseline) {
+            S.writeBaseline = cloneBaseline(S.confirmedBaseline);
+            refreshTrashRecordsFromBaseline();
           }
+          var code = err && err.code ? err.code : '';
+          setSaveStatus('error', code === 'permission-denied' ? 'אין הרשאת שמירה בענן' : 'שגיאת שמירה בענן');
         });
     }, 350);
   }
 
   function refreshFromFirebaseServer() {
     if (!isCloudConfigured()) {
-      setSaveStatus('saved', 'מצב מקומי');
+      updateAggregateSyncStatus();
       return;
     }
+    var Schema = getSchema();
     var user = S.currentUser;
-    var docRef = getUserBudgetDocRef(user.uid);
-    if (!docRef) return;
+    var uid = user.uid;
+    var docRef = getUserBudgetDocRef(uid);
+    var monthsRef = getUserCollectionRef(uid, 'months');
+    var loansRef = getUserCollectionRef(uid, 'loans');
+    var notesRef = getUserCollectionRef(uid, 'notes');
+    if (!docRef || !monthsRef || !loansRef || !notesRef || !Schema) return;
+
     if (S.cloudSaveTimer) {
       clearTimeout(S.cloudSaveTimer);
       S.cloudSaveTimer = null;
     }
     setSaveStatus('saving', 'מרענן מהענן...');
-    docRef.get({ source: 'server' })
-      .then(function (snap) {
-        if (!S.currentUser || S.currentUser.uid !== user.uid) return;
-        var needsRefreshUsagePush = false;
-        if (snap.exists) {
-          var remote = snap.data();
-          if (remote && remote.mainData && Array.isArray(remote.mainData.v2Rows)) {
-            if (remote.aiSettings && typeof remote.aiSettings === 'object') {
-              delete remote.aiSettings.apiKey;
+    Promise.all([
+      docRef.get({ source: 'server' }),
+      monthsRef.get({ source: 'server' }),
+      loansRef.get({ source: 'server' }),
+      notesRef.get({ source: 'server' })
+    ])
+      .then(function (snaps) {
+        if (!S.currentUser || S.currentUser.uid !== uid) return;
+        var metaSnap = snaps[0];
+        var maps = { months: {}, loans: {}, notes: {} };
+        [snaps[1], snaps[2], snaps[3]].forEach(function (colSnap, idx) {
+          var cname = RECORD_COLLECTIONS[idx];
+          colSnap.forEach(function (d) {
+            var data = d.data();
+            if (data && typeof data === 'object') {
+              if (!data.id) data.id = d.id;
+              maps[cname][data.id] = data;
             }
-            S.isCloudHydrated = true;
-            S.hasPendingCloudWrites = false;
-            var prevRefreshUsage = S.appPayload && S.appPayload.aiUsage;
-            var remoteRefreshBaseline = A.clone(remote.aiUsage || null);
-            S.appPayload = A.ensurePayloadIntegrity(remote);
-            needsRefreshUsagePush = reconcilePayloadAiUsage(S.appPayload, prevRefreshUsage, user.uid, remoteRefreshBaseline);
-            S.pendingMainPropagate = null;
-            S.mainSliderUndoSnapshot = null;
-            if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
-            saveCloudPreviewCache(user, S.appPayload, computePayloadSig(remote));
-            if (A.renderAll) A.renderAll();
-          }
+          });
+        });
+
+        var hasAnyRec = Object.keys(maps.months).length > 0 || Object.keys(maps.loans).length > 0 || Object.keys(maps.notes).length > 0;
+        var metaData = metaSnap.exists ? metaSnap.data() : null;
+
+        if (!hasAnyRec && metaData && Schema.isLegacyBlobDoc(metaData)) {
+          S.legacyFallbackMode = true;
+          S.appPayload = A.ensurePayloadIntegrity(A.clone(metaData));
+          reconcilePayloadAiUsage(S.appPayload, null, uid, metaData.aiUsage);
+          if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+          saveCloudPreviewCache(user, S.appPayload, computePayloadSig(metaData));
+          if (A.renderAll) A.renderAll();
+        } else if (hasAnyRec || (metaData && metaData.schemaVersion === Schema.SCHEMA_VERSION)) {
+          var metaObj = (metaData && metaData.schemaVersion === Schema.SCHEMA_VERSION)
+            ? metaData
+            : Schema.payloadToRecords(metaData || A.createDefaultPayload(), { deviceId: getClientId() }).meta;
+          var base = { meta: metaObj, months: maps.months, loans: maps.loans, notes: maps.notes };
+          S.confirmedBaseline = cloneBaseline(base);
+          S.writeBaseline = cloneBaseline(base);
+          S.legacyFallbackMode = false;
+          var rebuilt = Schema.recordsToPayload(base.meta, base.months, base.loans, base.notes);
+          var prevUsage = S.appPayload && S.appPayload.aiUsage;
+          S.appPayload = A.ensurePayloadIntegrity(rebuilt);
+          var pushUsage = reconcilePayloadAiUsage(S.appPayload, prevUsage, uid, metaObj.aiUsage);
+          if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+          refreshTrashRecordsFromBaseline();
+          saveCloudPreviewCache(user, S.appPayload, computePayloadSig(S.appPayload));
+          if (A.renderAll) A.renderAll();
+          if (pushUsage && !S.cloudAiUsageUnsupportedByRules) persistState();
         } else {
-          S.isCloudHydrated = true;
+          S.confirmedBaseline = emptyBaseline();
+          S.writeBaseline = emptyBaseline();
           clearCloudPreviewCache();
+          refreshTrashRecordsFromBaseline();
         }
+        S.isCloudHydrated = true;
         setBootSyncPending(false);
-        setSaveStatus('saved', 'מסונכרן בענן');
+        updateAggregateSyncStatus();
         A.showToast('הנתונים מסונכרנים מול הענן');
-        if (needsRefreshUsagePush && !S.cloudAiUsageUnsupportedByRules) {
-          persistState();
-        }
       })
       .catch(function () {
         setSaveStatus('error', 'אין חיבור לענן');
@@ -705,6 +1819,137 @@
       });
   }
 
+  // ==================== TRASH UI (RESTORE & PERMANENT DELETE) ====================
+  function renderTrashInModal() {
+    var container = document.getElementById('trashListContainer');
+    var countBadge = document.getElementById('trashCountBadge');
+    if (!container) return;
+
+    if (!isCloudConfigured()) {
+      ensureLocalBaselineSeeded();
+    }
+    var trash = S.trashRecords || { months: [], loans: [], notes: [], all: [] };
+    var items = Array.isArray(trash.all) ? trash.all : [];
+
+    if (countBadge) {
+      countBadge.textContent = items.length > 0 ? (items.length + ' פריטים') : '';
+    }
+
+    if (!items.length) {
+      container.innerHTML = '<div class="trash-empty">סל המחזור ריק — פריטים שנמחקו יופיעו כאן וניתן לשחזר אותם.</div>';
+      return;
+    }
+
+    var typeLabels = { months: 'חודש', loans: 'הלוואה', notes: 'הערה' };
+    container.innerHTML = items.map(function (entry) {
+      var typeLbl = typeLabels[entry.collection] || 'פריט';
+      var conflictBadge = entry.conflictOf
+        ? '<span class="trash-badge trash-badge-conflict">עותק התנגשות</span>'
+        : '';
+      var dateStr = formatTrashDate(entry.deletedAt);
+      return '<div class="trash-item" data-trash-col="' + A.esc(entry.collection) + '" data-trash-id="' + A.esc(entry.id) + '">' +
+        '<div class="trash-item-meta">' +
+          '<div class="trash-item-title-row">' +
+            '<span class="trash-badge">' + A.esc(typeLbl) + '</span>' +
+            conflictBadge +
+            '<span class="trash-item-title">' + A.esc(entry.label) + '</span>' +
+          '</div>' +
+          (dateStr ? '<span class="trash-item-date">נמחק: ' + A.esc(dateStr) + '</span>' : '') +
+        '</div>' +
+        '<div class="trash-item-actions">' +
+          '<button type="button" class="btn btn-outlined" data-trash-restore="1" data-trash-col="' + A.esc(entry.collection) + '" data-trash-id="' + A.esc(entry.id) + '">שחזר</button>' +
+          '<button type="button" class="btn btn-danger-outline" data-trash-purge="1" data-trash-col="' + A.esc(entry.collection) + '" data-trash-id="' + A.esc(entry.id) + '">מחק לצמיתות</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function restoreTrashItem(col, id) {
+    var Schema = getSchema();
+    if (!Schema || !col || !id) return;
+    if (S.isBootSyncPending) {
+      A.showToast('ממתין להשלמת הסנכרון מהענן...');
+      return;
+    }
+    var base = S.writeBaseline || S.confirmedBaseline;
+    var rec = base && base[col] && base[col][id];
+    if (!rec) return;
+
+    var arr = getActiveArrayForCollection(S.appPayload, col);
+    if (!Array.isArray(arr)) return;
+
+    A.pushUndo('main', 'שחזור פריט מסל המחזור');
+    var restored = Schema.restoreTrashRecord(rec, {
+      now: new Date().toISOString(),
+      deviceId: getClientId()
+    });
+    if (restored.conflictOf) delete restored.conflictOf;
+    if (restored.conflictAt) delete restored.conflictAt;
+
+    // Avoid ID collision when restoring a conflict copy of an existing record
+    var targetId = rec.id;
+    var existingIdx = -1;
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].id === targetId) { existingIdx = i; break; }
+    }
+    var payloadItem = stripRecordForPayload(col, restored);
+    if (existingIdx >= 0) {
+      arr[existingIdx] = payloadItem;
+    } else {
+      var insertIdx = (typeof restored.sortIndex === 'number' && restored.sortIndex >= 0 && restored.sortIndex <= arr.length)
+        ? restored.sortIndex
+        : arr.length;
+      arr.splice(insertIdx, 0, payloadItem);
+    }
+
+    A.onMainDataChanged();
+    if (A.renderAll) A.renderAll();
+    persistState();
+    renderTrashInModal();
+    A.showToast('הפריט שוחזר בהצלחה', 'בטל', A.performUndo);
+  }
+
+  function purgeTrashItem(col, id) {
+    if (!col || !id) return;
+    var base = S.writeBaseline || S.confirmedBaseline;
+    var rec = base && base[col] && base[col][id];
+    if (!rec) return;
+    var Schema = getSchema();
+    var label = Schema ? Schema.formatTrashItemLabel(col, rec) : id;
+
+    A.openConfirmModal(
+      'מחיקה לצמיתות',
+      'האם למחוק לצמיתות את "' + label + '"? פעולה זו לא ניתנת לביטול.',
+      'מחק לצמיתות',
+      function () {
+        if (isCloudConfigured()) {
+          var colRef = getUserCollectionRef(S.currentUser.uid, col);
+          if (!colRef) return;
+          colRef.doc(id).delete()
+            .then(function () {
+              if (S.confirmedBaseline && S.confirmedBaseline[col]) delete S.confirmedBaseline[col][id];
+              if (S.writeBaseline && S.writeBaseline[col]) delete S.writeBaseline[col][id];
+              refreshTrashRecordsFromBaseline();
+              renderTrashInModal();
+              A.showToast('הפריט נמחק לצמיתות');
+            })
+            .catch(function () {
+              A.showToast('שגיאה במחיקת הפריט לצמיתות');
+            });
+        } else {
+          if (S.confirmedBaseline && S.confirmedBaseline[col]) delete S.confirmedBaseline[col][id];
+          if (S.writeBaseline && S.writeBaseline[col]) delete S.writeBaseline[col][id];
+          refreshTrashRecordsFromBaseline();
+          writeLocalV2Payload(S.appPayload, S.writeBaseline);
+          renderTrashInModal();
+          A.showToast('הפריט נמחק לצמיתות');
+        }
+      },
+      { tone: 'danger' }
+    );
+  }
+
+  // ==================== FIREBASE AUTH ====================
   function mapFirebaseAuthError(err) {
     var code = err && err.code ? err.code : '';
     if (code === 'auth/popup-closed-by-user') return 'חלון ההתחברות נסגר לפני סיום ההזדהות.';
@@ -784,6 +2029,13 @@
     }
   }
 
+  function mapPersistenceErrorReason(err) {
+    var code = err && err.code ? err.code : '';
+    if (code === 'failed-precondition') return 'טאבים מרובים';
+    if (code === 'unimplemented') return 'הדפדפן לא תומך';
+    return 'שגיאת מטמון';
+  }
+
   function initFirebaseRuntime(bootCtx) {
     var cfg = getFirebaseConfig();
     if (!cfg || !isFirebaseSdkReady()) {
@@ -797,7 +2049,22 @@
         : window.firebase.initializeApp(cfg);
       S.fbAuth = window.firebase.auth();
       S.fbDb = window.firebase.firestore();
-      S.fbDb.enablePersistence({ synchronizeTabs: true }).catch(function () {});
+      S.persistenceState = 'pending';
+      S.fbDb.enablePersistence({ synchronizeTabs: true })
+        .then(function () {
+          S.persistenceState = 'enabled';
+          S.persistenceReason = '';
+          updateAggregateSyncStatus();
+        })
+        .catch(function (err) {
+          S.persistenceState = 'unavailable';
+          S.persistenceReason = mapPersistenceErrorReason(err);
+          updateAggregateSyncStatus();
+          if (!S.persistenceWarnShown) {
+            S.persistenceWarnShown = true;
+            A.showToast('מטמון לא מקוון לא זמין (' + S.persistenceReason + ') — האפליקציה ממשיכה לעבוד כרגיל');
+          }
+        });
 
       S.fbAuth.getRedirectResult().catch(function (err) {
         if (err && err.code) setLockError(mapFirebaseAuthError(err));
@@ -825,11 +2092,10 @@
               S.lastLocalSentToken = '';
               S.localSentTokens = [];
               S.lastLocalSentRev = 0;
+              S.localSentRecordRevs = {};
             }
             var matchedPreview = !!(wasOptimisticBoot && bootPreviewUid && user.uid === bootPreviewUid);
             if (!matchedPreview) {
-              // Cloud Firestore is the sole source of truth when signed in;
-              // keep the single layout skeleton visible until real cloud data arrives (zero dummy-data flash!).
               clearCloudPreviewCache();
               if (A.clearHistory) A.clearHistory();
               S.appPayload = A.createDefaultPayload();
@@ -868,6 +2134,7 @@
           renderAccountProfileInModal();
           if (isLocalOnlyMode()) {
             S.appPayload = A.loadLocalPayload();
+            ensureLocalBaselineSeeded();
             if (!S.appUnlocked) unlockAndStartApp({ optimisticCloud: false });
             else {
               updateHeaderConnectionSubtitle();
@@ -906,25 +2173,20 @@
   function bootstrapStartup() {
     var cfg = getFirebaseConfig();
 
-    // 1) Explicit local-only mode: instant start using strictly C.STORAGE_KEY
-    // Do NOT auto-init Firebase Auth here so a stale session never hijacks Local-Only mode.
     if (isLocalOnlyMode()) {
       hideBootLoader();
       S.appPayload = A.loadLocalPayload();
+      ensureLocalBaselineSeeded();
       unlockAndStartApp({ optimisticCloud: false });
       return;
     }
 
-    // 2) No Firebase config at all: immediately show setup/local screen
     if (!cfg) {
       hideBootLoader();
       showLockScreen();
       return;
     }
 
-    // 3) Returning signed-in cloud user with verified UID-scoped cloud preview cache:
-    // INSTANT read-only display while Firebase loads & verifies in the background.
-    // Never touches C.STORAGE_KEY and never writes to Firebase before S.isCloudHydrated === true.
     var preview = getCloudPreviewCache();
     if (preview) {
       hideBootLoader();
@@ -943,7 +2205,6 @@
           pendingOfflineBootCtx = null;
           initFirebaseRuntime(bootCtx);
         } else {
-          // Stay strictly read-only if Firebase SDK cannot load offline; auto-recover on 'online'
           pendingOfflineBootCtx = bootCtx;
           setSaveStatus('error', 'מצב לא מקוון (צפייה בלבד)');
         }
@@ -951,7 +2212,6 @@
       return;
     }
 
-    // 4) Cold / first visit / signed-out user: show layout-matching skeleton while checking auth
     showBootLoader('טוען נתונים...');
     loadFirebaseSdksAsync(function (ok) {
       if (ok) {
@@ -966,7 +2226,6 @@
     });
   }
 
-  // Automatic recovery when network returns after an offline read-only boot
   window.addEventListener('online', function () {
     if (pendingOfflineBootCtx && !firebaseAuthInitialized && !isLocalOnlyMode()) {
       var retryCtx = pendingOfflineBootCtx;
@@ -976,28 +2235,16 @@
           pendingOfflineBootCtx = null;
         }
       });
-    } else if (isCloudConfigured()) {
-      if (S.hasPendingCloudWrites || S.cloudInFlightCount > 0 || S.cloudSaveTimer !== null) {
-        setSaveStatus('saving', 'ממתין לסנכרון בענן...');
-      } else {
-        setSaveStatus('saved', 'מסונכרן בענן');
-      }
-    } else if (isLocalOnlyMode() || !getFirebaseConfig()) {
-      setSaveStatus('saved', 'מצב מקומי');
+    } else {
+      updateAggregateSyncStatus();
     }
   });
 
   window.addEventListener('offline', function () {
-    if (isCloudConfigured()) {
-      if (S.hasPendingCloudWrites || S.cloudSaveTimer !== null || S.cloudInFlightCount > 0) {
-        setSaveStatus('saving', 'לא מקוון — ממתין לסנכרון');
-      } else {
-        setSaveStatus('saving', 'לא מקוון');
-      }
-    } else if (S.isBootSyncPending) {
+    if (S.isBootSyncPending && !isCloudConfigured()) {
       setSaveStatus('error', 'לא מקוון (צפייה בלבד)');
     } else {
-      setSaveStatus('saved', 'מצב מקומי (לא מקוון)');
+      updateAggregateSyncStatus();
     }
   });
 
@@ -1093,7 +2340,7 @@
     }
   }
 
-  // ==================== CSV EXPORT & SETTINGS/BACKUP HANDLERS ====================
+  // ==================== CSV EXPORT (UNCHANGED) & SETTINGS/BACKUP HANDLERS ====================
   function csvSafeCell(val) {
     var raw = String(val == null ? '' : val);
     var neutralized = /^[=+\-@\t\r]/.test(raw.replace(/^[\u200B-\u200F\s]+/, '')) ? ("'" + raw) : raw;
@@ -1179,6 +2426,7 @@
       A.safeSessSet(C.LOCAL_ONLY_KEY, '1');
       A.safeLocSet(C.LOCAL_ONLY_KEY, '1');
       S.appPayload = A.loadLocalPayload();
+      ensureLocalBaselineSeeded();
       if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
       unlockAndStartApp({ optimisticCloud: false });
       A.showToast('נפתח במצב מקומי בלבד');
@@ -1194,7 +2442,6 @@
       else if (modal) modal.classList.add('hidden');
     }
 
-    // Settings / Account / Backup Modal
     document.getElementById('cloudModalBtn').addEventListener('click', function () {
       renderAccountProfileInModal();
       if (A.renderPalettePickerInModal) A.renderPalettePickerInModal();
@@ -1214,6 +2461,7 @@
       }
       var geminiFb = document.getElementById('geminiTestFeedback');
       if (geminiFb) geminiFb.classList.add('hidden');
+      renderTrashInModal();
       var modal = document.getElementById('cloudModal');
       if (A.openModalA11y) A.openModalA11y(modal, document.getElementById('closeCloudModalBtn'));
       else if (modal) modal.classList.remove('hidden');
@@ -1224,6 +2472,21 @@
     document.getElementById('cloudModal').addEventListener('click', function (e) {
       if (e.target === e.currentTarget) closeCloudModal();
     });
+
+    var trashContainer = document.getElementById('trashListContainer');
+    if (trashContainer) {
+      trashContainer.addEventListener('click', function (e) {
+        var restoreBtn = e.target.closest ? e.target.closest('[data-trash-restore]') : null;
+        if (restoreBtn) {
+          restoreTrashItem(restoreBtn.dataset.trashCol, restoreBtn.dataset.trashId);
+          return;
+        }
+        var purgeBtn = e.target.closest ? e.target.closest('[data-trash-purge]') : null;
+        if (purgeBtn) {
+          purgeTrashItem(purgeBtn.dataset.trashCol, purgeBtn.dataset.trashId);
+        }
+      });
+    }
 
     document.getElementById('modalGoogleSignInBtn').addEventListener('click', function () {
       closeCloudModal();
@@ -1269,12 +2532,23 @@
       A.showToast(nextVal > 0 ? ('כרית ביטחון עודכנה ל-' + A.fmt(nextVal)) : 'כרית הביטחון כובתה');
     });
 
+    // JSON Export v2 (includes schemaVersion: 2, full payload, and trash records; never apiKey)
     document.getElementById('downloadBackupBtn').addEventListener('click', function () {
+      if (!isCloudConfigured()) {
+        ensureLocalBaselineSeeded();
+      }
       var safeExport = A.clone(S.appPayload);
+      safeExport.schemaVersion = 2;
       safeExport.exportedAt = new Date().toISOString();
       if (safeExport && safeExport.aiSettings && 'apiKey' in safeExport.aiSettings) {
         delete safeExport.aiSettings.apiKey;
       }
+      var trash = S.trashRecords || { months: [], loans: [], notes: [] };
+      safeExport.trash = {
+        months: A.clone(trash.months || []),
+        loans: A.clone(trash.loans || []),
+        notes: A.clone(trash.notes || [])
+      };
       var blob = new Blob([JSON.stringify(safeExport, null, 2)], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
@@ -1306,42 +2580,44 @@
         reader.onload = function () {
           try {
             var parsed = JSON.parse(reader.result);
-            var sanitized = A.sanitizeImportedPayload ? A.sanitizeImportedPayload(parsed) : null;
+            var Schema = getSchema();
+            var migrated = (Schema && typeof Schema.migratePayload === 'function')
+              ? Schema.migratePayload(parsed, { deviceId: getClientId() })
+              : null;
+            var sanitized = A.sanitizeImportedPayload
+              ? A.sanitizeImportedPayload(migrated ? migrated.payload : parsed)
+              : null;
             if (!sanitized) {
               A.showToast('קובץ הגיבוי אינו תקין');
               return;
             }
+            var importedTrash = (migrated && migrated.trash) ? migrated.trash : { months: [], loans: [], notes: [], all: [] };
             var rowsCount = (sanitized.mainData && Array.isArray(sanitized.mainData.v2Rows)) ? sanitized.mainData.v2Rows.length : 0;
             var loansCount = (sanitized.mainData && Array.isArray(sanitized.mainData.v2Loans)) ? sanitized.mainData.v2Loans.length : 0;
             var gnItemsCount = (sanitized.generalNotes && Array.isArray(sanitized.generalNotes.items)) ? sanitized.generalNotes.items.length : 0;
+            var trashCount = Array.isArray(importedTrash.all) ? importedTrash.all.length : 0;
             var hasFreeText = !!(sanitized.generalNotes && typeof sanitized.generalNotes.freeText === 'string' && sanitized.generalNotes.freeText.trim());
+
+            var curRowsCount = (S.appPayload && S.appPayload.mainData && Array.isArray(S.appPayload.mainData.v2Rows)) ? S.appPayload.mainData.v2Rows.length : 0;
+            var curLoansCount = (S.appPayload && S.appPayload.mainData && Array.isArray(S.appPayload.mainData.v2Loans)) ? S.appPayload.mainData.v2Loans.length : 0;
+            var curNotesCount = (S.appPayload && S.appPayload.generalNotes && Array.isArray(S.appPayload.generalNotes.items)) ? S.appPayload.generalNotes.items.length : 0;
+            var countsDiffer = (rowsCount !== curRowsCount || loansCount !== curLoansCount || gnItemsCount !== curNotesCount);
+
             var rawDate = (parsed && (parsed.exportedAt || parsed.updatedAt || (parsed.mainData && parsed.mainData.lastModifiedAt))) || '';
-            var formattedDate = '';
-            if (rawDate) {
-              var dt = new Date(rawDate);
-              if (!isNaN(dt.getTime())) {
-                try {
-                  formattedDate = new Intl.DateTimeFormat('he-IL', {
-                    timeZone: 'Asia/Jerusalem',
-                    dateStyle: 'medium',
-                    timeStyle: 'short'
-                  }).format(dt);
-                } catch (fmtErr) {
-                  formattedDate = A.formatIsraelDateYmd(dt);
-                }
-              }
-            }
+            var formattedDate = rawDate ? formatTrashDate(rawDate) : '';
             var notesLabel = gnItemsCount + (hasFreeText ? ' פריטים + טקסט חופשי' : ' פריטים');
             var previewHtml =
               '<div class="stack" style="gap:8px; text-align:right;">' +
                 '<div>הקובץ <strong>' + A.esc(file.name || 'backup.json') + '</strong> מוכן לשחזור:</div>' +
                 '<ul style="margin:0; padding-inline-start:18px; line-height:1.7;">' +
-                  '<li>חודשים בטבלה: <strong>' + rowsCount + '</strong></li>' +
-                  '<li>הלוואות: <strong>' + loansCount + '</strong></li>' +
-                  '<li>הערות כלליות: <strong>' + A.esc(notesLabel) + '</strong></li>' +
+                  '<li>חודשים בטבלה: <strong>' + rowsCount + '</strong> (כיום: ' + curRowsCount + ')</li>' +
+                  '<li>הלוואות: <strong>' + loansCount + '</strong> (כיום: ' + curLoansCount + ')</li>' +
+                  '<li>הערות כלליות: <strong>' + A.esc(notesLabel) + '</strong> (כיום: ' + curNotesCount + ')</li>' +
+                  '<li>פריטים בסל המחזור: <strong>' + trashCount + '</strong></li>' +
                   (formattedDate ? ('<li>תאריך גיבוי: <strong>' + A.esc(formattedDate) + '</strong></li>') : '') +
                 '</ul>' +
-                '<div style="font-size:12px;">השחזור יחליף את הנתונים הנוכחיים (ניתן לבטל עם כפתור "ביטול").</div>' +
+                (countsDiffer ? '<div style="font-size:12px;">פריטים קיימים שאינם בגיבוי יועברו לסל המחזור ולא יימחקו לצמיתות.</div>' : '') +
+                '<div style="font-size:12px;">ניתן לבטל את השחזור מיד עם כפתור "ביטול".</div>' +
               '</div>';
 
             A.openConfirmModal('אישור שחזור מגיבוי', previewHtml, 'שחזר גיבוי', function () {
@@ -1359,6 +2635,34 @@
               }
               S.appPayload = sanitized;
               if (A.syncGeminiLocalFromPayload) A.syncGeminiLocalFromPayload(S.appPayload);
+
+              // Preserve any trash records included in the backup file as tombstones
+              if (trashCount > 0) {
+                if (!S.writeBaseline) S.writeBaseline = emptyBaseline();
+                if (!S.confirmedBaseline) S.confirmedBaseline = emptyBaseline();
+                var trashOps = [];
+                RECORD_COLLECTIONS.forEach(function (col) {
+                  var colList = importedTrash[col] || [];
+                  colList.forEach(function (tr) {
+                    if (!tr || !tr.id) return;
+                    if (!S.writeBaseline[col][tr.id]) {
+                      S.writeBaseline[col][tr.id] = A.clone(tr);
+                      if (isCloudConfigured() && !S.legacyFallbackMode) {
+                        var colRef = getUserCollectionRef(activeUid, col);
+                        if (colRef) {
+                          recordSentRev(col, tr.id, tr.rev || 1);
+                          trashOps.push({ type: 'set', ref: colRef.doc(tr.id), data: tr });
+                        }
+                      }
+                    }
+                  });
+                });
+                if (trashOps.length > 0) {
+                  commitBatchedOps(trashOps).catch(function () {});
+                }
+                refreshTrashRecordsFromBaseline();
+              }
+
               if (A.renderAll) A.renderAll();
               persistState();
               closeCloudModal();
@@ -1381,9 +2685,11 @@
   A.isCloudConfigured = isCloudConfigured;
   A.getClientId = getClientId;
   A.updateHeaderConnectionSubtitle = updateHeaderConnectionSubtitle;
+  A.updateAggregateSyncStatus = updateAggregateSyncStatus;
   A.setSaveStatus = setSaveStatus;
   A.persistState = persistState;
   A.refreshFromFirebaseServer = refreshFromFirebaseServer;
+  A.renderTrashInModal = renderTrashInModal;
   A.triggerGoogleSignIn = triggerGoogleSignIn;
   A.signOutFromFirebase = signOutFromFirebase;
   A.initFirebaseIfConfigured = initFirebaseIfConfigured;
