@@ -260,6 +260,19 @@
     fbDb: null,
     currentUser: null,
     firestoreUnsubscribe: null,
+    firestoreUnsubscribes: [],
+    listenerState: null,
+    persistenceState: 'pending',
+    persistenceReason: '',
+    persistenceWarnShown: false,
+    legacyFallbackMode: false,
+    migrationInProgress: false,
+    lastConflictToastAt: 0,
+    localSentRecordRevs: {},
+    confirmedBaseline: null,
+    writeBaseline: null,
+    trashRecords: { months: [], loans: [], notes: [], all: [] },
+    localTrashSeed: null,
     cloudSaveTimer: null,
     isCloudRequestInFlight: false,
     cloudInFlightCount: 0,
@@ -1083,6 +1096,7 @@
 
   function ensurePayloadIntegrity(payload) {
     if (!payload || typeof payload !== 'object') return createDefaultPayload();
+    payload.schemaVersion = 2;
     if (!payload.mainData || !Array.isArray(payload.mainData.v2Rows)) {
       payload.mainData = clone(CONSTANTS.DEFAULT_MAIN_DATA);
     }
@@ -1122,9 +1136,15 @@
 
   function sanitizeImportedPayload(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    if (!raw.mainData || typeof raw.mainData !== 'object' || !Array.isArray(raw.mainData.v2Rows)) return null;
+    var sourceRaw = raw;
+    if (window.BudgetSchema && typeof window.BudgetSchema.migratePayload === 'function') {
+      var migrated = window.BudgetSchema.migratePayload(raw);
+      if (!migrated || !migrated.payload) return null;
+      sourceRaw = migrated.payload;
+    }
+    if (!sourceRaw.mainData || typeof sourceRaw.mainData !== 'object' || !Array.isArray(sourceRaw.mainData.v2Rows)) return null;
 
-    var srcMain = raw.mainData;
+    var srcMain = sourceRaw.mainData;
     var cleanMain = {
       v2StartBalance: isFinite(Number(srcMain.v2StartBalance)) ? Number(srcMain.v2StartBalance) : CONSTANTS.DEFAULT_MAIN_DATA.v2StartBalance,
       ongoingPresets: Array.isArray(srcMain.ongoingPresets) ? clone(srcMain.ongoingPresets.slice(0, 20)) : clone(CONSTANTS.DEFAULT_ONGOING_PRESETS),
@@ -1137,8 +1157,8 @@
       lastModifiedAt: typeof srcMain.lastModifiedAt === 'string' ? srcMain.lastModifiedAt.slice(0, 64) : new Date().toISOString()
     };
 
-    var srcGn = (raw.generalNotes && typeof raw.generalNotes === 'object' && !Array.isArray(raw.generalNotes))
-      ? raw.generalNotes
+    var srcGn = (sourceRaw.generalNotes && typeof sourceRaw.generalNotes === 'object' && !Array.isArray(sourceRaw.generalNotes))
+      ? sourceRaw.generalNotes
       : createDefaultGeneralNotes();
     var cleanGnItems = Array.isArray(srcGn.items)
       ? srcGn.items
@@ -1146,16 +1166,17 @@
           .slice(0, 500)
           .map(function (it, idx) {
             return {
-              id: typeof it.id === 'string' && it.id ? it.id.slice(0, 80) : ('gn-' + idx + '-' + Date.now()),
+              id: typeof it.id === 'string' && it.id ? it.id.slice(0, 120) : ('gn-' + idx + '-' + Date.now()),
               kind: (it.kind === 'income' || it.kind === 'expense') ? it.kind : 'note',
-              text: typeof it.text === 'string' ? it.text.slice(0, 1000) : '',
+              text: typeof it.text === 'string' ? it.text.slice(0, 5000) : '',
               amount: (it.amount === '' || it.amount == null) ? '' : Math.max(0, Math.round(Number(it.amount) || 0))
             };
           })
       : [];
 
     var cleanPayload = {
-      version: (typeof raw.version === 'number' && isFinite(raw.version) && raw.version >= 0 && raw.version <= 100) ? Math.round(raw.version) : 3,
+      schemaVersion: 2,
+      version: (typeof sourceRaw.version === 'number' && isFinite(sourceRaw.version) && sourceRaw.version >= 0 && sourceRaw.version <= 100) ? Math.round(sourceRaw.version) : 3,
       updatedAt: new Date().toISOString(),
       mainData: cleanMain,
       generalNotes: {
@@ -1165,13 +1186,13 @@
       },
       // Ignore any legacy apiKey from old backup JSON files
       aiSettings: {
-        model: (raw.aiSettings && typeof raw.aiSettings.model === 'string' && raw.aiSettings.model.trim())
-          ? raw.aiSettings.model.trim().slice(0, 100)
+        model: (sourceRaw.aiSettings && typeof sourceRaw.aiSettings.model === 'string' && sourceRaw.aiSettings.model.trim())
+          ? sourceRaw.aiSettings.model.trim().slice(0, 100)
           : 'gemini-helium'
       },
-      aiGoalHistory: Array.isArray(raw.aiGoalHistory) ? clone(raw.aiGoalHistory.slice(0, 50)) : [],
+      aiGoalHistory: Array.isArray(sourceRaw.aiGoalHistory) ? clone(sourceRaw.aiGoalHistory.slice(0, 50)) : [],
       aiInsightsCache: null,
-      aiUsage: sanitizeAiUsage(raw.aiUsage)
+      aiUsage: sanitizeAiUsage(sourceRaw.aiUsage)
     };
 
     return ensurePayloadIntegrity(cleanPayload);
@@ -1182,6 +1203,7 @@
     var now = new Date().toISOString();
     mainCopy.lastModifiedAt = now;
     return {
+      schemaVersion: 2,
       version: 3,
       updatedAt: now,
       mainData: mainCopy,
@@ -1195,16 +1217,58 @@
 
   function loadLocalPayload() {
     var localUsage = loadLocalAiUsageBackup('');
+    state.localTrashSeed = null;
     try {
       var raw = safeLocGet(CONSTANTS.STORAGE_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
-        if (parsed && parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
-          var payload = ensurePayloadIntegrity(parsed);
-          if (localUsage) {
-            payload.aiUsage = mergeAiUsage(payload.aiUsage, localUsage);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          var isLegacy = !parsed.schemaVersion || Number(parsed.schemaVersion) < 2;
+          var Schema = window.BudgetSchema;
+          if (isLegacy && Schema && typeof Schema.migratePayload === 'function') {
+            var migratedLegacy = Schema.migratePayload(parsed);
+            if (migratedLegacy && migratedLegacy.payload) {
+              var backupKey = 'budget_pre_migration_backup_' + formatIsraelDateYmd();
+              if (!safeLocGet(backupKey)) {
+                safeLocSet(backupKey, raw);
+              }
+              var migratedPayload = ensurePayloadIntegrity(migratedLegacy.payload);
+              if (localUsage) {
+                migratedPayload.aiUsage = mergeAiUsage(migratedPayload.aiUsage, localUsage);
+              }
+              var storedV2 = clone(migratedPayload);
+              if (storedV2.aiSettings && 'apiKey' in storedV2.aiSettings) {
+                delete storedV2.aiSettings.apiKey;
+              }
+              storedV2.schemaVersion = 2;
+              storedV2.trash = { months: [], loans: [], notes: [] };
+              safeLocSet(CONSTANTS.STORAGE_KEY, JSON.stringify(storedV2));
+              state.localTrashSeed = { months: [], loans: [], notes: [] };
+              return migratedPayload;
+            }
           }
-          return payload;
+          if (Schema && typeof Schema.migratePayload === 'function') {
+            var migratedV2 = Schema.migratePayload(parsed);
+            if (migratedV2 && migratedV2.payload) {
+              var payloadV2 = ensurePayloadIntegrity(migratedV2.payload);
+              if (localUsage) {
+                payloadV2.aiUsage = mergeAiUsage(payloadV2.aiUsage, localUsage);
+              }
+              state.localTrashSeed = {
+                months: migratedV2.trash.months || [],
+                loans: migratedV2.trash.loans || [],
+                notes: migratedV2.trash.notes || []
+              };
+              return payloadV2;
+            }
+          }
+          if (parsed.mainData && Array.isArray(parsed.mainData.v2Rows)) {
+            var payload = ensurePayloadIntegrity(parsed);
+            if (localUsage) {
+              payload.aiUsage = mergeAiUsage(payload.aiUsage, localUsage);
+            }
+            return payload;
+          }
         }
       }
     } catch (e) {}
