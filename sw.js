@@ -1,16 +1,16 @@
-const CACHE_NAME = 'budget-app-shell-v35';
+const CACHE_NAME = 'budget-app-shell-v36';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './js/theme-init.js?v=27',
-  './styles.css?v=35',
+  './styles.css?v=36',
   './firebase-config.js?v=30',
   './js/escape.js?v=35',
   './js/error-boundary.js?v=35',
   './charts.js?v=35',
   './js/money.js?v=32',
   './js/schema.js?v=32',
-  './js/core.js?v=35',
+  './js/core.js?v=36',
   './js/ai-logic.js?v=30',
   './js/gemini.js?v=35',
   './js/sync.js?v=35',
@@ -20,7 +20,7 @@ const SHELL_ASSETS = [
   './js/general-notes.js?v=35',
   './js/simulator.js?v=35',
   './js/recurring.js?v=35',
-  './app.js?v=35',
+  './app.js?v=36',
   './manifest.json',
   './icons/favicon.svg?v=2',
   './icons/icon-192.png?v=2',

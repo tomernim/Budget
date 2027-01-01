@@ -387,3 +387,290 @@ test('local-only loadLocalPayload migrates v2 storage to v3 integer agorot and w
   assert.equal(backupKeys.length, 1);
   assert.equal(JSON.parse(store.get(backupKeys[0])).schemaVersion, 2);
 });
+
+test('selectLastNonFutureRow picks last non-future month in Asia/Jerusalem, falls back to earliest when all future, and returns null when empty', () => {
+  const { BudgetApp } = loadCoreInVm();
+
+  // 1. Empty / non-array inputs
+  assert.equal(BudgetApp.selectLastNonFutureRow([]), null);
+  assert.equal(BudgetApp.selectLastNonFutureRow(null), null);
+
+  // 2. Past + current + future months (yearless cross-year rollover anchored at Jan 2027)
+  const rawMixed = [
+    { id: 'r-nov', month: 'נובמבר', income: 8000, invest: 2000, special: 0, ongoing: 3000 },
+    { id: 'r-dec', month: 'דצמבר', income: 8000, invest: 2000, special: 0, ongoing: 3000 },
+    { id: 'r-jan', month: 'ינואר', income: 9000, invest: 2000, special: 500, ongoing: 3000 },
+    { id: 'r-feb', month: 'פברואר', income: 9000, invest: 2000, special: 0, ongoing: 3000 },
+    { id: 'r-mar', month: 'מרץ', income: 9000, invest: 2000, special: 0, ongoing: 3000 }
+  ];
+  const fullSeries = BudgetApp.computeSeries(1000, rawMixed, 0, []);
+  const selJan = BudgetApp.selectLastNonFutureRow(fullSeries.rows, '2027-01-15');
+  assert.ok(selJan);
+  assert.equal(selJan.row.id, 'r-jan');
+  assert.equal(selJan.row.month, 'ינואר');
+  assert.equal(selJan.row.endBalance, 10500); // 1000 + 3000 + 3000 + 3500 (excludes future Feb & Mar)
+  assert.notEqual(selJan.row.endBalance, fullSeries.endBalance); // fullSeries.endBalance is 18500
+  assert.equal(selJan.isFallbackFuture, false);
+
+  // 3. Asia/Jerusalem midnight boundary: 2026-12-31T22:30:00Z is already 2027-01-01 00:30 in Jerusalem
+  const tzRows = BudgetApp.computeSeries(0, [
+    { id: 'm-dec', month: 'דצמבר 2026', income: 5000, invest: 0, special: 0, ongoing: 1000 },
+    { id: 'm-jan', month: 'ינואר 2027', income: 5000, invest: 0, special: 0, ongoing: 2000 },
+    { id: 'm-feb', month: 'פברואר 2027', income: 5000, invest: 0, special: 0, ongoing: 1000 }
+  ], 0, []).rows;
+  const afterIlMidnight = BudgetApp.selectLastNonFutureRow(tzRows, new Date('2026-12-31T22:30:00Z'));
+  assert.equal(afterIlMidnight.row.id, 'm-jan');
+  assert.equal(afterIlMidnight.row.endBalance, 7000);
+
+  const beforeIlMidnight = BudgetApp.selectLastNonFutureRow(tzRows, new Date('2026-12-31T21:30:00Z'));
+  assert.equal(beforeIlMidnight.row.id, 'm-dec');
+  assert.equal(beforeIlMidnight.row.endBalance, 4000);
+
+  // 4. Only past months present (including manualEndBalance & negative balance)
+  const pastSeries = BudgetApp.computeSeries(500, [
+    { id: 'p-oct', month: 'אוקטובר 2026', income: 4000, invest: 0, special: 0, ongoing: 3500 },
+    { id: 'p-nov', month: 'נובמבר 2026', income: 4000, invest: 0, special: 0, ongoing: 5500, manualEndBalance: -1250.5 }
+  ], 0, []);
+  const selPast = BudgetApp.selectLastNonFutureRow(pastSeries.rows, '2027-01-01');
+  assert.equal(selPast.row.id, 'p-nov');
+  assert.equal(selPast.row.endBalance, -1250.5);
+  assert.equal(selPast.row.endBalanceAgorot, -125050);
+  assert.equal(selPast.isFallbackFuture, false);
+
+  // Yearless locked/closed past months across Jan rollover
+  const lockedYearless = BudgetApp.computeSeries(1000, [
+    { id: 'ly-nov', month: 'נובמבר', income: 5000, invest: 0, special: 0, ongoing: 3000, locked: true },
+    { id: 'ly-dec', month: 'דצמבר', income: 5000, invest: 0, special: 0, ongoing: 2500, locked: true }
+  ], 0, []);
+  const selLockedYearless = BudgetApp.selectLastNonFutureRow(lockedYearless.rows, '2027-01-01');
+  assert.equal(selLockedYearless.row.id, 'ly-dec');
+  assert.equal(selLockedYearless.row.endBalance, 5500);
+  assert.equal(selLockedYearless.isFallbackFuture, false);
+
+  // 5. All-future fallback -> earliest row (both explicit year and yearless)
+  const futureExplicit = BudgetApp.computeSeries(2000, [
+    { id: 'f-feb', month: 'פברואר 2027', income: 6000, invest: 0, special: 0, ongoing: 3000 },
+    { id: 'f-mar', month: 'מרץ 2027', income: 6000, invest: 0, special: 0, ongoing: 3000 }
+  ], 0, []);
+  const selFutureExp = BudgetApp.selectLastNonFutureRow(futureExplicit.rows, '2027-01-01');
+  assert.equal(selFutureExp.row.id, 'f-feb');
+  assert.equal(selFutureExp.index, 0);
+  assert.equal(selFutureExp.row.endBalance, 5000);
+  assert.equal(selFutureExp.isFallbackFuture, true);
+
+  const futureYearless = BudgetApp.computeSeries(2000, [
+    { id: 'fy-feb', month: 'פברואר', income: 4000, invest: 0, special: 0, ongoing: 2500 },
+    { id: 'fy-mar', month: 'מרץ', income: 4000, invest: 0, special: 0, ongoing: 2500 }
+  ], 0, []);
+  const selFutureYl = BudgetApp.selectLastNonFutureRow(futureYearless.rows, '2027-01-01');
+  assert.equal(selFutureYl.row.id, 'fy-feb');
+  assert.equal(selFutureYl.isFallbackFuture, true);
+
+  // 6. Full-data selection remains unchanged when table range filter hides past/locked months
+  const filterSource = BudgetApp.computeSeries(1000, [
+    { id: 'fs-dec', month: 'דצמבר 2026', income: 5000, invest: 0, special: 0, ongoing: 3000, locked: true },
+    { id: 'fs-jan', month: 'ינואר 2027', income: 5000, invest: 0, special: 0, ongoing: 2000, locked: true },
+    { id: 'fs-feb', month: 'פברואר 2027', income: 5000, invest: 0, special: 0, ongoing: 2000, locked: false }
+  ], 0, []);
+  const curIdx = BudgetApp.findCurrentMonthIndex(filterSource.rows, '2027-01-10');
+  const unlockedView = BudgetApp.filterComputedSeriesByRange(filterSource, 'unlocked', curIdx).series;
+  assert.equal(unlockedView.rows.length, 1);
+  assert.equal(unlockedView.rows[0].id, 'fs-feb');
+  const fullSelection = BudgetApp.selectLastNonFutureRow(filterSource.rows, '2027-01-10');
+  assert.equal(fullSelection.row.id, 'fs-jan');
+  assert.equal(fullSelection.row.endBalance, 6000);
+});
+
+test('app.js renderMain updates hero last-month balance live, keeps it independent of range filters, styles negative as danger, and hides when empty', () => {
+  const noop = () => {};
+  function makeClassList(initial = []) {
+    const set = new Set(initial.filter(Boolean));
+    return {
+      add: (...cls) => cls.forEach((c) => c && set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) => {
+        const shouldAdd = force === undefined ? !set.has(c) : !!force;
+        if (shouldAdd) set.add(c);
+        else set.delete(c);
+        return shouldAdd;
+      },
+      contains: (c) => set.has(c)
+    };
+  }
+
+  const byId = new Map();
+  function makeEl(id = '', classes = [], attrs = {}) {
+    const dataChildren = new Map();
+    let htmlStr = '';
+    const el = {
+      id,
+      value: '',
+      textContent: '',
+      disabled: false,
+      title: '',
+      style: {},
+      dataset: {},
+      childNodes: [],
+      attrs: { ...attrs },
+      classList: makeClassList(classes),
+      addEventListener: noop,
+      removeEventListener: noop,
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      removeAttribute(k) { delete this.attrs[k]; },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      focus: noop,
+      select: noop,
+      querySelector(sel) {
+        const mKey = sel.match(/^\[data-tier-key="([^"]+)"\]$/);
+        if (mKey) return dataChildren.get(`data-tier-key="${mKey[1]}"`) || null;
+        const mAttr = sel.match(/^\[(data-[a-z0-9-]+)\]$/i);
+        if (mAttr) return dataChildren.get(mAttr[1]) || null;
+        return null;
+      },
+      querySelectorAll() { return []; }
+    };
+    Object.defineProperty(el, 'innerHTML', {
+      get: () => htmlStr,
+      set: (val) => {
+        htmlStr = String(val ?? '');
+        dataChildren.clear();
+        for (const tagMatch of htmlStr.matchAll(/<([a-z0-9]+)\b([^>]*)>/gi)) {
+          const attrBlob = tagMatch[2];
+          const clsMatch = attrBlob.match(/\bclass="([^"]*)"/);
+          const clsList = clsMatch ? clsMatch[1].split(/\s+/) : [];
+          const idMatch = attrBlob.match(/\bid="([^"]+)"/);
+          const child = makeEl(idMatch ? idMatch[1] : '', clsList);
+          if (idMatch) byId.set(idMatch[1], child);
+          for (const dm of attrBlob.matchAll(/\b(data-[a-z0-9-]+)(?:="([^"]*)")?/gi)) {
+            dataChildren.set(dm[1], child);
+            if (dm[2] !== undefined) {
+              dataChildren.set(`${dm[1]}="${dm[2]}"`, child);
+            }
+          }
+        }
+      }
+    });
+    return el;
+  }
+
+  function getOrCreateById(id) {
+    if (!byId.has(id)) byId.set(id, makeEl(id));
+    return byId.get(id);
+  }
+
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+    clear: () => { store.clear(); }
+  };
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Intl,
+    BigInt,
+    Number,
+    String,
+    Array,
+    Object,
+    RegExp,
+    Error,
+    Map,
+    Set,
+    URL,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    history: { replaceState: noop },
+    navigator: { onLine: true },
+    location: { protocol: 'http:', hostname: 'localhost', pathname: '/', search: '', hash: '' },
+    document: {
+      activeElement: null,
+      addEventListener: noop,
+      contains: () => true,
+      getElementById: (id) => getOrCreateById(id),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      documentElement: { getAttribute: () => 'pink', setAttribute: noop },
+      body: { classList: makeClassList() }
+    },
+    localStorage: mockStorage,
+    sessionStorage: mockStorage,
+    matchMedia: () => ({ matches: false, addEventListener: noop, addListener: noop })
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+
+  for (const rel of ['../js/escape.js', '../js/money.js', '../js/schema.js', '../js/core.js', '../app.js']) {
+    const code = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+    vm.runInContext(code, sandbox, { filename: rel });
+  }
+
+  const { BudgetApp } = sandbox;
+  const kpisEl = getOrCreateById('mainKpis');
+
+  // Set deterministic test rows with explicit years around current Asia/Jerusalem date
+  const curYm = BudgetApp.getJerusalemYearMonth();
+  const prevYear = curYm.monthIdx === 0 ? curYm.year - 1 : curYm.year;
+  const prevMonthIdx = (curYm.monthIdx + 11) % 12;
+  const nextMonthIdx = (curYm.monthIdx + 1) % 12;
+  const nextYear = curYm.monthIdx === 11 ? curYm.year + 1 : curYm.year;
+  const H = BudgetApp.CONSTANTS.HEBREW_MONTHS;
+
+  const curLabel = `${H[curYm.monthIdx]} ${curYm.year}`;
+  const prevLabel = `${H[prevMonthIdx]} ${prevYear}`;
+  const nextLabel = `${H[nextMonthIdx]} ${nextYear}`;
+
+  BudgetApp.state.appPayload.mainData.v2StartBalance = 5000;
+  BudgetApp.state.appPayload.mainData.v2Rows = [
+    { id: 'r-prev', month: prevLabel, income: 8000, invest: 2000, investPct: 25, special: 0, ongoing: 3000, locked: true },
+    { id: 'r-cur', month: curLabel, income: 8000, invest: 2000, investPct: 25, special: 500, ongoing: 3000, locked: true },
+    { id: 'r-next', month: nextLabel, income: 8000, invest: 2000, investPct: 25, special: 0, ongoing: 3000, locked: false }
+  ];
+
+  // 1. Initial render shows both end-of-period balance (includes future) and last non-future month balance
+  BudgetApp.renderMain();
+  assert.ok(kpisEl.innerHTML.includes('hero-shape-decor'), 'hero animation decor must stay intact');
+  assert.ok(kpisEl.innerHTML.includes('יתרה בחשבון'), 'account balance label must render');
+
+  const wrapEl = kpisEl.querySelector('[data-hero-last-month-wrap]');
+  const lblEl = kpisEl.querySelector('[data-hero-last-month-label]');
+  const balEl = kpisEl.querySelector('[data-hero-last-month-balance]');
+  const endEl = kpisEl.querySelector('[data-hero-end-balance]');
+
+  assert.equal(wrapEl.classList.contains('hidden'), false);
+  assert.equal(lblEl.textContent, `לפי סוף ${curLabel}`);
+  assert.ok(balEl.textContent.includes('10,500'), `expected 10,500 for current month, got ${balEl.textContent}`);
+  assert.ok(endEl.textContent.includes('13,500'), `expected 13,500 for end of period, got ${endEl.textContent}`);
+  assert.equal(balEl.classList.contains('is-danger'), false);
+
+  // 2. Filtering table to 'unlocked' (hiding locked past & current months) must NOT change last-month balance
+  BudgetApp.state.rangeFilters.main = 'unlocked';
+  BudgetApp.renderMain();
+  assert.equal(lblEl.textContent, `לפי סוף ${curLabel}`);
+  assert.ok(balEl.textContent.includes('10,500'));
+
+  // 3. Editing current month values updates displayed balance live and styles negative balance with is-danger
+  BudgetApp.state.rangeFilters.main = 'all';
+  BudgetApp.state.appPayload.mainData.v2Rows[1].ongoing = 15000; // net becomes -9500 -> 8000 - 9500 = -1500
+  BudgetApp.renderMain();
+  assert.ok(balEl.textContent.includes('1,500') && balEl.textContent.includes('-'), `expected -1,500, got ${balEl.textContent}`);
+  assert.equal(balEl.classList.contains('is-danger'), true);
+
+  // 4. Inline safety cushion editor still works cleanly
+  BudgetApp.state.isEditingSafetyCushion = true;
+  BudgetApp.renderMain();
+  assert.ok(byId.has('mainSafetyCushionInput'), 'safety cushion input must render when editing');
+  BudgetApp.state.isEditingSafetyCushion = false;
+
+  // 5. Empty rows hides the last-month element
+  BudgetApp.state.appPayload.mainData.v2Rows = [];
+  BudgetApp.renderMain();
+  assert.equal(wrapEl.classList.contains('hidden'), true);
+});

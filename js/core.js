@@ -1946,6 +1946,26 @@
   }
 
   // ==================== SMART MONTH NAMING, YEAR INFERENCE & RANGE FILTERING ====================
+  function getJerusalemYearMonth(nowRef) {
+    if (typeof nowRef === 'string') {
+      var trimmed = nowRef.trim();
+      var ymMatch = trimmed.match(/^(\d{4})-(0[1-9]|1[0-2])(?:-(\d{2}))?$/);
+      if (ymMatch) {
+        return {
+          year: parseInt(ymMatch[1], 10),
+          monthIdx: parseInt(ymMatch[2], 10) - 1,
+          monthKey: ymMatch[1] + '-' + ymMatch[2]
+        };
+      }
+    }
+    var ymd = formatIsraelDateYmd(nowRef);
+    return {
+      year: parseInt(ymd.slice(0, 4), 10),
+      monthIdx: parseInt(ymd.slice(5, 7), 10) - 1,
+      monthKey: ymd.slice(0, 7)
+    };
+  }
+
   function parseMonthMeta(rawLabel) {
     var raw = String(rawLabel || '').trim();
     var monthIdx = -1;
@@ -1964,14 +1984,29 @@
       var yr2 = raw.match(/['׳](\d{2})(?:\s|$)/);
       if (yr2) explicitYear = 2000 + Number(yr2[1]);
     }
+    if (monthIdx < 0) {
+      var isoYm = raw.match(/^(20\d{2})[-\/.](0?[1-9]|1[0-2])(?:[-\/.]\d{1,2})?$/);
+      if (isoYm) {
+        explicitYear = Number(isoYm[1]);
+        monthIdx = Number(isoYm[2]) - 1;
+      } else {
+        var slashMy = raw.match(/^(0?[1-9]|1[0-2])[\/.-](20\d{2})$/);
+        if (slashMy) {
+          monthIdx = Number(slashMy[1]) - 1;
+          explicitYear = Number(slashMy[2]);
+        }
+      }
+    }
     return { monthIdx: monthIdx, explicitYear: explicitYear };
   }
 
-  function inferRowYears(rows, currentMonthIdx) {
+  function inferRowYears(rows, currentMonthIdx, refYear) {
     var list = Array.isArray(rows) ? rows : [];
     var metas = list.map(function (r) { return parseMonthMeta(r && r.month); });
     var years = metas.map(function (m) { return m.explicitYear; });
-    var nowYear = new Date().getFullYear();
+    var nowYear = (typeof refYear === 'number' && isFinite(refYear))
+      ? refYear
+      : getJerusalemYearMonth().year;
 
     // Anchor at current month if known and missing explicit year
     if (currentMonthIdx >= 0 && currentMonthIdx < years.length && years[currentMonthIdx] === null) {
@@ -2035,13 +2070,13 @@
     return years;
   }
 
-  function findCurrentMonthIndex(rows) {
+  function findCurrentMonthIndex(rows, nowRef) {
     if (!Array.isArray(rows) || !rows.length) return -1;
-    var now = new Date();
-    var curMonthIdx = now.getMonth();
-    var curYear = now.getFullYear();
+    var jNow = getJerusalemYearMonth(nowRef);
+    var curMonthIdx = jNow.monthIdx;
+    var curYear = jNow.year;
     // Infer years strictly from explicit-year neighbors (without anchoring to row 0)
-    var explicitInferred = inferRowYears(rows, -2);
+    var explicitInferred = inferRowYears(rows, -2, curYear);
     var matches = [];
     rows.forEach(function (r, idx) {
       var meta = parseMonthMeta(r && r.month);
@@ -2072,6 +2107,98 @@
     return matches[matches.length - 1].idx;
   }
 
+  function selectLastNonFutureRow(rows, nowRef) {
+    if (!Array.isArray(rows) || !rows.length) return null;
+    var jNow = getJerusalemYearMonth(nowRef);
+    var curYear = jNow.year;
+    var curMonthIdx = jNow.monthIdx;
+    var curYm = curYear * 12 + curMonthIdx;
+
+    var metas = rows.map(function (r) { return parseMonthMeta(r && r.month); });
+    var curIdx = findCurrentMonthIndex(rows, nowRef);
+    var hasExplicitYear = metas.some(function (m) { return m.explicitYear !== null; });
+    var years;
+
+    if (curIdx < 0 && !hasExplicitYear) {
+      var lastClosedIdx = -1;
+      for (var ci = 0; ci < rows.length; ci++) {
+        if (metas[ci].monthIdx >= 0 && rows[ci] && (rows[ci].locked || rows[ci].bankCloseMeta)) {
+          lastClosedIdx = ci;
+        }
+      }
+      if (lastClosedIdx >= 0) {
+        var closedYear = metas[lastClosedIdx].monthIdx > curMonthIdx ? (curYear - 1) : curYear;
+        var synthRows = rows.map(function (r, idx) {
+          if (idx !== lastClosedIdx) return r;
+          return { month: String((r && r.month) || '') + ' ' + closedYear };
+        });
+        years = inferRowYears(synthRows, -1, curYear);
+      } else {
+        years = inferRowYears(rows, -1, curYear);
+      }
+    } else {
+      years = inferRowYears(rows, curIdx, curYear);
+    }
+
+    var bestNonFuture = null;
+    var earliestFuture = null;
+
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row) continue;
+      var mIdx = metas[i].monthIdx;
+      var yr = years[i];
+      if (mIdx < 0 || yr === null) continue;
+      var ym = yr * 12 + mIdx;
+      if (ym <= curYm) {
+        if (!bestNonFuture || ym >= bestNonFuture.ym) {
+          bestNonFuture = { row: row, index: i, year: yr, monthIdx: mIdx, ym: ym };
+        }
+      } else {
+        if (!earliestFuture || ym < earliestFuture.ym) {
+          earliestFuture = { row: row, index: i, year: yr, monthIdx: mIdx, ym: ym };
+        }
+      }
+    }
+
+    if (bestNonFuture) {
+      return {
+        row: bestNonFuture.row,
+        index: bestNonFuture.index,
+        year: bestNonFuture.year,
+        monthIdx: bestNonFuture.monthIdx,
+        isFallbackFuture: false
+      };
+    }
+
+    if (earliestFuture) {
+      return {
+        row: earliestFuture.row,
+        index: earliestFuture.index,
+        year: earliestFuture.year,
+        monthIdx: earliestFuture.monthIdx,
+        isFallbackFuture: true
+      };
+    }
+
+    var fallbackIdx = 0;
+    for (var fi = 0; fi < rows.length; fi++) {
+      if (rows[fi] && (rows[fi].locked || rows[fi].bankCloseMeta)) {
+        fallbackIdx = fi;
+      }
+    }
+    while (fallbackIdx < rows.length && !rows[fallbackIdx]) fallbackIdx++;
+    if (fallbackIdx >= rows.length) return null;
+
+    return {
+      row: rows[fallbackIdx],
+      index: fallbackIdx,
+      year: null,
+      monthIdx: -1,
+      isFallbackFuture: false
+    };
+  }
+
   function filterComputedSeriesByRange(fullSeries, rangeMode, currentMonthIdx) {
     var mode = rangeMode || 'all';
     var allRows = fullSeries.rows || [];
@@ -2086,7 +2213,7 @@
 
     var selected = [];
     var fallbackNote = '';
-    var nowYear = new Date().getFullYear();
+    var nowYear = getJerusalemYearMonth().year;
 
     if (mode === 'fromCurrent') {
       if (currentMonthIdx >= 0) {
@@ -2192,7 +2319,7 @@
 
   function suggestNextMonthName(rows) {
     if (!rows || !rows.length) {
-      return CONSTANTS.HEBREW_MONTHS[new Date().getMonth()];
+      return CONSTANTS.HEBREW_MONTHS[getJerusalemYearMonth().monthIdx];
     }
     var lastMonth = String(rows[rows.length - 1].month || '').trim();
     var lastMeta = parseMonthMeta(lastMonth);
@@ -2208,7 +2335,7 @@
       if (dupExists) {
         var curIdx = findCurrentMonthIndex(rows);
         var years = inferRowYears(rows, curIdx);
-        var prevYr = years[rows.length - 1] != null ? years[rows.length - 1] : new Date().getFullYear();
+        var prevYr = years[rows.length - 1] != null ? years[rows.length - 1] : getJerusalemYearMonth().year;
         var disambigYr = lastMeta.monthIdx === 11 ? (prevYr + 1) : prevYr;
         return nextName + ' ' + disambigYr;
       }
@@ -3102,9 +3229,11 @@
   BudgetApp.getLoanInstallmentSchedule = getLoanInstallmentSchedule;
   BudgetApp.buildLoanMaps = buildLoanMaps;
   BudgetApp.computeSeries = computeSeries;
+  BudgetApp.getJerusalemYearMonth = getJerusalemYearMonth;
   BudgetApp.parseMonthMeta = parseMonthMeta;
   BudgetApp.findCurrentMonthIndex = findCurrentMonthIndex;
   BudgetApp.inferRowYears = inferRowYears;
+  BudgetApp.selectLastNonFutureRow = selectLastNonFutureRow;
   BudgetApp.filterComputedSeriesByRange = filterComputedSeriesByRange;
   BudgetApp.suggestNextMonthName = suggestNextMonthName;
   BudgetApp.buildNewRowFromPrevious = buildNewRowFromPrevious;

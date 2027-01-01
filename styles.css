@@ -1395,11 +1395,37 @@ input[type="range"]::-moz-range-thumb {
   gap: 10px 16px;
 }
 
-.summary-hero-amount-row {
+.hero-balances-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px 24px;
+  margin-bottom: 8px;
+}
+
+.hero-balance-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.hero-balance-col-last {
+  padding-inline-start: 24px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--md-on-primary-container) 16%, transparent);
+}
+
+.hero-balance-col .summary-hero-label {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 16px;
+  gap: 2px 7px;
+}
+
+.hero-month-ref {
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.8;
 }
 
 .summary-hero-pills {
@@ -1466,6 +1492,11 @@ button.hero-pill:hover {
   letter-spacing: -0.03em;
   line-height: 1.08;
   color: var(--md-on-primary-container);
+}
+
+.hero-amount-last {
+  font-size: clamp(1.45rem, 2.4vw, 1.95rem);
+  line-height: 1.12;
 }
 
 .hero-amount.is-danger {
@@ -5158,6 +5189,8 @@ section:not(.hidden) {
   .table-card-header { padding: 14px 16px; flex-direction: column; align-items: stretch; }
   .hero-card { padding: 16px 16px; border-radius: 24px; }
   .hero-shape-decor { width: 150px; height: 150px; top: -32px; inset-inline-end: -32px; }
+  .hero-balances-row { gap: 10px 20px; }
+  .hero-balance-col-last { padding-inline-start: 0; border-inline-start: none; }
 
   /* Floating Expressive Mobile Bottom Navigation Bar (Exact TomerSalary style) */
   .mobile-nav {

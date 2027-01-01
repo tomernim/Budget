@@ -273,11 +273,20 @@
         '<div class="hero-shape-decor" aria-hidden="true">' + softBurst + '</div>' +
         '<div class="summary-hero-top">' +
           '<div class="hero-main-block">' +
-            '<h2 class="summary-hero-label">יתרה בסוף התקופה</h2>' +
-            '<div class="summary-hero-amount-row">' +
-              '<div class="hero-amount tabular" data-hero-end-balance></div>' +
-              '<div class="hero-subline tabular" data-hero-subline></div>' +
+            '<div class="hero-balances-row">' +
+              '<div class="hero-balance-col">' +
+                '<h2 class="summary-hero-label">יתרה בסוף התקופה</h2>' +
+                '<div class="hero-amount tabular" data-hero-end-balance></div>' +
+              '</div>' +
+              '<div class="hero-balance-col hero-balance-col-last hidden" data-hero-last-month-wrap>' +
+                '<div class="summary-hero-label">' +
+                  '<span>יתרה בחשבון</span>' +
+                  '<span class="hero-month-ref" data-hero-last-month-label></span>' +
+                '</div>' +
+                '<div class="hero-amount hero-amount-last tabular" data-hero-last-month-balance></div>' +
+              '</div>' +
             '</div>' +
+            '<div class="hero-subline tabular" data-hero-subline></div>' +
             '<div data-hero-inline-editor></div>' +
           '</div>' +
           '<div class="summary-hero-pills" data-hero-pills></div>' +
@@ -329,9 +338,40 @@
     }
 
     var heroBalEl = kpisEl.querySelector('[data-hero-end-balance]');
+    var viewBalAg = viewData.endBalanceAgorot != null
+      ? viewData.endBalanceAgorot
+      : Math.round((Number(viewData.endBalance) || 0) * 100);
     if (heroBalEl) {
-      heroBalEl.textContent = viewData.endBalance < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance);
-      heroBalEl.classList.toggle('is-danger', viewData.endBalance < 0);
+      heroBalEl.textContent = viewBalAg < 0 ? ('\u200E-' + A.fmt(Math.abs(viewData.endBalance))) : A.fmt(viewData.endBalance);
+      heroBalEl.classList.toggle('is-danger', viewBalAg < 0);
+    }
+
+    var lastMonthWrapEl = kpisEl.querySelector('[data-hero-last-month-wrap]');
+    var lastMonthLblEl = kpisEl.querySelector('[data-hero-last-month-label]');
+    var lastMonthBalEl = kpisEl.querySelector('[data-hero-last-month-balance]');
+    if (lastMonthWrapEl && lastMonthLblEl && lastMonthBalEl) {
+      var fullRows = (fullData && Array.isArray(fullData.rows)) ? fullData.rows : [];
+      var lastSel = A.selectLastNonFutureRow ? A.selectLastNonFutureRow(fullRows) : null;
+      if (!lastSel || !lastSel.row) {
+        lastMonthWrapEl.classList.add('hidden');
+        lastMonthLblEl.textContent = '';
+        lastMonthBalEl.textContent = '';
+        lastMonthBalEl.classList.remove('is-danger');
+      } else {
+        var lastRow = lastSel.row;
+        var lastMonthName = String(lastRow.month || '').trim();
+        var lastMonthRef = lastMonthName ? ('לפי סוף ' + lastMonthName) : 'לפי החודש האחרון';
+        var lastBalAg = lastRow.endBalanceAgorot != null
+          ? lastRow.endBalanceAgorot
+          : Math.round((Number(lastRow.endBalance) || 0) * 100);
+        var isLastNeg = lastBalAg < 0;
+        lastMonthWrapEl.classList.remove('hidden');
+        lastMonthLblEl.textContent = lastMonthRef;
+        lastMonthBalEl.textContent = isLastNeg
+          ? ('\u200E-' + A.fmt(Math.abs(lastRow.endBalance)))
+          : A.fmt(lastRow.endBalance);
+        lastMonthBalEl.classList.toggle('is-danger', isLastNeg);
+      }
     }
 
     var sublineHtml =
