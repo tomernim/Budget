@@ -2107,7 +2107,7 @@
     return matches[matches.length - 1].idx;
   }
 
-  function selectLastNonFutureRow(rows, nowRef) {
+  function selectPreviousMonthRow(rows, nowRef) {
     if (!Array.isArray(rows) || !rows.length) return null;
     var jNow = getJerusalemYearMonth(nowRef);
     var curYear = jNow.year;
@@ -2134,14 +2134,58 @@
         });
         years = inferRowYears(synthRows, -1, curYear);
       } else {
-        years = inferRowYears(rows, -1, curYear);
+        var anchorIdx = -1;
+        var anchorYear = null;
+        var firstKnownIdx = -1;
+        var firstKnownMonth = -1;
+        var lastKnownMonth = -1;
+        var prevKnownIdx = -1;
+        var prevKnownMonth = -1;
+        for (var wi = 0; wi < rows.length; wi++) {
+          var wm = metas[wi].monthIdx;
+          if (wm < 0) continue;
+          if (firstKnownIdx < 0) {
+            firstKnownIdx = wi;
+            firstKnownMonth = wm;
+          }
+          lastKnownMonth = wm;
+          if (anchorIdx < 0 && prevKnownMonth >= 0 && wm < prevKnownMonth) {
+            if (curMonthIdx < wm) {
+              anchorIdx = wi;
+              anchorYear = curYear;
+            } else if (curMonthIdx > prevKnownMonth) {
+              anchorIdx = prevKnownIdx;
+              anchorYear = curYear;
+            }
+          }
+          prevKnownIdx = wi;
+          prevKnownMonth = wm;
+        }
+        if (anchorIdx < 0 && firstKnownIdx >= 0) {
+          if (firstKnownMonth > curMonthIdx && (firstKnownMonth - curMonthIdx) > 6) {
+            anchorIdx = firstKnownIdx;
+            anchorYear = curYear - 1;
+          } else if (lastKnownMonth < curMonthIdx && (curMonthIdx - lastKnownMonth) > 6 && firstKnownMonth <= lastKnownMonth) {
+            anchorIdx = firstKnownIdx;
+            anchorYear = curYear + 1;
+          }
+        }
+        if (anchorIdx >= 0) {
+          var anchorSynth = rows.map(function (r, idx) {
+            if (idx !== anchorIdx) return r;
+            return { month: String((r && r.month) || '') + ' ' + anchorYear };
+          });
+          years = inferRowYears(anchorSynth, -1, curYear);
+        } else {
+          years = inferRowYears(rows, -1, curYear);
+        }
       }
     } else {
       years = inferRowYears(rows, curIdx, curYear);
     }
 
-    var bestNonFuture = null;
-    var earliestFuture = null;
+    var bestBeforeCurrent = null;
+    var earliestFromCurrent = null;
 
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
@@ -2150,43 +2194,38 @@
       var yr = years[i];
       if (mIdx < 0 || yr === null) continue;
       var ym = yr * 12 + mIdx;
-      if (ym <= curYm) {
-        if (!bestNonFuture || ym >= bestNonFuture.ym) {
-          bestNonFuture = { row: row, index: i, year: yr, monthIdx: mIdx, ym: ym };
+      if (ym < curYm) {
+        if (!bestBeforeCurrent || ym >= bestBeforeCurrent.ym) {
+          bestBeforeCurrent = { row: row, index: i, year: yr, monthIdx: mIdx, ym: ym };
         }
       } else {
-        if (!earliestFuture || ym < earliestFuture.ym) {
-          earliestFuture = { row: row, index: i, year: yr, monthIdx: mIdx, ym: ym };
+        if (!earliestFromCurrent || ym < earliestFromCurrent.ym) {
+          earliestFromCurrent = { row: row, index: i, year: yr, monthIdx: mIdx, ym: ym };
         }
       }
     }
 
-    if (bestNonFuture) {
+    if (bestBeforeCurrent) {
       return {
-        row: bestNonFuture.row,
-        index: bestNonFuture.index,
-        year: bestNonFuture.year,
-        monthIdx: bestNonFuture.monthIdx,
-        isFallbackFuture: false
+        row: bestBeforeCurrent.row,
+        index: bestBeforeCurrent.index,
+        year: bestBeforeCurrent.year,
+        monthIdx: bestBeforeCurrent.monthIdx,
+        isFallback: false
       };
     }
 
-    if (earliestFuture) {
+    if (earliestFromCurrent) {
       return {
-        row: earliestFuture.row,
-        index: earliestFuture.index,
-        year: earliestFuture.year,
-        monthIdx: earliestFuture.monthIdx,
-        isFallbackFuture: true
+        row: earliestFromCurrent.row,
+        index: earliestFromCurrent.index,
+        year: earliestFromCurrent.year,
+        monthIdx: earliestFromCurrent.monthIdx,
+        isFallback: true
       };
     }
 
     var fallbackIdx = 0;
-    for (var fi = 0; fi < rows.length; fi++) {
-      if (rows[fi] && (rows[fi].locked || rows[fi].bankCloseMeta)) {
-        fallbackIdx = fi;
-      }
-    }
     while (fallbackIdx < rows.length && !rows[fallbackIdx]) fallbackIdx++;
     if (fallbackIdx >= rows.length) return null;
 
@@ -2195,7 +2234,7 @@
       index: fallbackIdx,
       year: null,
       monthIdx: -1,
-      isFallbackFuture: false
+      isFallback: true
     };
   }
 
@@ -3233,7 +3272,7 @@
   BudgetApp.parseMonthMeta = parseMonthMeta;
   BudgetApp.findCurrentMonthIndex = findCurrentMonthIndex;
   BudgetApp.inferRowYears = inferRowYears;
-  BudgetApp.selectLastNonFutureRow = selectLastNonFutureRow;
+  BudgetApp.selectPreviousMonthRow = selectPreviousMonthRow;
   BudgetApp.filterComputedSeriesByRange = filterComputedSeriesByRange;
   BudgetApp.suggestNextMonthName = suggestNextMonthName;
   BudgetApp.buildNewRowFromPrevious = buildNewRowFromPrevious;

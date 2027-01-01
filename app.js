@@ -351,7 +351,7 @@
     var lastMonthBalEl = kpisEl.querySelector('[data-hero-last-month-balance]');
     if (lastMonthWrapEl && lastMonthLblEl && lastMonthBalEl) {
       var fullRows = (fullData && Array.isArray(fullData.rows)) ? fullData.rows : [];
-      var lastSel = A.selectLastNonFutureRow ? A.selectLastNonFutureRow(fullRows) : null;
+      var lastSel = A.selectPreviousMonthRow ? A.selectPreviousMonthRow(fullRows) : null;
       if (!lastSel || !lastSel.row) {
         lastMonthWrapEl.classList.add('hidden');
         lastMonthLblEl.textContent = '';
@@ -360,7 +360,7 @@
       } else {
         var lastRow = lastSel.row;
         var lastMonthName = String(lastRow.month || '').trim();
-        var lastMonthRef = lastMonthName ? ('לפי סוף ' + lastMonthName) : 'לפי החודש האחרון';
+        var lastMonthRef = lastMonthName ? ('לפי סוף ' + lastMonthName) : 'לפי סוף חודש קודם';
         var lastBalAg = lastRow.endBalanceAgorot != null
           ? lastRow.endBalanceAgorot
           : Math.round((Number(lastRow.endBalance) || 0) * 100);

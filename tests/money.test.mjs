@@ -388,14 +388,14 @@ test('local-only loadLocalPayload migrates v2 storage to v3 integer agorot and w
   assert.equal(JSON.parse(store.get(backupKeys[0])).schemaVersion, 2);
 });
 
-test('selectLastNonFutureRow picks last non-future month in Asia/Jerusalem, falls back to earliest when all future, and returns null when empty', () => {
+test('selectPreviousMonthRow picks latest row strictly before current Asia/Jerusalem month, falls back to earliest when none before current, and returns null when empty', () => {
   const { BudgetApp } = loadCoreInVm();
 
   // 1. Empty / non-array inputs
-  assert.equal(BudgetApp.selectLastNonFutureRow([]), null);
-  assert.equal(BudgetApp.selectLastNonFutureRow(null), null);
+  assert.equal(BudgetApp.selectPreviousMonthRow([]), null);
+  assert.equal(BudgetApp.selectPreviousMonthRow(null), null);
 
-  // 2. Past + current + future months (yearless cross-year rollover anchored at Jan 2027)
+  // 2. Past + current + future months (yearless cross-year rollover anchored at Jan 2027) -> chooses Dec, NOT current Jan
   const rawMixed = [
     { id: 'r-nov', month: 'נובמבר', income: 8000, invest: 2000, special: 0, ongoing: 3000 },
     { id: 'r-dec', month: 'דצמבר', income: 8000, invest: 2000, special: 0, ongoing: 3000 },
@@ -404,69 +404,122 @@ test('selectLastNonFutureRow picks last non-future month in Asia/Jerusalem, fall
     { id: 'r-mar', month: 'מרץ', income: 9000, invest: 2000, special: 0, ongoing: 3000 }
   ];
   const fullSeries = BudgetApp.computeSeries(1000, rawMixed, 0, []);
-  const selJan = BudgetApp.selectLastNonFutureRow(fullSeries.rows, '2027-01-15');
-  assert.ok(selJan);
-  assert.equal(selJan.row.id, 'r-jan');
-  assert.equal(selJan.row.month, 'ינואר');
-  assert.equal(selJan.row.endBalance, 10500); // 1000 + 3000 + 3000 + 3500 (excludes future Feb & Mar)
-  assert.notEqual(selJan.row.endBalance, fullSeries.endBalance); // fullSeries.endBalance is 18500
-  assert.equal(selJan.isFallbackFuture, false);
+  const selPrev = BudgetApp.selectPreviousMonthRow(fullSeries.rows, '2027-01-15');
+  assert.ok(selPrev);
+  assert.equal(selPrev.row.id, 'r-dec');
+  assert.equal(selPrev.row.month, 'דצמבר');
+  assert.equal(selPrev.row.endBalance, 7000); // 1000 + 3000 (Nov) + 3000 (Dec); excludes current Jan & future Feb/Mar
+  assert.notEqual(selPrev.row.endBalance, fullSeries.endBalance); // fullSeries.endBalance is 18500
+  assert.equal(selPrev.isFallback, false);
 
-  // 3. Asia/Jerusalem midnight boundary: 2026-12-31T22:30:00Z is already 2027-01-01 00:30 in Jerusalem
+  // 3. Exact previous month missing -> chooses latest earlier month (both explicit year and yearless)
+  const missingPrevExplicit = BudgetApp.computeSeries(1000, [
+    { id: 'mp-oct', month: 'אוקטובר 2026', income: 5000, invest: 0, special: 0, ongoing: 3000 },
+    { id: 'mp-nov', month: 'נובמבר 2026', income: 5000, invest: 0, special: 0, ongoing: 2500 },
+    { id: 'mp-jan', month: 'ינואר 2027', income: 5000, invest: 0, special: 0, ongoing: 2000 },
+    { id: 'mp-feb', month: 'פברואר 2027', income: 5000, invest: 0, special: 0, ongoing: 2000 }
+  ], 0, []);
+  const selEarlierExp = BudgetApp.selectPreviousMonthRow(missingPrevExplicit.rows, '2027-01-15');
+  assert.equal(selEarlierExp.row.id, 'mp-nov');
+  assert.equal(selEarlierExp.row.endBalance, 5500);
+  assert.equal(selEarlierExp.isFallback, false);
+
+  const missingPrevYearless = BudgetApp.computeSeries(1000, [
+    { id: 'mpy-oct', month: 'אוקטובר', income: 5000, invest: 0, special: 0, ongoing: 3000 },
+    { id: 'mpy-nov', month: 'נובמבר', income: 5000, invest: 0, special: 0, ongoing: 2500 },
+    { id: 'mpy-jan', month: 'ינואר', income: 5000, invest: 0, special: 0, ongoing: 2000 }
+  ], 0, []);
+  const selEarlierYl = BudgetApp.selectPreviousMonthRow(missingPrevYearless.rows, '2027-01-15');
+  assert.equal(selEarlierYl.row.id, 'mpy-nov');
+  assert.equal(selEarlierYl.row.endBalance, 5500);
+  assert.equal(selEarlierYl.isFallback, false);
+
+  // Yearless with both previous AND current month missing across year rollover
+  const missingPrevAndCurYl = BudgetApp.computeSeries(1000, [
+    { id: 'mpcy-nov', month: 'נובמבר', income: 5000, invest: 0, special: 0, ongoing: 2500 },
+    { id: 'mpcy-feb', month: 'פברואר', income: 5000, invest: 0, special: 0, ongoing: 2000 }
+  ], 0, []);
+  const selEarlierSkipBoth = BudgetApp.selectPreviousMonthRow(missingPrevAndCurYl.rows, '2027-01-15');
+  assert.equal(selEarlierSkipBoth.row.id, 'mpcy-nov');
+  assert.equal(selEarlierSkipBoth.row.endBalance, 3500);
+  assert.equal(selEarlierSkipBoth.isFallback, false);
+
+  // 4. Asia/Jerusalem midnight boundary: 2026-12-31T22:30:00Z is 2027-01-01 00:30 in Jerusalem (current=Jan -> prev=Dec)
   const tzRows = BudgetApp.computeSeries(0, [
+    { id: 'm-nov', month: 'נובמבר 2026', income: 5000, invest: 0, special: 0, ongoing: 2000 },
     { id: 'm-dec', month: 'דצמבר 2026', income: 5000, invest: 0, special: 0, ongoing: 1000 },
     { id: 'm-jan', month: 'ינואר 2027', income: 5000, invest: 0, special: 0, ongoing: 2000 },
     { id: 'm-feb', month: 'פברואר 2027', income: 5000, invest: 0, special: 0, ongoing: 1000 }
   ], 0, []).rows;
-  const afterIlMidnight = BudgetApp.selectLastNonFutureRow(tzRows, new Date('2026-12-31T22:30:00Z'));
-  assert.equal(afterIlMidnight.row.id, 'm-jan');
+  const afterIlMidnight = BudgetApp.selectPreviousMonthRow(tzRows, new Date('2026-12-31T22:30:00Z'));
+  assert.equal(afterIlMidnight.row.id, 'm-dec');
   assert.equal(afterIlMidnight.row.endBalance, 7000);
 
-  const beforeIlMidnight = BudgetApp.selectLastNonFutureRow(tzRows, new Date('2026-12-31T21:30:00Z'));
-  assert.equal(beforeIlMidnight.row.id, 'm-dec');
-  assert.equal(beforeIlMidnight.row.endBalance, 4000);
+  // 2026-12-31T21:30:00Z is still 2026-12-31 23:30 in Jerusalem (current=Dec -> prev=Nov)
+  const beforeIlMidnight = BudgetApp.selectPreviousMonthRow(tzRows, new Date('2026-12-31T21:30:00Z'));
+  assert.equal(beforeIlMidnight.row.id, 'm-nov');
+  assert.equal(beforeIlMidnight.row.endBalance, 3000);
 
-  // 4. Only past months present (including manualEndBalance & negative balance)
+  // 5. Only past months present (including manualEndBalance & negative balance)
   const pastSeries = BudgetApp.computeSeries(500, [
     { id: 'p-oct', month: 'אוקטובר 2026', income: 4000, invest: 0, special: 0, ongoing: 3500 },
     { id: 'p-nov', month: 'נובמבר 2026', income: 4000, invest: 0, special: 0, ongoing: 5500, manualEndBalance: -1250.5 }
   ], 0, []);
-  const selPast = BudgetApp.selectLastNonFutureRow(pastSeries.rows, '2027-01-01');
+  const selPast = BudgetApp.selectPreviousMonthRow(pastSeries.rows, '2027-01-01');
   assert.equal(selPast.row.id, 'p-nov');
   assert.equal(selPast.row.endBalance, -1250.5);
   assert.equal(selPast.row.endBalanceAgorot, -125050);
-  assert.equal(selPast.isFallbackFuture, false);
+  assert.equal(selPast.isFallback, false);
 
   // Yearless locked/closed past months across Jan rollover
   const lockedYearless = BudgetApp.computeSeries(1000, [
     { id: 'ly-nov', month: 'נובמבר', income: 5000, invest: 0, special: 0, ongoing: 3000, locked: true },
     { id: 'ly-dec', month: 'דצמבר', income: 5000, invest: 0, special: 0, ongoing: 2500, locked: true }
   ], 0, []);
-  const selLockedYearless = BudgetApp.selectLastNonFutureRow(lockedYearless.rows, '2027-01-01');
+  const selLockedYearless = BudgetApp.selectPreviousMonthRow(lockedYearless.rows, '2027-01-01');
   assert.equal(selLockedYearless.row.id, 'ly-dec');
   assert.equal(selLockedYearless.row.endBalance, 5500);
-  assert.equal(selLockedYearless.isFallbackFuture, false);
+  assert.equal(selLockedYearless.isFallback, false);
 
-  // 5. All-future fallback -> earliest row (both explicit year and yearless)
+  // 6. Only current/future rows -> falls back to earliest row (explicit & yearless, current+future & future-only)
+  const curAndFutureExplicit = BudgetApp.computeSeries(2000, [
+    { id: 'cf-jan', month: 'ינואר 2027', income: 6000, invest: 0, special: 0, ongoing: 2500 },
+    { id: 'cf-feb', month: 'פברואר 2027', income: 6000, invest: 0, special: 0, ongoing: 3000 }
+  ], 0, []);
+  const selCurFutureExp = BudgetApp.selectPreviousMonthRow(curAndFutureExplicit.rows, '2027-01-15');
+  assert.equal(selCurFutureExp.row.id, 'cf-jan');
+  assert.equal(selCurFutureExp.index, 0);
+  assert.equal(selCurFutureExp.row.endBalance, 5500);
+  assert.equal(selCurFutureExp.isFallback, true);
+
+  const curAndFutureYearless = BudgetApp.computeSeries(2000, [
+    { id: 'cfy-jan', month: 'ינואר', income: 6000, invest: 0, special: 0, ongoing: 2500 },
+    { id: 'cfy-feb', month: 'פברואר', income: 6000, invest: 0, special: 0, ongoing: 3000 }
+  ], 0, []);
+  const selCurFutureYl = BudgetApp.selectPreviousMonthRow(curAndFutureYearless.rows, '2027-01-15');
+  assert.equal(selCurFutureYl.row.id, 'cfy-jan');
+  assert.equal(selCurFutureYl.index, 0);
+  assert.equal(selCurFutureYl.isFallback, true);
+
   const futureExplicit = BudgetApp.computeSeries(2000, [
     { id: 'f-feb', month: 'פברואר 2027', income: 6000, invest: 0, special: 0, ongoing: 3000 },
     { id: 'f-mar', month: 'מרץ 2027', income: 6000, invest: 0, special: 0, ongoing: 3000 }
   ], 0, []);
-  const selFutureExp = BudgetApp.selectLastNonFutureRow(futureExplicit.rows, '2027-01-01');
+  const selFutureExp = BudgetApp.selectPreviousMonthRow(futureExplicit.rows, '2027-01-01');
   assert.equal(selFutureExp.row.id, 'f-feb');
   assert.equal(selFutureExp.index, 0);
   assert.equal(selFutureExp.row.endBalance, 5000);
-  assert.equal(selFutureExp.isFallbackFuture, true);
+  assert.equal(selFutureExp.isFallback, true);
 
   const futureYearless = BudgetApp.computeSeries(2000, [
     { id: 'fy-feb', month: 'פברואר', income: 4000, invest: 0, special: 0, ongoing: 2500 },
     { id: 'fy-mar', month: 'מרץ', income: 4000, invest: 0, special: 0, ongoing: 2500 }
   ], 0, []);
-  const selFutureYl = BudgetApp.selectLastNonFutureRow(futureYearless.rows, '2027-01-01');
+  const selFutureYl = BudgetApp.selectPreviousMonthRow(futureYearless.rows, '2027-01-01');
   assert.equal(selFutureYl.row.id, 'fy-feb');
-  assert.equal(selFutureYl.isFallbackFuture, true);
+  assert.equal(selFutureYl.isFallback, true);
 
-  // 6. Full-data selection remains unchanged when table range filter hides past/locked months
+  // 7. Full-data selection remains unchanged when table range filter hides past/locked months
   const filterSource = BudgetApp.computeSeries(1000, [
     { id: 'fs-dec', month: 'דצמבר 2026', income: 5000, invest: 0, special: 0, ongoing: 3000, locked: true },
     { id: 'fs-jan', month: 'ינואר 2027', income: 5000, invest: 0, special: 0, ongoing: 2000, locked: true },
@@ -476,9 +529,9 @@ test('selectLastNonFutureRow picks last non-future month in Asia/Jerusalem, fall
   const unlockedView = BudgetApp.filterComputedSeriesByRange(filterSource, 'unlocked', curIdx).series;
   assert.equal(unlockedView.rows.length, 1);
   assert.equal(unlockedView.rows[0].id, 'fs-feb');
-  const fullSelection = BudgetApp.selectLastNonFutureRow(filterSource.rows, '2027-01-10');
-  assert.equal(fullSelection.row.id, 'fs-jan');
-  assert.equal(fullSelection.row.endBalance, 6000);
+  const fullSelection = BudgetApp.selectPreviousMonthRow(filterSource.rows, '2027-01-10');
+  assert.equal(fullSelection.row.id, 'fs-dec');
+  assert.equal(fullSelection.row.endBalance, 3000);
 });
 
 test('app.js renderMain updates hero last-month balance live, keeps it independent of range filters, styles negative as danger, and hides when empty', () => {
@@ -617,15 +670,15 @@ test('app.js renderMain updates hero last-month balance live, keeps it independe
 
   // Set deterministic test rows with explicit years around current Asia/Jerusalem date
   const curYm = BudgetApp.getJerusalemYearMonth();
-  const prevYear = curYm.monthIdx === 0 ? curYm.year - 1 : curYm.year;
-  const prevMonthIdx = (curYm.monthIdx + 11) % 12;
-  const nextMonthIdx = (curYm.monthIdx + 1) % 12;
-  const nextYear = curYm.monthIdx === 11 ? curYm.year + 1 : curYm.year;
+  const prevTotal = curYm.year * 12 + curYm.monthIdx - 1;
+  const earlierTotal = curYm.year * 12 + curYm.monthIdx - 2;
+  const nextTotal = curYm.year * 12 + curYm.monthIdx + 1;
   const H = BudgetApp.CONSTANTS.HEBREW_MONTHS;
 
   const curLabel = `${H[curYm.monthIdx]} ${curYm.year}`;
-  const prevLabel = `${H[prevMonthIdx]} ${prevYear}`;
-  const nextLabel = `${H[nextMonthIdx]} ${nextYear}`;
+  const prevLabel = `${H[((prevTotal % 12) + 12) % 12]} ${Math.floor(prevTotal / 12)}`;
+  const earlierLabel = `${H[((earlierTotal % 12) + 12) % 12]} ${Math.floor(earlierTotal / 12)}`;
+  const nextLabel = `${H[((nextTotal % 12) + 12) % 12]} ${Math.floor(nextTotal / 12)}`;
 
   BudgetApp.state.appPayload.mainData.v2StartBalance = 5000;
   BudgetApp.state.appPayload.mainData.v2Rows = [
@@ -634,7 +687,7 @@ test('app.js renderMain updates hero last-month balance live, keeps it independe
     { id: 'r-next', month: nextLabel, income: 8000, invest: 2000, investPct: 25, special: 0, ongoing: 3000, locked: false }
   ];
 
-  // 1. Initial render shows both end-of-period balance (includes future) and last non-future month balance
+  // 1. Initial render shows end-of-period balance (includes future) AND previous month end balance (NOT current month)
   BudgetApp.renderMain();
   assert.ok(kpisEl.innerHTML.includes('hero-shape-decor'), 'hero animation decor must stay intact');
   assert.ok(kpisEl.innerHTML.includes('יתרה בחשבון'), 'account balance label must render');
@@ -645,31 +698,56 @@ test('app.js renderMain updates hero last-month balance live, keeps it independe
   const endEl = kpisEl.querySelector('[data-hero-end-balance]');
 
   assert.equal(wrapEl.classList.contains('hidden'), false);
-  assert.equal(lblEl.textContent, `לפי סוף ${curLabel}`);
-  assert.ok(balEl.textContent.includes('10,500'), `expected 10,500 for current month, got ${balEl.textContent}`);
+  assert.equal(lblEl.textContent, `לפי סוף ${prevLabel}`);
+  assert.ok(balEl.textContent.includes('8,000'), `expected 8,000 for previous month, got ${balEl.textContent}`);
   assert.ok(endEl.textContent.includes('13,500'), `expected 13,500 for end of period, got ${endEl.textContent}`);
   assert.equal(balEl.classList.contains('is-danger'), false);
 
-  // 2. Filtering table to 'unlocked' (hiding locked past & current months) must NOT change last-month balance
+  // 2. Filtering table ('fromCurrent' or 'unlocked') hiding previous month must NOT change previous-month balance block
+  BudgetApp.state.rangeFilters.main = 'fromCurrent';
+  BudgetApp.renderMain();
+  assert.equal(lblEl.textContent, `לפי סוף ${prevLabel}`);
+  assert.ok(balEl.textContent.includes('8,000'));
+
   BudgetApp.state.rangeFilters.main = 'unlocked';
   BudgetApp.renderMain();
-  assert.equal(lblEl.textContent, `לפי סוף ${curLabel}`);
-  assert.ok(balEl.textContent.includes('10,500'));
+  assert.equal(lblEl.textContent, `לפי סוף ${prevLabel}`);
+  assert.ok(balEl.textContent.includes('8,000'));
 
-  // 3. Editing current month values updates displayed balance live and styles negative balance with is-danger
+  // 3. Negative previous-month balance updates live and styles with is-danger
   BudgetApp.state.rangeFilters.main = 'all';
-  BudgetApp.state.appPayload.mainData.v2Rows[1].ongoing = 15000; // net becomes -9500 -> 8000 - 9500 = -1500
+  BudgetApp.state.appPayload.mainData.v2Rows[0].ongoing = 12500; // net becomes -6500 -> 5000 - 6500 = -1500
   BudgetApp.renderMain();
   assert.ok(balEl.textContent.includes('1,500') && balEl.textContent.includes('-'), `expected -1,500, got ${balEl.textContent}`);
   assert.equal(balEl.classList.contains('is-danger'), true);
 
-  // 4. Inline safety cushion editor still works cleanly
+  // 4. Exact previous month missing -> earlier month chosen and named
+  BudgetApp.state.appPayload.mainData.v2Rows = [
+    { id: 'r-earlier', month: earlierLabel, income: 8000, invest: 2000, investPct: 25, special: 0, ongoing: 2000, locked: true },
+    { id: 'r-cur', month: curLabel, income: 8000, invest: 2000, investPct: 25, special: 500, ongoing: 3000, locked: false },
+    { id: 'r-next', month: nextLabel, income: 8000, invest: 2000, investPct: 25, special: 0, ongoing: 3000, locked: false }
+  ];
+  BudgetApp.renderMain();
+  assert.equal(lblEl.textContent, `לפי סוף ${earlierLabel}`);
+  assert.ok(balEl.textContent.includes('9,000'), `expected 9,000 for earlier month, got ${balEl.textContent}`);
+  assert.equal(balEl.classList.contains('is-danger'), false);
+
+  // 5. Only current and future rows -> falls back to earliest row (current month)
+  BudgetApp.state.appPayload.mainData.v2Rows = [
+    { id: 'r-cur', month: curLabel, income: 8000, invest: 2000, investPct: 25, special: 500, ongoing: 3000, locked: false },
+    { id: 'r-next', month: nextLabel, income: 8000, invest: 2000, investPct: 25, special: 0, ongoing: 3000, locked: false }
+  ];
+  BudgetApp.renderMain();
+  assert.equal(lblEl.textContent, `לפי סוף ${curLabel}`);
+  assert.ok(balEl.textContent.includes('7,500'), `expected 7,500 fallback for earliest row, got ${balEl.textContent}`);
+
+  // 6. Inline safety cushion editor still works cleanly
   BudgetApp.state.isEditingSafetyCushion = true;
   BudgetApp.renderMain();
   assert.ok(byId.has('mainSafetyCushionInput'), 'safety cushion input must render when editing');
   BudgetApp.state.isEditingSafetyCushion = false;
 
-  // 5. Empty rows hides the last-month element
+  // 7. Empty rows hides the account balance element
   BudgetApp.state.appPayload.mainData.v2Rows = [];
   BudgetApp.renderMain();
   assert.equal(wrapEl.classList.contains('hidden'), true);
